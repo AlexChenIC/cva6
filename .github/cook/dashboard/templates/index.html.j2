@@ -51,14 +51,13 @@
   <section class="tier" id="thales">
     <h2>Thales Reference</h2>
     <p class="lead">{{ thales.note }}</p>
-    <div>{{ badge(thales.status) }}</div>
+    <div>{{ badge(thales.status) }} <span class="meta">read {{ thales.collected_at | when }} from <a href="{{ thales.source | https }}">the Thales dashboard data</a></span></div>
     {% for reason in thales.reasons %}<div class="note">{{ reason }}</div>{% endfor %}
     {% if thales.pipeline %}
     <div class="meta">
       {{ thales.branch }} pipeline <a href="{{ thales.pipeline.url | https }}">#{{ thales.pipeline.id }}</a>
       · {{ thales.pipeline.sha | short }} · {{ thales.pipeline.started_at | when }}
       · {{ thales.pipeline.jobs_passed }}/{{ thales.pipeline.jobs_total }} jobs passed (all targets)
-      · read {{ thales.collected_at | when }} from <a href="{{ thales.source | https }}">its dashboard data</a>
     </div>
     {% for t in targets %}
     {% set ref = thales.targets.get(t.target) %}

@@ -2,7 +2,7 @@
 
 {% macro evidence(result) %}
 {% if result.planned is not none %}
-{{ result.passed }}/{{ result.planned }} tests passed
+{{ result.passed }}/{{ result.planned }} tests passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.missing %}, {{ result.missing }} missing{% endif %})
 {%- if result.tandem %} · {{ result.compared | number }} instructions compared with Spike · {{ result.mismatches | number }} mismatches
 {%- else %} · tandem N/A (self-check)
 {%- endif %}
@@ -25,7 +25,7 @@ no readable evidence
     job {{ result.seconds | duration }}
     {% if result.cook_jobs %} · Cook jobs {{ result.cook_jobs.passed }}/{{ result.cook_jobs.total }} (compilations and runs){% endif %}
     · <a href="{{ result.job_url | https }}">job</a>
-    {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a>{% endif %}
+    {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook pipeline report and logs){% endif %}
   </div>
   {% if result.reasons %}<div class="meta">{{ result.reasons | join("; ") }}</div>{% endif %}
 </div>

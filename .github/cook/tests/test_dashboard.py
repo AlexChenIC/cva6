@@ -543,6 +543,7 @@ class RenderTest(unittest.TestCase):
     def test_modes_and_states_are_shown_as_text(self):
         page = (self.site() / "index.html").read_text()
         self.assertIn("tandem N/A (self-check)", page)
+        self.assertIn("1/1 tests passed (1 executed, 0 failed)", page)
         self.assertIn("instructions compared with Spike", page)
         self.assertIn('<span class="badge pass">pass</span>', page)
         self.assertNotIn("No nightly Tier 2 run collected yet.", page)
@@ -561,6 +562,7 @@ class RenderTest(unittest.TestCase):
         reference = thales.reference(["summit_titlis"], {}, now=NOW, read=down)
         page = (self.site(reference) / "index.html").read_text()
         self.assertIn('<span class="badge unavailable">unavailable</span>', page)
+        self.assertIn(f'href="{thales.DEFAULT_BASE}/index.json"', page)
         self.assertIn("<h2>Thales Reference</h2>", page)
 
     def test_empty_history_renders(self):
