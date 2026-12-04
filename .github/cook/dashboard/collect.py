@@ -9,7 +9,10 @@ repository, run and attempt: collecting again never duplicates one.
 
 A result is PASS only when its matrix job succeeded and its evidence summary
 passed. Cancelled, skipped, failed, expired or unreadable evidence is kept as
-such, never shown as passing.
+such, never shown as passing. The statuses come from regression_summary.py,
+the module that judges the evidence in CI: the dashboard has no judge of its
+own. A Tier 2 run also needs its tier2-run-summary, the run-level verdict of
+its aggregate job, and the commit that verdict names.
 
 Network failures that may pass (timeouts, resets, 429 and 5xx answers) are
 retried; a run that still cannot be read is left out of the history, not
@@ -33,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
 from prepare_testlists import REGRESSION_CONFIG
+import regression_summary as rs
 from regression_summary import SUMMARY_PATH, validate
 
 HISTORY_SCHEMA = "cva6-cook-ci-history"
@@ -45,6 +49,7 @@ JOB_NAME = re.compile(
 TIERS = ("tier1", "tier2")
 TRIGGERS = {"schedule": "nightly", "workflow_dispatch": "manual"}
 TRANSIENT_HTTP = (408, 429, 500, 502, 503, 504)
+RUN_SUMMARY = {"tier2": ("tier2-run-summary", "tier2-run-summary.json")}
 
 
 class TransientError(Exception):
@@ -134,17 +139,21 @@ class GitHub:
         return data
 
 
-def summary_from_zip(data):
-    "regression-summary.json of an artifact archive, without extracting it."
+def json_from_zip(data, name):
+    "File `name` of an artifact archive, parsed, without extracting it."
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        name = SUMMARY_PATH.as_posix()
         try:
             info = archive.getinfo(name)
         except KeyError as error:
-            raise ValueError("no regression-summary.json in the artifact") from error
+            raise ValueError(f"no {name} in the artifact") from error
         if info.file_size > MAX_SUMMARY_BYTES:
-            raise ValueError("regression summary too large")
-        return validate(json.loads(archive.read(info)))
+            raise ValueError(f"{name} too large")
+        return json.loads(archive.read(info))
+
+
+def summary_from_zip(data):
+    "regression-summary.json of an artifact archive, validated."
+    return validate(json_from_zip(data, SUMMARY_PATH.as_posix()))
 
 
 def trigger(event):
@@ -163,24 +172,13 @@ def seconds_between(start, end):
 
 def light_case(case, basis):
     "The fields of a test the dashboard shows."
-    keys = ("suite", "test", "verdict", "compared", "mismatches")
+    keys = ("suite", "test", "verdict", "compared", "mismatches", "reasons")
     light = {key: case.get(key) for key in keys}
     light["basis"] = basis.get(case.get("suite"))
     light["end"] = case.get("end") or ("tohost" if case.get("tohost") else None)
     light["seconds"] = case.get("seconds")
     light["march"] = case.get("march")
     return light
-
-
-def result_status(job_conclusion, summary, problem):
-    "PASS only for a successful job with a passing summary."
-    if job_conclusion in ("cancelled", "skipped"):
-        return job_conclusion
-    if problem:
-        return problem
-    if summary["verdict"] != "pass":
-        return summary["verdict"]
-    return "pass" if job_conclusion == "success" else "fail"
 
 
 def profile_result(gh, repo, run, attempt, tier, job, artifact):
@@ -199,8 +197,8 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
         # From the evidence summary, when it is readable.
         **dict.fromkeys(
             ("profile", "planned", "executed", "passed", "failed", "missing")
-            + ("tandem", "compared", "mismatches", "cook_jobs", "dut_sha")
-            + ("tools", "suites", "cases")
+            + ("unproven", "tandem", "compared", "mismatches", "cook_jobs")
+            + ("dut_sha", "tools", "suites", "cases", "evidence_version")
         ),
     }
     summary, problem = None, None
@@ -243,7 +241,9 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
             executed=counts["executed"],
             passed=counts["passed"],
             failed=counts["failed"],
+            unproven=counts.get("unproven", 0),
             missing=counts["missing"],
+            evidence_version=summary["schema_version"],
             tandem=summary["tandem"],
             compared=totals.get("compared"),
             mismatches=totals.get("mismatches"),
@@ -264,28 +264,34 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
             ],
         )
         result["reasons"] += summary.get("reasons") or []
-    result["status"] = result_status(result["job_conclusion"], summary, problem)
+    result["status"] = rs.profile_status(
+        result["job_conclusion"], (summary or {}).get("verdict"), problem
+    )
     return result
 
 
-def run_status(run, results):
-    "Overall status of a run: PASS needs every matrix job proven and the run green."
-    conclusion = run.get("conclusion") or "unknown"
-    statuses = [result["status"] for result in results]
-    if not statuses:
-        # No matrix job ran: whatever the run concluded, nothing was proven.
-        status = "fail" if conclusion in ("success", "failure") else conclusion
-    elif "fail" in statuses:
-        status = "fail"
-    elif all(s == "pass" for s in statuses):
-        status = (
-            "pass"
-            if conclusion == "success"
-            else ("fail" if conclusion == "failure" else conclusion)
+def run_summary(gh, repo, run, tier, artifacts):
+    "The run-level verdict a tier's aggregate job left, or the reason it is unusable."
+    if tier not in RUN_SUMMARY:
+        return None, None
+    name, path = RUN_SUMMARY[tier]
+    artifact = artifacts.get(name)
+    if artifact is None or artifact.get("expired"):
+        return None, f"no {name} artifact"
+    try:
+        data = gh.download(
+            f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip", MAX_ARTIFACT_BYTES
         )
-    else:
-        status = next(s for s in statuses if s != "pass")
-    return {"status": status}
+        result = rs.validate_run(json_from_zip(data, path))
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        return None, f"unreadable {name}: {error}"
+    return {
+        "verdict": result["verdict"],
+        "dut_sha": result.get("dut_sha"),
+        "planned_sha": result.get("planned_sha"),
+        "reasons": [str(reason) for reason in result.get("reasons", [])][:20],
+        "url": f"{run['html_url']}/artifacts/{artifact['id']}",
+    }, None
 
 
 def collect_run(gh, repo, run, tier, workflow):
@@ -314,8 +320,27 @@ def collect_run(gh, repo, run, tier, workflow):
         REGRESSION_CONFIG["profiles"][p]["target"]
         for p in REGRESSION_CONFIG["tiers"][tier]
     ]
+    problems = []
+    if len(shas) > 1:
+        problems.append("targets tested different commits")
+    aggregate, problem = run_summary(gh, repo, run, tier, artifacts)
+    if problem:
+        problems.append(problem)
+    elif aggregate:
+        if aggregate["verdict"] != "pass":
+            problems.append(f"run summary {aggregate['verdict']}")
+        elif shas != {aggregate["dut_sha"]}:
+            problems.append("run summary names another commit than the targets")
+    dut_sha = next(iter(shas)) if len(shas) == 1 else None
+    if aggregate and aggregate["dut_sha"] and aggregate["dut_sha"] != dut_sha:
+        dut_sha = None
+    status = rs.run_status(
+        run.get("conclusion"), [r["status"] for r in results], problems
+    )
     return {
-        **run_status(run, results),
+        "status": status,
+        "problems": problems,
+        "aggregate": aggregate,
         "matrix": "full" if targets >= set(planned) else "subset",
         "key": f"{repo}#{run['id']}.{attempt}",
         "repository": repo,
@@ -329,7 +354,7 @@ def collect_run(gh, repo, run, tier, workflow):
         "tier": tier,
         "branch": run.get("head_branch"),
         "head_sha": run.get("head_sha"),
-        "dut_sha": next(iter(shas)) if len(shas) == 1 else None,
+        "dut_sha": dut_sha,
         "created_at": run.get("created_at"),
         "updated_at": run.get("updated_at"),
         "conclusion": run.get("conclusion"),

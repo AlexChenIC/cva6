@@ -60,9 +60,11 @@ def number(value):
     return f"{value:,}".replace(",", " ")
 
 
-def commit_url(record):
+def commit_url(record, field="dut_sha"):
+    """Link to the commit the run tested, never to another one: the commit of
+    a scheduled launcher (head_sha) is not the tested commit."""
     repo = record.get("repository")
-    sha = record.get("dut_sha") or record.get("head_sha")
+    sha = record.get(field)
     if isinstance(repo, str) and REPOSITORY.fullmatch(repo) and short(sha) != "-":
         return f"https://github.com/{repo}/commit/{sha}"
     return "#"

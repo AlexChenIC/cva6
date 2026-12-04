@@ -13,7 +13,8 @@
       <tr><th>Started</th><td>{{ run.created_at | when }}</td></tr>
       <tr><th>Trigger</th><td>{{ run.trigger }} ({{ run.event }}){% if run.matrix == "subset" %}, subset of the matrix{% endif %}</td></tr>
       <tr><th>Workflow</th><td>{{ run.workflow }} on {{ run.branch }}</td></tr>
-      <tr><th>DUT commit</th><td><a href="{{ run | commit_url | https }}">{{ run.dut_sha or "-" }}</a></td></tr>
+      <tr><th>Tested commit (DUT)</th><td>{% if run.dut_sha %}<a href="{{ run | commit_url | https }}">{{ run.dut_sha }}</a>{% else %}not proven{% endif %}</td></tr>
+      <tr><th>Workflow commit</th><td><a href="{{ run | commit_url("head_sha") | https }}">{{ run.head_sha or "-" }}</a> (the commit of the workflow run; for a scheduled launcher it is not the tested commit)</td></tr>
       <tr><th>Run conclusion</th><td>{{ run.conclusion }}</td></tr>
     </tbody>
   </table>

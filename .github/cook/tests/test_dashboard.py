@@ -30,7 +30,7 @@ sys.path.insert(0, str(COOK / "dashboard"))
 import collect
 import render
 import thales
-from regression_summary import SCHEMA
+from regression_summary import RUN_SCHEMA, SCHEMA
 
 REPO = "example/cva6"
 TIER1 = ".github/workflows/cook-tier-ci-regression.yml"
@@ -85,12 +85,26 @@ def summary(target, tier="tier1", verdict="pass", run_id=100, attempt=1):
     }
 
 
-def archive(data):
+def archive(data, name="ci-results/regression-summary.json"):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as zf:
-        zf.writestr("ci-results/regression-summary.json", json.dumps(data))
+        zf.writestr(name, json.dumps(data))
         zf.writestr("build/x/testharness.log", "log")
     return out.getvalue()
+
+
+def run_summary(verdict="pass", sha=SHA):
+    "tier2-run-summary.json of an aggregate job."
+    return {
+        "schema": RUN_SCHEMA,
+        "schema_version": 2,
+        "execute_result": "success" if verdict == "pass" else "failure",
+        "planned_sha": SHA,
+        "dut_sha": sha if verdict == "pass" else None,
+        "profiles": [],
+        "verdict": verdict,
+        "reasons": [] if verdict == "pass" else ["tier2-rv64: fail"],
+    }
 
 
 class FakeGitHub:
@@ -114,6 +128,7 @@ class FakeGitHub:
         branch="main",
         results=None,
         created=None,
+        aggregate="auto",
     ):
         self.runs.setdefault(path, []).append(
             {
@@ -161,6 +176,16 @@ class FakeGitHub:
                 if data != "expired":
                     self.blobs[aid] = data
         jobs.append({"name": "Plan Tier 2", "conclusion": "success"})
+        if tier == "tier2" and aggregate is not None:
+            if aggregate == "auto":
+                green = conclusion == "success" and all(
+                    c == "success" and isinstance(d, dict) and d["verdict"] == "pass"
+                    for c, d in (results or {}).values()
+                )
+                aggregate = run_summary("pass" if green else "fail")
+            aid = run_id * 10 + 9
+            artifacts.append({"id": aid, "name": "tier2-run-summary", "expired": False})
+            self.blobs[aid] = archive(aggregate, "tier2-run-summary.json")
         self.jobs[(run_id, attempt)] = jobs
         self.artifacts[run_id] = artifacts
 
@@ -315,6 +340,53 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(run["trigger"], "nightly")
         self.assertEqual(run["matrix"], "subset")
         self.assertEqual(run["status"], "pass")
+
+    def test_tier2_needs_its_run_summary(self):
+        cases = {
+            "no run summary": (None, "incomplete", "no tier2-run-summary artifact"),
+            "failed run summary": (
+                run_summary("fail"),
+                "incomplete",
+                "run summary fail",
+            ),
+            "other commit": (
+                run_summary(sha="c" * 40),
+                "incomplete",
+                "run summary names another commit",
+            ),
+        }
+        for label, (aggregate, status, problem) in cases.items():
+            with self.subTest(label):
+                gh = FakeGitHub()
+                gh.add_run(
+                    100,
+                    TIER2,
+                    tier="tier2",
+                    results=passing("tier2"),
+                    aggregate=aggregate,
+                )
+                run = self.history(gh, f"tier2:{TIER2}@main")["runs"][0]
+                self.assertEqual(run["status"], status)
+                self.assertTrue(any(problem in p for p in run["problems"]), run)
+                self.assertNotEqual(run["status"], "pass")
+
+    def test_tier2_run_summary_is_kept(self):
+        gh = FakeGitHub()
+        gh.add_run(100, TIER2, tier="tier2", results=passing("tier2"))
+        run = self.history(gh, f"tier2:{TIER2}@main")["runs"][0]
+        self.assertEqual(run["status"], "pass")
+        self.assertEqual(run["aggregate"]["verdict"], "pass")
+        self.assertEqual(run["dut_sha"], SHA)
+        self.assertEqual(run["results"][0]["evidence_version"], 1)
+
+    def test_targets_on_different_commits_are_not_green(self):
+        gh = FakeGitHub()
+        results = passing()
+        results["summit_titlis"][1]["source"]["dut_sha"] = "c" * 40
+        gh.add_run(100, TIER1, results=results)
+        run = self.history(gh, f"tier1:{TIER1}@main")["runs"][0]
+        self.assertEqual(run["status"], "incomplete")
+        self.assertIsNone(run["dut_sha"])
 
     def test_other_branches_and_workflows_are_ignored(self):
         gh = FakeGitHub()
