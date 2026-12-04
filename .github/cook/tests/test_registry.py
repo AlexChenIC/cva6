@@ -68,6 +68,33 @@ class RegistryTest(unittest.TestCase):
             [f"tier1-regression-{entry['core']}" for entry in static],
         )
 
+    def test_tiers_share_runner_and_evidence_steps(self):
+        tier1 = workflow("cook-tier-ci-regression.yml")["jobs"]["execute-tier1"]
+        tier2 = workflow("cook-tier2-regression.yml")["jobs"]["execute"]
+        for command in (
+            "run-tier-regression.py --profile",
+            "regression_summary.py summarize",
+            "regression_summary.py gate",
+            "cook.py merge-reports",
+            "prepare_toolchains.py",
+        ):
+            self.assertIn(command, step_runs(tier1))
+            self.assertIn(command, step_runs(tier2))
+
+        def upload(job):
+            return next(
+                step["with"]["path"]
+                for step in job["steps"]
+                if str(step.get("uses", "")).startswith("actions/upload-artifact")
+            )
+
+        self.assertEqual(upload(tier1), upload(tier2))
+        self.assertIn("./.github/cook/setup", [s.get("uses") for s in tier2["steps"]])
+
+    def test_tier2_never_runs_on_pull_requests(self):
+        triggers = workflow("cook-tier2-regression.yml")[True]
+        self.assertEqual(set(triggers), {"workflow_dispatch", "workflow_call"})
+
     def test_tier2_extends_tier1_on_each_target(self):
         profiles = REGRESSION_CONFIG["profiles"]
         tier1 = {profiles[p]["target"]: p for p in REGRESSION_CONFIG["tiers"]["tier1"]}

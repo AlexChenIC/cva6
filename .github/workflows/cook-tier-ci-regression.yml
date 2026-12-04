@@ -30,6 +30,7 @@
 #   .github/cook/run-tier-regression.py -> Calls the existing Cook recipes.
 #   .github/cook/regression_summary.py -> Evidence summary and gate: the job
 #     fails unless every planned test passed with the evidence of its mode.
+#   Tier 2 (.github/workflows/cook-tier2-regression.yml) reuses all of them.
 #   build/**/cook_report.yml -> Per-recipe results and the runner's verdict.
 #   artifacts/reports/pipeline_report.{html,yml} -> Unified Cook reports.
 #   ci-results/ -> Testlists, provenance, command logs, checkout SHA and submodule IDs.
