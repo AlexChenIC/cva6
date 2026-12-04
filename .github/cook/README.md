@@ -24,7 +24,8 @@ test checks that the static Tier 1 matrix agrees with it.
 
 - **live Spike**: Spike runs in tandem with the RTL and compares every retired
   instruction. A test passes only with a positive compared-instruction count,
-  zero mismatches, a `SUCCESS` tandem end and the program's own `tohost` result.
+  zero mismatches, a `SUCCESS` tandem end and the program's own `tohost` result,
+  in Cook's report and in the native `testharness.log.yaml` alike.
 - **self-check**: the program checks its own results and reports them through
   `tohost`. Cook does not trust tandem results on 64-bit or F/D targets with
   its Spike version (`flows/utils/tandem.py`), so `profile_rva20s64` stays
@@ -37,15 +38,29 @@ test checks that the static Tier 1 matrix agrees with it.
 
 - `summarize` reads the runner report, the batch and per-test Cook reports and
   the simulation logs, and records the DUT commit, the submodule commits and
-  the tool versions. It never reads author data.
+  the tool versions. It never reads author data. Each live Spike test is also
+  checked against its native `testharness.log.yaml` (instructions, mismatches,
+  end cause), which must agree with Cook's tandem report. The unified pipeline
+  report (`artifacts/reports/pipeline_report.html` and `.yml`) must be there.
+  A test is `fail` on any failure signal, `unproven` when nothing failed but
+  its evidence is missing, unreadable or contradictory, and `missing` when it
+  did not run; only `pass` counts as passed. With `--expect-sha` the checked
+  out commit must be that one.
 - `gate` writes the step summary and fails the job unless every planned test
   ran and passed with the evidence of its mode. Cook's verdict decides; the log
   banner only confirms it. A failed, cancelled or missing step is never green.
 - `aggregate` (Tier 2) checks that each planned profile left a passing summary
-  of the same commit.
+  of this run, of the profile's target and mode, tested at the commit the plan
+  job froze (`--expect-sha`): summaries that agree on another commit, or name
+  none, do not pass. It writes `tier2-run-summary.json`, the verdict of the run
+  that the dashboard shows; the dashboard uses the same functions to judge.
 
 "Tests" are program executions. Cook job counts, shown separately, also count
-the compilations.
+the compilations. Tier 1 runs 18 (8 + 8 + 2). Tier 2 runs 34: the same 18 and
+16 more target/test pairs, which use 13 test names Tier 1 does not run. The 6
+`integer-extra` tests the RV32 targets inherit from Tier 1 have the basis
+`project-added`: they are not among the tests observed in the Thales CI. Tier 2
+adds no tandem comparison on RV64.
 
 ## Adding a test to Tier 2
 
@@ -67,10 +82,11 @@ the compilations.
    ```
 
 Never relax a target's mode or edit a test to make it pass. A test that passes
-in the Thales CI but not here goes to `TIER2_EXCLUSIONS`, with the cause found
-in the evidence: Thales runs its testlists on the UVM testbench without live
-Spike, so live Spike can expose reference model gaps, and the TestHarness
-answers fewer addresses than the UVM memory model.
+in the Thales CI but not here goes to `TIER2_EXCLUSIONS`, for the targets where
+it fails only, with what the evidence shows, whether the cause is `confirmed`
+or still `pending`, and when to try it again. Thales runs its testlists on the
+UVM testbench without live Spike, so live Spike can expose reference model
+gaps, and the TestHarness answers fewer addresses than the UVM memory model.
 
 ## Running Tier 2
 
@@ -88,6 +104,11 @@ answers fewer addresses than the UVM memory model.
   or call it from a scheduled workflow with `uses:` and the `ref` to test.
 
 Runs are never cancelled by newer ones nor retried automatically.
+
+Artifacts: each target's evidence bundle (Cook reports, logs, native tandem
+YAML, regression summary) is kept 14 days, `tier2-run-summary` 90 days and the
+`cook-ci-site` dashboard build 14 days. The dashboard history keeps the
+figures of every collected run after its artifacts expire.
 
 ## The dashboard
 
@@ -115,15 +136,37 @@ python3 .github/cook/dashboard/dashboard.py render \
   Thales runs them with VCS on the UVM testbench without a live Spike
   comparison. If the data cannot be read the section says so; data older
   than 72 h is marked stale. No log, author or commit title is copied.
-- `render` writes `index.html` with the sections **Tier 1**, **Tier 2** and
-  **Thales Reference**, one page and JSON record per run under `runs/`, and the
-  data under `data/`. The site has no script and escapes every value.
+- `render` writes `index.html`: three cards, **Tier 1**, **Tier 2** (its latest
+  nightly and latest manual run apart) and **Thales Reference** (whether its
+  data could be read apart from whether its pipeline passed); the coverage
+  matrix of each tier, test by target; the trends of the last 20 runs of the
+  full matrix (pass rate over the planned tests, runner minutes and wall clock
+  as separate lines, nightly and manual as separate series, nothing drawn
+  under two runs); and the run history. Each run has a page and a JSON record
+  under `runs/`. The site has no script, loads nothing from elsewhere and
+  escapes every value. A Thales test reported "not observed" was not seen in
+  that reference pipeline for that target, which does not mean Thales never
+  runs it.
 
-`cook-ci-dashboard.yml` only uploads the `cook-ci-site` artifact, with read
-permissions. To publish it, a maintainer can add a job that downloads it and
-runs `actions/deploy-pages` with `pages: write` and `id-token: write`, and keep
-the history between runs, for example by seeding the next build with the
-previous `data/history.json` through the `history-artifact` input.
+The history can live in `data/history.json` on a branch:
+
+- `seed` reads it. It starts a new history only when the repository can be
+  read and the branch does not exist; a refused, limited or failed read, a
+  branch without the file or a file that is not a valid history stops the
+  build. It reports the branch commit it read (`history-base`).
+- `check-history` compares the new history with that one: every earlier
+  record must be there unchanged, and a build started for a run (for example a
+  finished nightly, `expected-run`) must hold that run with the conclusion
+  GitHub gave it, so a failed nightly is published as failed and an unreadable
+  one stops the build for a later retry. Only a successful full-matrix run may
+  show as passing.
+
+`cook-ci-dashboard.yml` runs these steps with read permissions and uploads the
+`cook-ci-site` artifact; it never deploys and never writes the branch. To
+publish, a maintainer can add a job that downloads the artifact and runs
+`actions/deploy-pages`, and a job that commits `data/history.json` on top of
+`history-base` only, with a plain push, so a concurrent write is refused
+rather than overwritten. The Thales reference never stops the build.
 
 ## Tests
 
@@ -131,9 +174,12 @@ previous `data/history.json` through the `history-artifact` input.
 python3 -m unittest discover -s .github/cook/tests
 ```
 
-They cover the registry and the workflow matrices, the evidence gate on
-synthetic Cook reports (zero comparisons, mismatches, missing or malformed
-reports, cancelled steps, other targets), the collection (deduplication,
-attempts, every non-green state, retries) and the rendering (labels, escaping,
-links).
+They cover the registry and the workflow matrices (including that the two
+tiers share their steps and evidence paths), the evidence gate on synthetic
+Cook reports and native tandem YAML (zero comparisons, mismatches, missing,
+malformed or contradictory evidence, cancelled steps, other targets, other
+commits), the collection (deduplication, attempts, every non-green state,
+retries), the history (first publication, failed reads, lost or changed
+records, the expected run) and the rendering (cards, matrix states, trends,
+escaping, links, nothing loaded from elsewhere).
 The Tier 2 plan job runs them before any simulation.
