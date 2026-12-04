@@ -1,0 +1,34 @@
+# FORK-ONLY OPERATIONS, never proposed upstream.
+#
+# Nightly launcher of the Stage 2 Tier 2 regression. A schedule only runs from
+# the default branch, so this file lives on master; the Tier 2 workflow and the
+# code it tests come from the Stage 2 branch. The jobs of Tier 2 run inside this
+# run: a schedule event here holds the three target jobs and their artifacts.
+#
+# Pause: gh workflow disable fork-only-cook-stage2-nightly.yml -R AlexChenIC/cva6
+# Resume: gh workflow enable fork-only-cook-stage2-nightly.yml -R AlexChenIC/cva6
+
+name: fork-only-cook-stage2-nightly
+
+on:
+  schedule:
+    # 03:41 UTC, away from the 22:00-02:00 legacy slots.
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-only-cook-stage2-nightly
+  cancel-in-progress: false
+
+jobs:
+  tier2:
+    if: github.repository == 'AlexChenIC/cva6'
+    permissions:
+      contents: read
+    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@jchen/cook-ci-stage2-20261204
+    with:
+      ref: jchen/cook-ci-stage2-20261204
+      trigger: ${{ github.event_name == 'schedule' && 'nightly' || 'manual' }}

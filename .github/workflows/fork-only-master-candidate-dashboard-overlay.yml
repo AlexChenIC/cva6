@@ -12,10 +12,13 @@ on:
     workflows:
       - openhw-cva6-ci-tier1
       - openhw-cva6-ci-tier2
+      # Stage 2: publish after each run of the nightly launcher on master.
+      - fork-only-cook-stage2-nightly
     types:
       - completed
     branches:
       - jchen/pr3480-legacy-ci-e7-20261009
+      - master
   schedule:
     - cron: "17 */4 * * *"
   workflow_dispatch:
@@ -38,12 +41,70 @@ env:
   TARGET_BRANCH: master_candidate
   THALES_DASHBOARD_URL: https://riscv-ci.pages.thales-invia.fr/dashboard/dashboard_cva6.html
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  # Stage 2: run by the launcher, collected from these workflow paths only.
+  STAGE2_DATA_BRANCH: gh-pages-cook-stage2-data
+  STAGE2_EVENT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' }}
 
 jobs:
-  build:
+  # Stage 2: the history published so far, as an artifact of this run.
+  stage2-seed:
     if: >-
       github.repository == 'AlexChenIC/cva6' &&
       (github.event_name != 'workflow_run' ||
+      github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' ||
+      (github.event.workflow_run.head_branch ==
+      'jchen/pr3480-legacy-ci-e7-20261009' &&
+      github.event.workflow_run.head_sha ==
+      'e7c272c93dc0db08d030f1ebe7412af8d78dae6b'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Read the Stage 2 data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/stage2-seed
+          if gh api "repos/$GITHUB_REPOSITORY/branches/$STAGE2_DATA_BRANCH" --silent 2>/dev/null; then
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/data/history.json?ref=$STAGE2_DATA_BRANCH" \
+              > /tmp/stage2-seed/history.json
+            python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["runs"]), "runs seeded")' /tmp/stage2-seed/history.json
+          else
+            echo "No $STAGE2_DATA_BRANCH yet: the history starts empty"
+            echo '{}' > /tmp/stage2-seed/none.json
+          fi
+      - name: Upload the seed
+        uses: actions/upload-artifact@v7
+        with:
+          name: cook-stage2-history-seed
+          path: /tmp/stage2-seed/
+          retention-days: 1
+
+  # Stage 2: the site, built read-only by the portable dashboard workflow.
+  stage2-site:
+    needs: stage2-seed
+    permissions:
+      actions: read
+      contents: read
+    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@jchen/cook-ci-stage2-20261204
+    with:
+      ref: jchen/cook-ci-stage2-20261204
+      since: "2026-12-04"
+      history-artifact: cook-stage2-history-seed
+      sources: >-
+        tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/cook-ci-stage2-20261204
+        tier2:.github/workflows/cook-tier2-regression.yml@jchen/cook-ci-stage2-20261204
+        tier2:.github/workflows/fork-only-cook-stage2-nightly.yml@master
+
+  build:
+    needs: stage2-site
+    if: >-
+      github.repository == 'AlexChenIC/cva6' &&
+      (github.event_name != 'workflow_run' ||
+      github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' ||
       (github.event.workflow_run.head_branch ==
       'jchen/pr3480-legacy-ci-e7-20261009' &&
       github.event.workflow_run.head_sha ==
@@ -101,6 +162,7 @@ jobs:
           fi
 
       - name: Collect existing dashboard data
+        if: env.STAGE2_EVENT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -108,12 +170,14 @@ jobs:
           python3 .github/scripts/dashboard_legacy_migration.py collect --collector .github/scripts/dashboard_tiers/collect_data.py --repo "${{ github.repository }}" --history-dir /tmp/tier-data --fetch-count 20
 
       - name: Collect master_candidate Tier data
+        if: env.STAGE2_EVENT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/scripts/dashboard_legacy_migration.py collect --collector candidate-dashboard-source/.github/scripts/dashboard_tiers/collect_data.py --repo "${{ github.repository }}" --history-dir /tmp/master-candidate-data --fetch-count 20 --branch "$TIER_BRANCH" --base-branch "$TARGET_BRANCH" --expected-sha "$LEGACY_SHA"
 
       - name: Collect Thales GitLab reference
+        if: env.STAGE2_EVENT != 'true'
         run: |
           python3 candidate-dashboard-source/.github/scripts/dashboard_tiers/collect_thales_reference.py \
             --url "$THALES_DASHBOARD_URL" \
@@ -140,6 +204,20 @@ jobs:
           cp -r /tmp/master-candidate-data /tmp/dash-site/master_candidate/data
           printf '%s\n' '<!doctype html>' '<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./tier/"><title>Redirecting to Tier Dashboard</title></head><body><a href="./tier/">Tier Dashboard</a></body></html>' > /tmp/dash-site/tier.html
           touch /tmp/dash-site/.nojekyll
+
+      - name: Download the Stage 2 site
+        uses: actions/download-artifact@v8
+        with:
+          name: cook-ci-site
+          path: /tmp/stage2-site
+
+      - name: Add the Stage 2 site under /stage2/
+        run: |
+          set -euo pipefail
+          test -f /tmp/stage2-site/index.html
+          test -f /tmp/stage2-site/data/history.json
+          test ! -e /tmp/dash-site/stage2
+          cp -r /tmp/stage2-site /tmp/dash-site/stage2
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -241,4 +319,49 @@ jobs:
           else
             git commit -m "Update $DATA_LABEL data [skip ci]"
             git push origin "HEAD:$DATA_BRANCH"
+          fi
+
+  # Stage 2: keep the history between runs, on its own data branch.
+  persist-stage2-data:
+    name: Persist Stage 2 data
+    if: github.repository == 'AlexChenIC/cva6'
+    needs: [stage2-site, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v7
+
+      - name: Download the Stage 2 site
+        uses: actions/download-artifact@v8
+        with:
+          name: cook-ci-site
+          path: /tmp/stage2-site
+
+      - name: Commit the Stage 2 history
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$STAGE2_DATA_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$STAGE2_DATA_BRANCH" --depth=1
+            git checkout -B "$STAGE2_DATA_BRANCH" "origin/$STAGE2_DATA_BRANCH"
+          else
+            git checkout --orphan "$STAGE2_DATA_BRANCH"
+            git rm -rf . >/dev/null 2>&1 || true
+            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+            printf '# Cook CI Stage 2 dashboard data\n\nWritten by fork-only-master-candidate-dashboard-overlay.yml.\n' > README.md
+            git add README.md
+            git commit -m "Initialize Cook CI Stage 2 data [skip ci]"
+          fi
+          mkdir -p data
+          cp /tmp/stage2-site/data/history.json /tmp/stage2-site/data/thales.json data/
+          git add data/
+          if git diff --cached --quiet; then
+            echo "No Stage 2 data changes"
+          else
+            git commit -m "Update Cook CI Stage 2 data [skip ci]"
+            git push origin "HEAD:$STAGE2_DATA_BRANCH"
           fi
