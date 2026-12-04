@@ -37,6 +37,13 @@
       <thead><tr><th>Target</th><th>Mode</th><th class="num">Tests</th><th>Suites</th></tr></thead>
       <tbody>{% for t in targets %}{% if t.tier2 is defined %}<tr><td>{{ t.target }}</td><td>{{ t.tier2.mode }}</td><td class="num">{{ t.tier2.planned }}</td><td>{{ t.tier2.suites | join(", ") }}</td></tr>{% endif %}{% endfor %}</tbody>
     </table></div>
+    {% if tier2.exclusions %}
+    <h3>Excluded</h3>
+    <p class="meta">They pass in the Thales CI but cannot be checked by this flow yet; they are not weakened to pass.</p>
+    {% for e in tier2.exclusions %}
+    <details class="card"><summary>{{ e.test }} on {{ e.targets | join(", ") }}: {{ e.cause }}</summary><div class="meta">{{ e.source }}</div><div>{{ e.reason }}</div></details>
+    {% endfor %}
+    {% endif %}
     <h3>History</h3>
     {{ history_table(tier2.history) }}
   </section>
@@ -60,8 +67,10 @@
       <div class="head"><span class="name">{{ t.target }}</span><span class="meta">{{ ref.passed }}/{{ ref.total }} UVM tests passed</span></div>
       {% set ok = ref.selected | selectattr("status", "equalto", "pass") | list %}
       <div>{{ ok | length }}/{{ ref.selected | length }} of the tier tests passed there</div>
-      {% set other = ref.selected | rejectattr("status", "equalto", "pass") | list %}
+      {% set absent = ref.selected | selectattr("status", "equalto", "absent") | list %}
+      {% set other = ref.selected | rejectattr("status", "in", ["pass", "absent"]) | list %}
       {% if other %}<div class="meta">Not passed there: {% for s in other %}{{ s.test }} ({{ s.status }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      {% if absent %}<div class="meta">Not run there: {% for s in absent %}{{ s.test }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
       <div class="scroll"><table>
         <thead><tr><th>Testlist</th><th>Simulator</th><th class="num">Passed</th><th>Status</th></tr></thead>
         <tbody>{% for l in ref.testlists %}<tr><td>{{ l.testlist }}</td><td>{{ l.simulator }}</td><td class="num">{{ l.passed }}/{{ l.total }}</td><td>{{ badge(l.status) }}</td></tr>{% endfor %}</tbody>

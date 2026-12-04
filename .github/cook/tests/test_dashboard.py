@@ -176,7 +176,7 @@ class FakeGitHub:
             return {"artifacts": self.artifacts[int(path.split("/")[-2])]}
         raise AssertionError(path)
 
-    def download(self, path, limit):
+    def download(self, path, _limit):
         self.downloads += 1
         blob = self.blobs[int(path.split("/")[-2])]
         if isinstance(blob, bytes):
@@ -400,7 +400,7 @@ def thales_data(age_hours=10, sha=SHA, rows=None):
         ),
     }
 
-    def read(url, limit):
+    def read(url, _limit):
         if url not in blobs:
             raise OSError(f"404 {url}")
         return blobs[url]
@@ -436,7 +436,7 @@ class ThalesTest(unittest.TestCase):
         self.assertEqual(self.ref(thales_data(age_hours=100))["status"], "stale")
 
     def test_unavailable_is_data_not_an_error(self):
-        def down(url, limit):
+        def down(url, _limit):
             raise OSError("connection refused")
 
         for read in (
@@ -547,8 +547,15 @@ class RenderTest(unittest.TestCase):
         self.assertIn('<span class="badge pass">pass</span>', page)
         self.assertNotIn("No nightly Tier 2 run collected yet.", page)
 
+    def test_reference_and_exclusions_are_explained(self):
+        page = (self.site() / "index.html").read_text()
+        self.assertIn("Not passed there: mcause_warl_0 (fail)", page)
+        self.assertIn("Not run there: rv32ui-p-sub_0", page)
+        self.assertIn("<h3>Excluded</h3>", page)
+        self.assertIn("mcause_warl on profile_rva20s64: test software", page)
+
     def test_unavailable_reference_still_renders(self):
-        def down(url, limit):
+        def down(url, _limit):
             raise OSError("connection refused")
 
         reference = thales.reference(["summit_titlis"], {}, now=NOW, read=down)

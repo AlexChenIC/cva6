@@ -16,7 +16,7 @@ import jinja2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
-from prepare_testlists import REGRESSION_CONFIG
+from prepare_testlists import REGRESSION_CONFIG, TIER2_EXCLUSIONS
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 SECTIONS = (("tier1", "Tier 1"), ("tier2", "Tier 2"), ("thales", "Thales Reference"))
@@ -137,6 +137,7 @@ def view(history, thales, *, generated_at=None, limit=30):
             "manual": latest(tier2, trigger="manual"),
             "history": tier2[:limit],
             "notes": notes["tier2"],
+            "exclusions": TIER2_EXCLUSIONS,
         },
         "thales": thales,
         "runs": runs,
