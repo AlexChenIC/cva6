@@ -28,6 +28,13 @@ from prepare_testlists import REGRESSION_CONFIG
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
+def native_text(value):
+    "A value as the native tandem YAML writes it: counts in hex."
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return f"0x{value:016x}"
+    return yaml.safe_dump(value).splitlines()[0]
+
+
 def dump(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -59,6 +66,9 @@ class Workspace:
             root / "artifacts" / "reports" / "pipeline_report.yml",
             {"jobs_pass": 7, "jobs_total": 7},
         )
+        (root / "artifacts" / "reports" / "pipeline_report.html").write_text(
+            "<html>report</html>\n"
+        )
         for suite, tests in self.plan.items():
             self.batch(suite, {test: "pass" for test in tests})
             for test in tests:
@@ -74,20 +84,27 @@ class Workspace:
             / test
         )
 
-    def run(self, test, status="pass", native=None, tandem=None, log=None):
+    def run(  # pylint: disable=too-many-arguments
+        self, test, status="pass", native=None, tandem=None, log=None, yaml_text=None
+    ):
         metrics = []
+        values = native or {
+            "exit_cause": "SUCCESS",
+            "instr_count": 100,
+            "mismatches_count": 0,
+            "csrs_match_count": 13,
+        }
         if self.tandem:
-            metrics.append(
-                {
-                    "name": "Tandem report",
-                    "data": native
-                    or {
-                        "exit_cause": "SUCCESS",
-                        "instr_count": 100,
-                        "mismatches_count": 0,
-                        "csrs_match_count": 13,
-                    },
-                }
+            metrics.append({"name": "Tandem report", "data": values})
+            # The native YAML of the run, as the tandem model writes it.
+            self.run_dir(test).mkdir(parents=True, exist_ok=True)
+            (self.run_dir(test) / rs.NATIVE_YAML).write_text(
+                yaml_text
+                if yaml_text is not None
+                else "".join(
+                    f"{key}: {native_text(values.get(key))}\n"
+                    for key in ("exit_cause", "instr_count", "mismatches_count")
+                )
             )
         dump(
             self.run_dir(test) / "cook_report.yml",
@@ -287,6 +304,137 @@ class SummaryTest(RepoRootTest):
         self.assertEqual(ws.summarize()["verdict"], "incomplete")
 
 
+class NativeEvidenceTest(RepoRootTest):
+    "The native tandem YAML and the reports confirm Cook; they never replace it."
+
+    workspace = SummaryTest.workspace
+    assert_not_pass = SummaryTest.assert_not_pass
+
+    def case_of(self, summary, test):
+        return next(case for case in summary["cases"] if case["test"] == test)
+
+    def broken(self, **run):
+        ws = self.workspace()
+        _, test = ws.first()
+        ws.run(test, **run)
+        return ws, test
+
+    def assert_unproven(self, ws, test, reason):
+        summary = ws.summarize()
+        case = self.case_of(summary, test)
+        self.assertEqual(case["verdict"], "unproven", case)
+        self.assertEqual(summary["verdict"], "incomplete")
+        self.assertEqual(summary["counts"]["unproven"], 1)
+        self.assertEqual(summary["counts"]["failed"], 0)
+        self.assertTrue(any(reason in text for text in case["reasons"]), case)
+
+    def test_native_yaml_is_recorded(self):
+        summary = self.workspace().summarize()
+        self.assertEqual(summary["verdict"], "pass", summary["reasons"])
+        self.assertEqual(
+            summary["cases"][0]["native"],
+            {"instr_count": 100, "mismatches_count": 0, "exit_cause": "SUCCESS"},
+        )
+
+    def test_missing_native_yaml_is_unproven(self):
+        ws, test = self.broken()
+        (ws.run_dir(test) / rs.NATIVE_YAML).unlink()
+        self.assert_unproven(ws, test, "no native tandem YAML")
+
+    def test_unreadable_native_yaml_is_unproven(self):
+        for text in ("exit_cause: [unclosed\n", "- a list\n", ""):
+            with self.subTest(text=text):
+                ws, test = self.broken(yaml_text=text)
+                self.assert_unproven(ws, test, "native tandem YAML")
+
+    def test_native_yaml_without_a_field_is_unproven(self):
+        ws, test = self.broken(yaml_text="exit_cause: SUCCESS\ninstr_count: 0x64\n")
+        self.assert_unproven(ws, test, "without mismatches_count")
+
+    def test_native_yaml_disagreeing_with_cook_is_unproven(self):
+        ws, test = self.broken(
+            yaml_text="exit_cause: SUCCESS\ninstr_count: 0x63\nmismatches_count: 0x0\n"
+        )
+        self.assert_unproven(ws, test, "disagree on instr_count (99 vs 100)")
+
+    def test_failure_in_native_yaml_fails_a_cook_pass(self):
+        for text, reason in (
+            (
+                "exit_cause: SUCCESS\ninstr_count: 0x64\nmismatches_count: 0x3\n",
+                "3 mismatch",
+            ),
+            (
+                "exit_cause: SUCCESS\ninstr_count: 0x0\nmismatches_count: 0x0\n",
+                "no instruction",
+            ),
+            (
+                "exit_cause: MISMATCH\ninstr_count: 0x64\nmismatches_count: 0x0\n",
+                "MISMATCH",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                ws, test = self.broken(yaml_text=text)
+                summary = ws.summarize()
+                self.assertEqual(self.case_of(summary, test)["verdict"], "fail")
+                self.assert_not_pass(summary, "fail", reason)
+
+    def test_clean_native_yaml_does_not_override_a_cook_failure(self):
+        ws, test = self.broken(status="fail")
+        self.assertTrue((ws.run_dir(test) / rs.NATIVE_YAML).is_file())
+        summary = ws.summarize()
+        self.assertEqual(self.case_of(summary, test)["verdict"], "fail")
+        self.assert_not_pass(summary, "fail", "Cook status")
+
+    def test_self_check_needs_no_native_yaml(self):
+        ws = self.workspace("rv64")
+        self.assertFalse(list(ws.root.rglob(rs.NATIVE_YAML)))
+        summary = ws.summarize()
+        self.assertEqual(summary["verdict"], "pass", summary["reasons"])
+        self.assertIsNone(summary["cases"][0]["native"])
+
+    def test_missing_simulation_log_is_unproven(self):
+        ws, test = self.broken()
+        (ws.run_dir(test) / "testharness.log").unlink()
+        self.assert_unproven(ws, test, "no simulation log")
+
+    def test_missing_or_empty_report_is_incomplete(self):
+        for report in rs.REPORTS:
+            for empty in (False, True):
+                with self.subTest(report=report.name, empty=empty):
+                    ws = self.workspace("rv64")
+                    if empty:
+                        (ws.root / report).write_text("")
+                    else:
+                        (ws.root / report).unlink()
+                    summary = ws.summarize()
+                    self.assertEqual(summary["verdict"], "incomplete")
+                    self.assertIn(
+                        f"no unified Cook report {report.as_posix()}",
+                        summary["reasons"],
+                    )
+
+    def test_unrecorded_commit_is_not_a_pass(self):
+        for text in ("", "main\n"):
+            with self.subTest(text=text):
+                ws = self.workspace("rv64")
+                (ws.root / "ci-results" / "source-revision.txt").write_text(text)
+                summary = ws.summarize()
+                self.assertEqual(summary["verdict"], "incomplete")
+                self.assertIsNone(summary["source"]["dut_sha"])
+
+    def test_other_commit_than_the_planned_one_is_not_a_pass(self):
+        ws = self.workspace("rv64")
+        good = rs.summarize(
+            ws.root, ws.profile, regression_outcome="success", expect_sha=SHA
+        )
+        self.assertEqual(good["verdict"], "pass", good["reasons"])
+        bad = rs.summarize(
+            ws.root, ws.profile, regression_outcome="success", expect_sha="f" * 40
+        )
+        self.assertEqual(bad["verdict"], "incomplete")
+        self.assertIn(f"not the planned {'f' * 40}", bad["reasons"][0])
+
+
 class ValidateTest(RepoRootTest):
     def summary(self):
         return Workspace(self.fresh(), "rv64").summarize()
@@ -316,6 +464,24 @@ class ValidateTest(RepoRootTest):
         summary["source"]["dut_sha"] = "main"
         with self.assertRaises(ValueError):
             rs.validate(summary)
+
+    def test_unproven_needs_schema_2(self):
+        summary = Workspace(self.fresh(), "rv32-scalar").summarize()
+        summary["cases"][0]["verdict"] = "unproven"
+        summary["counts"].update(passed=7, unproven=1)
+        summary["verdict"] = "incomplete"
+        rs.validate(summary)
+        summary["schema_version"] = 1
+        with self.assertRaises(ValueError):
+            rs.validate(summary)
+
+    def test_pass_without_commit_is_rejected(self):
+        summary = self.summary()
+        summary["source"]["dut_sha"] = None
+        with self.assertRaises(ValueError):
+            rs.validate(summary)
+        summary["schema_version"] = 1  # summaries of earlier runs stay readable
+        rs.validate(summary)
 
 
 class GateAndAggregateTest(RepoRootTest):
@@ -350,7 +516,7 @@ class GateAndAggregateTest(RepoRootTest):
         plan = self.plan()
         for entry in plan["include"]:
             self.write(entry["profile"], entry["artifact"])
-        result = rs.aggregate(plan, self.tmp / "artifacts", "success")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA)
         self.assertEqual(result["verdict"], "pass", result["reasons"])
         self.assertEqual(result["dut_sha"], SHA)
 
@@ -358,7 +524,7 @@ class GateAndAggregateTest(RepoRootTest):
         plan = self.plan()
         for entry in plan["include"][1:]:
             self.write(entry["profile"], entry["artifact"])
-        result = rs.aggregate(plan, self.tmp / "artifacts", "failure")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "failure", SHA)
         self.assertEqual(result["verdict"], "incomplete")
 
     def test_failed_profile_fails_the_run(self):
@@ -366,14 +532,14 @@ class GateAndAggregateTest(RepoRootTest):
         for index, entry in enumerate(plan["include"]):
             change = {"verdict": "fail"} if index == 0 else {}
             self.write(entry["profile"], entry["artifact"], **change)
-        result = rs.aggregate(plan, self.tmp / "artifacts", "failure")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "failure", SHA)
         self.assertEqual(result["verdict"], "fail")
 
     def test_cancelled_matrix_is_not_a_pass(self):
         plan = self.plan()
         for entry in plan["include"]:
             self.write(entry["profile"], entry["artifact"])
-        result = rs.aggregate(plan, self.tmp / "artifacts", "cancelled")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "cancelled", SHA)
         self.assertNotEqual(result["verdict"], "pass")
 
     def test_summary_of_another_profile_fails(self):
@@ -387,8 +553,76 @@ class GateAndAggregateTest(RepoRootTest):
                 self.tmp / "artifacts" / entries[1]["artifact"] / rs.SUMMARY_PATH
             ).read_text()
         )
-        result = rs.aggregate(plan, self.tmp / "artifacts", "success")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA)
         self.assertEqual(result["verdict"], "fail")
+
+    def write_all(self, plan, **change):
+        for entry in plan["include"]:
+            path = self.write(entry["profile"], entry["artifact"])
+            summary = json.loads(path.read_text())
+            for key, value in change.items():
+                if key == "dut_sha":
+                    summary["source"]["dut_sha"] = value
+                else:
+                    summary[key] = value
+            path.write_text(json.dumps(summary))
+
+    def test_same_wrong_commit_everywhere_is_rejected(self):
+        plan = self.plan()
+        self.write_all(plan, dut_sha="f" * 40)
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA)
+        self.assertEqual(result["verdict"], "fail")
+        self.assertIsNone(result["dut_sha"])
+        self.assertTrue(all(p["status"] == "fail" for p in result["profiles"]))
+        self.assertIn(f"not the planned {SHA}", result["reasons"][0])
+
+    def test_no_commit_anywhere_is_rejected(self):
+        # Earlier summaries without a commit are still read, and rejected here.
+        plan = self.plan()
+        self.write_all(plan, dut_sha=None, schema_version=1)
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA)
+        self.assertEqual(result["verdict"], "fail", result["reasons"])
+        self.assertIn("an unrecorded commit", result["reasons"][0])
+
+    def test_passing_summary_without_commit_is_invalid(self):
+        plan = self.plan()
+        self.write_all(plan, dut_sha=None)
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA)
+        self.assertEqual(result["verdict"], "incomplete", result["reasons"])
+        self.assertTrue(all(p["status"] == "missing" for p in result["profiles"]))
+
+    def test_plan_without_a_commit_is_rejected(self):
+        plan = self.plan()
+        self.write_all(plan)
+        for sha in ("", None, "main"):
+            with self.subTest(sha=sha):
+                result = rs.aggregate(plan, self.tmp / "artifacts", "success", sha)
+                self.assertNotEqual(result["verdict"], "pass")
+
+    def test_other_mode_or_run_is_rejected(self):
+        plan = self.plan()
+        self.write_all(plan)
+        entries = json.loads(json.dumps(plan))
+        entries["include"][0]["mode"] = "self-check"
+        result = rs.aggregate(entries, self.tmp / "artifacts", "success", SHA)
+        self.assertEqual(result["verdict"], "fail")
+        result = rs.aggregate(plan, self.tmp / "artifacts", "success", SHA, (7, 1))
+        self.assertEqual(result["verdict"], "fail")
+        self.assertIn("another run", result["reasons"][0])
+
+    def test_aggregate_cli_needs_the_plan_commit(self):
+        plan = self.plan()
+        self.write_all(plan)
+        out = io.StringIO()
+        args = ["aggregate", "--plan", json.dumps(plan), "--artifacts"]
+        args += [str(self.tmp / "artifacts"), "--execute-result", "success"]
+        args += ["--output", str(self.tmp / "run.json")]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            with self.assertRaises(SystemExit):
+                rs.main(args)
+            self.assertEqual(rs.main([*args, "--expect-sha", SHA]), 0)
+            self.assertEqual(rs.main([*args, "--expect-sha", "f" * 40]), 1)
+        rs.validate_run(json.loads((self.tmp / "run.json").read_text()))
 
 
 if __name__ == "__main__":

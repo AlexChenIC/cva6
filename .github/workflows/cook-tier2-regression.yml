@@ -27,7 +27,8 @@
 # RESULTS:
 #   tier2-regression-<target> -> Same evidence as the Tier 1 artifacts, with
 #     ci-results/regression-summary.json, the verdict of the evidence gate.
-#   tier2-run-summary -> Planned matrix against the summaries actually present.
+#   tier2-run-summary -> Planned matrix against the summaries actually present,
+#     each of the commit the plan froze; the run's one machine-readable verdict.
 # ================================================================================
 
 name: cook-tier2-regression
@@ -180,9 +181,12 @@ jobs:
           REGRESSION_STATUS: ${{ steps.regression.outcome }}
           TIER_TRIGGER: ${{ inputs.trigger || github.event_name }}
           DUT_REF: ${{ inputs.ref || github.ref_name }}
+          PLAN_SHA: ${{ needs.plan.outputs.sha }}
         run: |
+          # The evidence must be of the commit the plan froze.
           python3 .github/cook/regression_summary.py summarize --profile "$PROFILE" \
-            --expect-target "$CORE" --regression-outcome "$REGRESSION_STATUS"
+            --expect-target "$CORE" --regression-outcome "$REGRESSION_STATUS" \
+            --expect-sha "$PLAN_SHA"
       - name: Upload available evidence, including failures
         id: evidence
         if: always()
@@ -239,13 +243,15 @@ jobs:
         if: always()
         env:
           PLAN: ${{ needs.plan.outputs.matrix }}
+          PLAN_SHA: ${{ needs.plan.outputs.sha }}
           EXECUTE_RESULT: ${{ needs.execute.result }}
         run: |
           python3 -m pip install -c .github/cook/constraints.txt pyyaml
           mkdir -p tier2-artifacts
+          # Every planned profile must have passed on the commit the plan froze.
           python3 .github/cook/regression_summary.py aggregate --plan "$PLAN" \
             --artifacts tier2-artifacts --execute-result "$EXECUTE_RESULT" \
-            --output tier2-run/tier2-run-summary.json
+            --expect-sha "$PLAN_SHA" --output tier2-run/tier2-run-summary.json
       - name: Upload the run summary
         if: always()
         uses: actions/upload-artifact@v4

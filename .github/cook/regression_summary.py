@@ -14,6 +14,12 @@ the simulation log only confirm it: they never turn a test into a pass.
 A profile passes only when every planned test ran and passed with the
 evidence of its mode: a positive Spike comparison count and no mismatch in
 live Spike, the program's own tohost result in self-check.
+
+A test fails when any source shows a failure: Cook, the testlist row, the
+log, Cook's tandem metric or the native tandem YAML. A test without a failure
+but without complete, consistent evidence is "unproven": a missing log or
+YAML, or a YAML that disagrees with Cook. Neither is ever a pass.
+A run of Tier 2 also has to have tested the commit its plan froze.
 """
 
 import argparse
@@ -33,10 +39,24 @@ from prepare_testlists import REGRESSION_CONFIG, materialize, mode, names, tier_
 
 SCHEMA = "cva6-cook-regression-summary"
 RUN_SCHEMA = "cva6-cook-run-summary"
-SCHEMA_VERSION = 1
+# 2: native tandem YAML cross-check, "unproven" tests, required reports and SHA.
+SCHEMA_VERSION = 2
+SCHEMA_VERSIONS = (1, 2)
 SUMMARY_PATH = Path("ci-results") / "regression-summary.json"
 TOHOST_SUCCESS = "*** SUCCESS *** (tohost = 0)"
 VERDICTS = ("pass", "fail", "incomplete")
+CASE_VERDICTS = {
+    1: ("pass", "fail", "missing"),
+    2: ("pass", "fail", "unproven", "missing"),
+}
+COMMIT = re.compile(r"[0-9a-f]{40}")
+NATIVE_YAML = "testharness.log.yaml"
+# Unified Cook reports every profile artifact delivers.
+REPORTS = (
+    Path("artifacts") / "reports" / "pipeline_report.html",
+    Path("artifacts") / "reports" / "pipeline_report.yml",
+)
+NATIVE_FIELDS = ("instr_count", "mismatches_count", "exit_cause")
 
 
 def read_yaml(path):
@@ -142,6 +162,60 @@ def tools_block(root):
     }
 
 
+def non_empty(path):
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def tandem_values(data):
+    "Comparison count, mismatch count and end cause of tandem data."
+    data = data if isinstance(data, dict) else {}
+    return {
+        "instr_count": as_count(data.get("instr_count")),
+        "mismatches_count": as_count(data.get("mismatches_count")),
+        "exit_cause": (
+            data.get("exit_cause") if isinstance(data.get("exit_cause"), str) else None
+        ),
+    }
+
+
+def check_native(run_dir, cook, failures, gaps):
+    """Cross-check the native tandem YAML of a live test with Cook's metric.
+
+    A failure the YAML shows fails the test; a missing, unreadable or
+    disagreeing YAML leaves it unproven. Returns the YAML values, or None.
+    """
+    path = run_dir / NATIVE_YAML
+    if not path.is_file():
+        gaps.append(f"no native tandem YAML ({NATIVE_YAML})")
+        return None
+    data = read_yaml(path)
+    if data is None:
+        gaps.append(f"unreadable native tandem YAML ({NATIVE_YAML})")
+        return None
+    native = tandem_values(data)
+    if native["instr_count"] == 0:
+        failures.append("native tandem YAML: no instruction compared")
+    if native["mismatches_count"]:
+        failures.append(
+            f"native tandem YAML: {native['mismatches_count']} mismatch(es)"
+        )
+    if native["exit_cause"] not in (None, "SUCCESS"):
+        failures.append(f"native tandem YAML: exit cause {native['exit_cause']!r}")
+    missing = [field for field in NATIVE_FIELDS if native[field] is None]
+    if missing:
+        gaps.append(f"native tandem YAML without {', '.join(missing)}")
+    for field in NATIVE_FIELDS:
+        if None not in (native[field], cook[field]) and native[field] != cook[field]:
+            gaps.append(
+                f"native tandem YAML and Cook disagree on {field}"
+                f" ({native[field]!r} vs {cook[field]!r})"
+            )
+    return native
+
+
 def check_case(root, target, suite, test, tandem, batch_rows):
     "Evidence and verdict of one planned test instance."
     suffix = "_tandem" if tandem else ""
@@ -169,54 +243,83 @@ def check_case(root, target, suite, test, tandem, batch_rows):
         "mismatches": None,
         "csrs_matched": None,
         "end": None,
+        "native": None,
         "verdict": "fail",
         "reasons": [],
     }
-    reasons = case["reasons"]
     if report is None:
         case["verdict"] = "missing"
-        reasons.append("no Cook run report")
+        case["reasons"].append("no Cook run report")
         return case
+    # Failures: a source shows that the test or the flow did not pass.
+    # Gaps: no source shows a failure, but the evidence is not complete.
+    failures, gaps = [], []
     context = report.get("context") or {}
     if report.get("recipe") != "verilator-testharness-run":
-        reasons.append(f"unexpected recipe {report.get('recipe')!r}")
+        gaps.append(f"unexpected recipe {report.get('recipe')!r}")
     if context.get("target") != target or context.get("test_name") != test:
-        reasons.append("run report is for another target or test")
+        gaps.append("run report is for another target or test")
     if context.get("tandem_enabled") is not tandem:
-        reasons.append(f"run used tandem_enabled={context.get('tandem_enabled')!r}")
+        failures.append(f"run used tandem_enabled={context.get('tandem_enabled')!r}")
     if case["cook"] != "pass":
-        reasons.append(f"Cook status {case['cook']!r} ({case['fail_kind']})")
+        failures.append(f"Cook status {case['cook']!r} ({case['fail_kind']})")
     if case["batch"] != "pass":
-        reasons.append(f"testlist row {case['batch']!r}")
-    log = read_text(run_dir / "testharness.log") or ""
-    case["tohost"] = TOHOST_SUCCESS in log
-    if not case["tohost"]:
-        reasons.append("no successful tohost result in the simulation log")
+        failures.append(f"testlist row {case['batch']!r}")
+    log_path = run_dir / "testharness.log"
+    if not non_empty(log_path):
+        gaps.append("no simulation log")
+    else:
+        case["tohost"] = TOHOST_SUCCESS in (read_text(log_path) or "")
+        if not case["tohost"]:
+            failures.append("no successful tohost result in the simulation log")
     if tandem:
-        native = metric(report, "Tandem report") or {}
-        if not isinstance(native, dict):
-            native = {}
-        case["compared"] = as_count(native.get("instr_count"))
-        case["mismatches"] = as_count(native.get("mismatches_count"))
-        case["csrs_matched"] = as_count(native.get("csrs_match_count"))
-        case["end"] = native.get("exit_cause")
+        raw = metric(report, "Tandem report")
+        cook = tandem_values(raw)
+        case["compared"] = cook["instr_count"]
+        case["mismatches"] = cook["mismatches_count"]
+        if isinstance(raw, dict):
+            case["csrs_matched"] = as_count(raw.get("csrs_match_count"))
+        case["end"] = cook["exit_cause"]
         if not case["compared"]:
-            reasons.append("live Spike compared no instruction")
+            failures.append("live Spike compared no instruction")
         if case["mismatches"] is None or case["mismatches"] > 0:
-            reasons.append(f"Spike mismatches: {native.get('mismatches_count')!r}")
+            failures.append(f"Spike mismatches: {case['mismatches']!r}")
         if case["end"] != "SUCCESS":
-            reasons.append(f"tandem exit cause {case['end']!r}")
-    if not reasons:
+            failures.append(f"tandem exit cause {case['end']!r}")
+        case["native"] = check_native(run_dir, cook, failures, gaps)
+    case["reasons"] = failures + gaps
+    if failures:
+        case["verdict"] = "fail"
+    elif gaps:
+        case["verdict"] = "unproven"
+    else:
         case["verdict"] = "pass"
     return case
 
 
-def summarize(root, profile, *, regression_outcome, expect_target=None):
-    "Summary of the evidence a profile left under `root`."
+def summarize(
+    root, profile, *, regression_outcome, expect_target=None, expect_sha=None
+):
+    """Summary of the evidence a profile left under `root`.
+
+    `expect_sha` is the commit the run had to test, for example the one the
+    plan of a Tier 2 run froze; without it the checked-out commit is recorded.
+    """
     config = REGRESSION_CONFIG["profiles"][profile]
     target, tandem = config["target"], config["tandem_enabled"]
     suffix = "_tandem" if tandem else ""
     reasons = []
+    source = source_block(root)
+    if not COMMIT.fullmatch(str(source["dut_sha"])):
+        reasons.append(
+            "no checked-out commit recorded (ci-results/source-revision.txt)"
+        )
+        source["dut_sha"] = None
+    elif expect_sha and source["dut_sha"] != expect_sha:
+        reasons.append(f"tested {source['dut_sha']}, not the planned {expect_sha}")
+    for report in REPORTS:
+        if not non_empty(root / report):
+            reasons.append(f"no unified Cook report {report.as_posix()}")
     plan = planned_tests(profile)
     runner = read_yaml(root / "build" / "tier-regression" / profile / "cook_report.yml")
     if runner is None:
@@ -266,8 +369,9 @@ def summarize(root, profile, *, regression_outcome, expect_target=None):
         "planned": len(cases),
         "executed": sum(case["verdict"] != "missing" for case in cases),
         "passed": sum(case["verdict"] == "pass" for case in cases),
+        "failed": sum(case["verdict"] == "fail" for case in cases),
+        "unproven": sum(case["verdict"] == "unproven" for case in cases),
     }
-    counts["failed"] = counts["executed"] - counts["passed"]
     counts["missing"] = counts["planned"] - counts["executed"]
     pipeline = read_yaml(root / "artifacts" / "reports" / "pipeline_report.yml") or {}
     cook_jobs = None
@@ -279,6 +383,8 @@ def summarize(root, profile, *, regression_outcome, expect_target=None):
 
     if counts["failed"]:
         reasons.append(f"{counts['failed']} test(s) failed")
+    if counts["unproven"]:
+        reasons.append(f"{counts['unproven']} test(s) without complete evidence")
     if counts["missing"]:
         reasons.append(f"{counts['missing']} test(s) without a run report")
     if not reasons:
@@ -302,7 +408,7 @@ def summarize(root, profile, *, regression_outcome, expect_target=None):
         "target": target,
         "mode": mode(profile),
         "tandem": tandem,
-        "source": source_block(root),
+        "source": source,
         "tools": tools_block(root),
         "regression_step": regression_outcome or "not run",
         "runner": {
@@ -323,7 +429,10 @@ def validate(summary):
     "Raise ValueError unless `summary` is a well-formed profile summary."
     if not isinstance(summary, dict):
         raise ValueError("summary is not a mapping")
-    if summary.get("schema") != SCHEMA or summary.get("schema_version") != 1:
+    version = summary.get("schema_version")
+    if summary.get("schema") != SCHEMA or version not in SCHEMA_VERSIONS:
+        raise ValueError("unknown summary schema")
+    if isinstance(version, bool):
         raise ValueError("unknown summary schema")
     if summary.get("verdict") not in VERDICTS:
         raise ValueError("unknown verdict")
@@ -332,20 +441,21 @@ def validate(summary):
             r"[A-Za-z0-9_. -]{1,64}", summary[field]
         ):
             raise ValueError(f"bad {field}")
+    fields = ("planned", "executed", "passed", "failed", "missing")
+    if version >= 2:
+        fields += ("unproven",)
     counts = summary.get("counts")
     if not isinstance(counts, dict) or any(
-        as_count(counts.get(k)) is None
-        for k in ("planned", "executed", "passed", "failed", "missing")
+        as_count(counts.get(k)) is None for k in fields
     ):
         raise ValueError("bad counts")
     cases = summary.get("cases")
     if not isinstance(cases, list) or len(cases) != counts["planned"]:
         raise ValueError("cases do not match the planned count")
     for case in cases:
-        if not isinstance(case, dict) or case.get("verdict") not in (
-            "pass",
-            "fail",
-            "missing",
+        if (
+            not isinstance(case, dict)
+            or case.get("verdict") not in CASE_VERDICTS[version]
         ):
             raise ValueError("bad case")
         if (
@@ -356,13 +466,20 @@ def validate(summary):
     passed = sum(case["verdict"] == "pass" for case in cases)
     if passed != counts["passed"]:
         raise ValueError("passed count disagrees with the cases")
+    if version >= 2 and any(
+        sum(case["verdict"] == verdict for case in cases) != counts[field]
+        for verdict, field in (("fail", "failed"), ("unproven", "unproven"))
+    ):
+        raise ValueError("failed or unproven count disagrees with the cases")
+    sha = (summary.get("source") or {}).get("dut_sha")
+    if sha is not None and not COMMIT.fullmatch(str(sha)):
+        raise ValueError("bad DUT SHA")
     if summary["verdict"] == "pass" and (
         passed != counts["planned"] or counts["planned"] == 0
     ):
         raise ValueError("a pass verdict needs every planned test passed")
-    sha = (summary.get("source") or {}).get("dut_sha")
-    if sha is not None and not re.fullmatch(r"[0-9a-f]{40}", str(sha)):
-        raise ValueError("bad DUT SHA")
+    if summary["verdict"] == "pass" and version >= 2 and sha is None:
+        raise ValueError("a pass verdict needs the tested commit")
     return summary
 
 
@@ -380,7 +497,8 @@ def markdown(summary, artifact_name=None, artifact_url=None):
     rule = "|---|---|---|---|"
     row = (
         f"| {summary['mode']} | {summary['regression_step']} | "
-        f"{counts['passed']}/{counts['planned']} | "
+        f"{counts['passed']}/{counts['planned']}"
+        f" ({counts['failed']} failed, {counts.get('unproven', 0)} unproven) | "
         + (f"{jobs['passed']}/{jobs['total']} |" if jobs else "unavailable |")
     )
     if summary["tandem"]:
@@ -423,9 +541,55 @@ def markdown(summary, artifact_name=None, artifact_url=None):
     return "\n".join(lines)
 
 
-def aggregate(plan, artifacts_dir, execute_result):
-    "Run-level check: one passing summary for every planned matrix entry."
+def profile_status(job_conclusion, verdict, problem=None):
+    """Status of one matrix job: PASS only for a successful job whose summary
+    passed. `problem` names evidence that could not be used (missing, expired,
+    invalid); `verdict` is the summary's verdict."""
+    if job_conclusion in ("cancelled", "skipped"):
+        return job_conclusion
+    if problem:
+        return problem
+    if verdict != "pass":
+        return verdict
+    return "pass" if job_conclusion == "success" else "fail"
+
+
+def combine(statuses, problems=()):
+    """One status for a set of profile statuses and run-level problems.
+
+    PASS needs at least one profile, every profile passing and no problem.
+    A failing profile fails the run; otherwise the first other status, such
+    as cancelled or missing, is the run's; problems alone leave it incomplete.
+    """
+    statuses = list(statuses)
+    if statuses and not problems and all(s == "pass" for s in statuses):
+        return "pass"
+    if "fail" in statuses:
+        return "fail"
+    return next((s for s in statuses if s != "pass"), "incomplete")
+
+
+def run_status(conclusion, statuses, problems=()):
+    "Status of a completed workflow run, from GitHub's conclusion and the evidence."
+    conclusion = conclusion or "unknown"
+    if not statuses:
+        # No matrix job ran: whatever the run concluded, nothing was proven.
+        return "fail" if conclusion in ("success", "failure") else conclusion
+    if conclusion != "success":
+        problems = [*problems, f"run concluded {conclusion}"]
+    status = combine(statuses, problems)
+    if status == "incomplete" and conclusion in ("failure", "cancelled", "skipped"):
+        return "fail" if conclusion == "failure" else conclusion
+    return status
+
+
+def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
+    """Run-level check: one passing summary for every planned matrix entry,
+    each of the commit the plan froze (`expect_sha`) and, when `run` is
+    given as (run_id, attempt), of this run."""
     profiles, reasons = [], []
+    if not COMMIT.fullmatch(str(expect_sha or "")):
+        reasons.append(f"the plan froze no commit SHA ({expect_sha!r})")
     for entry in plan.get("include", []):
         path = artifacts_dir / entry["artifact"] / SUMMARY_PATH
         record = {
@@ -441,9 +605,24 @@ def aggregate(plan, artifacts_dir, execute_result):
             reasons.append(f"{entry['profile']}: no valid summary ({error})")
             profiles.append(record)
             continue
+        source = summary.get("source") or {}
+        wrong = []
         if summary["profile"] != entry["profile"] or summary["target"] != entry["core"]:
-            record.update(status="fail", detail="summary of another profile")
-            reasons.append(f"{entry['profile']}: summary of another profile")
+            wrong.append("summary of another profile")
+        if summary["mode"] != entry["mode"] or summary["tier"] != tier_of(
+            entry["profile"]
+        ):
+            wrong.append(f"summary of {summary['tier']} / {summary['mode']}")
+        if source.get("dut_sha") != expect_sha:
+            wrong.append(
+                f"tested {source.get('dut_sha') or 'an unrecorded commit'},"
+                f" not the planned {expect_sha}"
+            )
+        if run and (source.get("run_id"), source.get("run_attempt")) != tuple(run):
+            wrong.append("summary of another run or attempt")
+        if wrong:
+            record.update(status="fail", detail="; ".join(wrong), summary=summary)
+            reasons += [f"{entry['profile']}: {text}" for text in wrong]
         else:
             record.update(status=summary["verdict"], summary=summary)
             if summary["verdict"] != "pass":
@@ -453,22 +632,41 @@ def aggregate(plan, artifacts_dir, execute_result):
         reasons.append("empty plan")
     if execute_result != "success":
         reasons.append(f"matrix jobs result: {execute_result}")
-    shas = {p["summary"]["source"].get("dut_sha") for p in profiles if p.get("summary")}
-    if len(shas) > 1:
-        reasons.append("profiles ran on different DUT SHAs")
-    verdict = "pass" if not reasons else "fail"
-    if verdict == "fail" and all(p["status"] in ("pass", "missing") for p in profiles):
+    verdict = combine((p["status"] for p in profiles), reasons)
+    if verdict not in VERDICTS:
         verdict = "incomplete"
     return {
         "schema": RUN_SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "execute_result": execute_result,
-        "dut_sha": next(iter(shas)) if len(shas) == 1 else None,
+        "planned_sha": expect_sha,
+        "dut_sha": expect_sha if verdict == "pass" else None,
         "profiles": profiles,
         "verdict": verdict,
         "reasons": reasons,
     }
+
+
+def validate_run(result):
+    "Raise ValueError unless `result` is a well-formed run summary of aggregate."
+    if not isinstance(result, dict) or result.get("schema") != RUN_SCHEMA:
+        raise ValueError("not a run summary")
+    if result.get("schema_version") not in SCHEMA_VERSIONS or isinstance(
+        result.get("schema_version"), bool
+    ):
+        raise ValueError("unknown run summary schema")
+    if result.get("verdict") not in VERDICTS:
+        raise ValueError("unknown run verdict")
+    sha = result.get("dut_sha")
+    if sha is not None and not COMMIT.fullmatch(str(sha)):
+        raise ValueError("bad run DUT SHA")
+    if result["verdict"] == "pass" and sha is None:
+        raise ValueError("a passing run summary needs its commit")
+    reasons = result.get("reasons")
+    if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons):
+        raise ValueError("bad run summary reasons")
+    return result
 
 
 def append_step_summary(text):
@@ -487,6 +685,7 @@ def main(argv=None):
     one.add_argument("--profile", required=True)
     one.add_argument("--expect-target")
     one.add_argument("--regression-outcome", default="")
+    one.add_argument("--expect-sha", help="commit the run had to test")
     one.add_argument("--output", type=Path, default=SUMMARY_PATH)
     gate = commands.add_parser("gate")
     gate.add_argument("--summary", type=Path, default=SUMMARY_PATH)
@@ -496,6 +695,7 @@ def main(argv=None):
     run.add_argument("--plan", required=True, help="matrix JSON of the plan job")
     run.add_argument("--artifacts", required=True, type=Path)
     run.add_argument("--execute-result", required=True)
+    run.add_argument("--expect-sha", required=True, help="commit the plan froze")
     run.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
 
@@ -507,6 +707,7 @@ def main(argv=None):
             args.profile,
             regression_outcome=args.regression_outcome,
             expect_target=args.expect_target,
+            expect_sha=args.expect_sha,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -528,13 +729,21 @@ def main(argv=None):
         return 0
 
     plan = json.loads(args.plan)
-    result = aggregate(plan, args.artifacts, args.execute_result)
+    run = None
+    if os.environ.get("GITHUB_RUN_ID", "").isdigit():
+        run = (
+            int(os.environ["GITHUB_RUN_ID"]),
+            int(os.environ.get("GITHUB_RUN_ATTEMPT", "1") or 1),
+        )
+    result = aggregate(plan, args.artifacts, args.execute_result, args.expect_sha, run)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     lines = [
         f"## Tier run evidence: **{result['verdict'].upper()}**",
         "",
-        f"DUT SHA: `{result['dut_sha'] or 'unavailable'}`",
+        f"Planned DUT SHA: `{result['planned_sha'] or 'unavailable'}`",
+        "",
+        f"Tested DUT SHA: `{result['dut_sha'] or 'not proven'}`",
         "",
         "| Target | Mode | Profile | Result | Tests passed |",
         "|---|---|---|---|---|",
