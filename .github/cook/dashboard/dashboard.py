@@ -26,7 +26,6 @@ seed and check-history exit non-zero when nothing may be published.
 import argparse
 import json
 import os
-import shutil
 from pathlib import Path
 import sys
 
@@ -175,10 +174,7 @@ def main(argv=None):
         print(f"Thales reference: {data['status']} {' '.join(data['reasons'])}")
     else:
         history = json.loads(args.history.read_text(encoding="utf-8"))
-        render.render(history, read_reference(args.thales), args.output)
-        if args.logo and args.logo.is_file():
-            (args.output / "assets").mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(args.logo, args.output / "assets" / args.logo.name)
+        render.render(history, read_reference(args.thales), args.output, logo=args.logo)
         print(f"Site written to {args.output}")
     return 0
 

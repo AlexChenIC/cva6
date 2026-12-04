@@ -2,7 +2,7 @@
 
 {% macro evidence(result) %}
 {% if result.planned is not none %}
-{{ result.passed }}/{{ result.planned }} tests passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.missing %}, {{ result.missing }} missing{% endif %})
+{{ result.passed }}/{{ result.planned }} tests passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.unproven %}, {{ result.unproven }} without complete evidence{% endif %}{% if result.missing %}, {{ result.missing }} missing{% endif %})
 {%- if result.tandem %} · {{ result.compared | number }} instructions compared with Spike · {{ result.mismatches | number }} mismatches
 {%- else %} · tandem N/A (self-check)
 {%- endif %}
@@ -11,44 +11,79 @@ no readable evidence
 {% endif %}
 {% endmacro %}
 
-{% macro run_cards(run, base="") %}
-<div class="meta">
-  {{ run.created_at | when }} · {{ run.trigger }} · {{ run.branch }} · DUT <a href="{{ run | commit_url | https }}">{{ run.dut_sha | short }}</a>
-  · <a href="{{ base }}{{ run | permalink }}.html">run page</a> · <a href="{{ run.url | https }}">Actions run</a>
-  {% if run.matrix == "subset" %} · subset of the matrix{% endif %}
-</div>
-{% for result in run.results %}
-<div class="card">
-  <div class="head"><span class="name">{{ result.target }} · {{ result.mode }}</span>{{ badge(result.status) }}</div>
-  <div>{{ evidence(result) }}</div>
-  <div class="meta">
-    job {{ result.seconds | duration }}
-    {% if result.cook_jobs %} · Cook jobs {{ result.cook_jobs.passed }}/{{ result.cook_jobs.total }} (compilations and runs){% endif %}
-    · <a href="{{ result.job_url | https }}">job</a>
-    {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook pipeline report and logs){% endif %}
-  </div>
-  {% if result.reasons %}<div class="meta">{{ result.reasons | join("; ") }}</div>{% endif %}
-</div>
-{% else %}
-<div class="note">This run has no matrix job.</div>
-{% endfor %}
+{# Totals of a run over its targets, for the summary cards. #}
+{% macro totals(run) %}
+{% set planned = run.results | map(attribute="planned") | select("number") | sum %}
+{% set passed = run.results | map(attribute="passed") | select("number") | sum %}
+{{ passed }}/{{ planned }} tests passed
 {% endmacro %}
 
-{% macro history_table(runs) %}
-<div class="scroll"><table>
-  <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>DUT</th><th>Targets</th></tr></thead>
+{# One run in a summary card: status, provenance, per-target rows, links. #}
+{% macro card_run(run, label) %}
+<div class="sub">
+  <div class="title-row"><span class="label">{{ label }}</span>{{ badge(run.status) }}</div>
+  <div class="facts">
+    <div><strong>Trigger:</strong> {{ run.trigger | trigger }} · <strong>Branch:</strong> {{ run.branch or "-" }}</div>
+    <div><strong>Tested commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · <strong>Tests:</strong> {{ totals(run) }}{% if run.matrix == "subset" %} (subset of the matrix){% endif %}</div>
+    <div><strong>Runner time:</strong> {{ run.runner_seconds | minutes }} · <strong>Wall clock:</strong> {{ run | wall_seconds | minutes }}</div>
+    <div><strong>Started:</strong> {{ run.created_at | when }}</div>
+  </div>
+  <div class="target-rows">
+    {% for result in run.results %}
+    <div><span>{{ result.target }} · {{ result.mode }}</span><span>{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }}{% endif %} {{ badge(result.status) }}</span></div>
+    {% else %}
+    <div><span>No matrix job ran.</span><span></span></div>
+    {% endfor %}
+  </div>
+  <div class="actions">
+    <a class="button" href="{{ run | permalink }}.html">Run page</a>
+    <a class="button" href="{{ run.url | https }}">GitHub run</a>
+  </div>
+</div>
+{% endmacro %}
+
+{# Per-target results of one run, as in the run history and the run page. #}
+{% macro results_table(run, base="") %}
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Target</th><th>Mode</th><th>Status</th><th class="num">Passed / planned</th><th class="num">Failed</th><th class="num">Unproven</th><th class="num">Missing</th><th class="num">Compared</th><th class="num">Mismatches</th><th>Job</th><th>Evidence</th><th>Why not PASS</th></tr></thead>
   <tbody>
-  {% for run in runs %}
+  {% for result in run.results %}
   <tr>
-    <td><a href="{{ run | permalink }}.html">{{ run.created_at | when }}</a>{% if run.attempt > 1 %} (attempt {{ run.attempt }}){% endif %}</td>
-    <td>{{ run.trigger }}{% if run.matrix == "subset" %} (subset){% endif %}</td>
-    <td>{{ badge(run.status) }}</td>
-    <td><a href="{{ run | commit_url | https }}">{{ run.dut_sha | short }}</a></td>
-    <td>{% for result in run.results %}{{ result.target }} {{ result.passed if result.passed is not none else "-" }}/{{ result.planned if result.planned is not none else "-" }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+    <td><a href="{{ base }}{{ run | permalink }}.html#{{ result.target | anchor }}">{{ result.target }}</a></td>
+    <td>{{ result.mode }}</td>
+    <td>{{ badge(result.status) }}</td>
+    <td class="num">{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }}{% else %}-{% endif %}</td>
+    <td class="num">{{ result.failed | number }}</td>
+    <td class="num">{{ result.unproven | number }}</td>
+    <td class="num">{{ result.missing | number }}</td>
+    <td class="num">{{ result.compared | number if result.tandem else "N/A" }}</td>
+    <td class="num">{{ result.mismatches | number if result.tandem else "N/A" }}</td>
+    <td><a href="{{ result.job_url | https }}">{{ result.seconds | duration }}</a></td>
+    <td>{% if result.artifact %}<a href="{{ result.artifact.url | https }}">{{ result.artifact.name }}</a>{% else %}-{% endif %}</td>
+    <td class="why">{{ result.reasons | join("; ") or "-" }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="5">No completed run collected yet.</td></tr>
+  <tr><td colspan="12">This run has no matrix job.</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
+{% endmacro %}
+
+{# A line chart from render.chart(); every point says what it is. #}
+{% macro line_chart(data, label, unit) %}
+<svg class="chart" viewBox="0 0 {{ data.width }} {{ data.height }}" role="img" aria-label="{{ label }}">
+  {% for y, value in data.ticks %}
+  <line class="grid" x1="{{ data.left }}" x2="{{ data.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+  <text x="{{ data.left - 6 }}" y="{{ y + 3 }}" text-anchor="end">{{ value | round | int }}{{ unit }}</text>
+  {% endfor %}
+  <line class="axis" x1="{{ data.left }}" x2="{{ data.right }}" y1="{{ data.bottom }}" y2="{{ data.bottom }}"></line>
+  <text x="{{ data.left }}" y="{{ data.height - 6 }}">{{ data.first }}</text>
+  <text x="{{ data.right }}" y="{{ data.height - 6 }}" text-anchor="end">{{ data.last }}</text>
+  {% for line in data.lines %}
+  <polyline class="series-{{ line.style }}" points="{% for x, y, p in line.points %}{{ x }},{{ y }} {% endfor %}"></polyline>
+  {% for x, y, p in line.points %}
+  <circle cx="{{ x }}" cy="{{ y }}" r="3.5" class="{{ 'pass' if p.status == 'pass' else ('fail' if p.status == 'fail' else 'other') }}{{ ' hollow' if p.trigger == 'manual' and line.key == 'rate' and line.style == 'manual' else '' }}"><title>{{ line.name }}: {{ (p[line.key] | round(1)) }}{{ unit }} · run {{ p.record.run_id }}.{{ p.record.attempt }} · {{ p.trigger | trigger }} · {{ p.status }} · {{ p.passed }}/{{ p.planned }} tests passed · {{ p.record.created_at | when }}</title></circle>
+  {% endfor %}
+  {% endfor %}
+</svg>
 {% endmacro %}

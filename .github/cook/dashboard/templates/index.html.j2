@@ -1,83 +1,235 @@
 {% extends "base.html.j2" %}
-{% from "macros.html.j2" import badge, run_cards, history_table %}
+{% from "macros.html.j2" import badge, card_run, results_table, line_chart %}
 {% block body %}
-<header>
-  <h1>CVA6 Cook CI</h1>
-  <p>Verilator TestHarness regressions run with Cook on GitHub Actions{% if repository %} in {{ repository }}{% endif %}, next to the Thales GitLab CI reference.</p>
-</header>
-<nav class="tabs" aria-label="Sections">
-  {% for id, label in sections %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}
-</nav>
-<main>
-  <section class="tier" id="tier1">
-    <h2>Tier 1</h2>
-    <p class="lead">Pull requests and pushes: a small selection on each target.</p>
-    {% for note in tier1.notes %}<div class="note">{{ note }}</div>{% endfor %}
-    <h3>Latest run</h3>
-    {% if tier1.latest %}<div>{{ badge(tier1.latest.status) }}</div>{{ run_cards(tier1.latest) }}{% endif %}
-    <h3>Planned</h3>
-    <div class="scroll"><table>
-      <thead><tr><th>Target</th><th>Mode</th><th class="num">Tests</th></tr></thead>
-      <tbody>{% for t in targets %}<tr><td>{{ t.target }}</td><td>{{ t.tier1.mode }}</td><td class="num">{{ t.tier1.planned }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-    <h3>History</h3>
-    {{ history_table(tier1.history) }}
-  </section>
+<main class="page">
 
-  <section class="tier" id="tier2">
-    <h2>Tier 2</h2>
-    <p class="lead">Nightly and manual: the Tier 1 tests and more upstream tests, on the same targets and modes.</p>
-    {% for note in tier2.notes %}<div class="note">{{ note }}</div>{% endfor %}
-    <h3>Latest nightly</h3>
-    {% if tier2.nightly %}<div>{{ badge(tier2.nightly.status) }}</div>{{ run_cards(tier2.nightly) }}{% else %}<p class="meta">None yet.</p>{% endif %}
-    <h3>Latest manual</h3>
-    {% if tier2.manual %}<div>{{ badge(tier2.manual.status) }}</div>{{ run_cards(tier2.manual) }}{% else %}<p class="meta">None yet.</p>{% endif %}
-    <h3>Planned</h3>
-    <div class="scroll"><table>
-      <thead><tr><th>Target</th><th>Mode</th><th class="num">Tests</th><th>Suites</th></tr></thead>
-      <tbody>{% for t in targets %}{% if t.tier2 is defined %}<tr><td>{{ t.target }}</td><td>{{ t.tier2.mode }}</td><td class="num">{{ t.tier2.planned }}</td><td>{{ t.tier2.suites | join(", ") }}</td></tr>{% endif %}{% endfor %}</tbody>
-    </table></div>
-    {% if tier2.exclusions %}
-    <h3>Excluded</h3>
-    <p class="meta">They pass in the Thales CI but cannot be checked by this flow yet; they are not weakened to pass.</p>
-    {% for e in tier2.exclusions %}
-    <details class="card"><summary>{{ e.test }} on {{ e.targets | join(", ") }}: {{ e.cause }}</summary><div class="meta">{{ e.source }}</div><div>{{ e.reason }}</div></details>
-    {% endfor %}
-    {% endif %}
-    <h3>History</h3>
-    {{ history_table(tier2.history) }}
-  </section>
+<section class="block" aria-label="Latest evidence">
+  <h2>Latest Evidence</h2>
+  <div class="cards">
+    {# Tier 1: the latest run, whatever started it. #}
+    {% set t1 = tier1.latest %}
+    <article class="card status-card {{ t1.status if t1 else 'unknown' }}" id="tier1">
+      <div class="card-body">
+        <div class="title-row">
+          <div><h3>Tier 1</h3><span class="chip">GitHub Actions · Verilator</span></div>
+          {{ badge(t1.status if t1 else "none") }}
+        </div>
+        <p class="small">Pushes, pull requests and manual runs: a small selection on each target.</p>
+        {% for note in tier1.notes %}<div class="note">{{ note }}</div>{% endfor %}
+        {% if t1 %}{{ card_run(t1, "Latest run") }}{% endif %}
+      </div>
+    </article>
 
-  <section class="tier" id="thales">
-    <h2>Thales Reference</h2>
-    <p class="lead">{{ thales.note }}</p>
-    <div>{{ badge(thales.status) }} <span class="meta">read {{ thales.collected_at | when }} from <a href="{{ thales.source | https }}">the Thales dashboard data</a></span></div>
-    {% for reason in thales.reasons %}<div class="note">{{ reason }}</div>{% endfor %}
-    {% if thales.pipeline %}
-    <div class="meta">
-      {{ thales.branch }} pipeline <a href="{{ thales.pipeline.url | https }}">#{{ thales.pipeline.id }}</a>
-      · {{ thales.pipeline.sha | short }} · {{ thales.pipeline.started_at | when }}
-      · {{ thales.pipeline.jobs_passed }}/{{ thales.pipeline.jobs_total }} jobs passed (all targets)
-    </div>
-    {% for t in targets %}
-    {% set ref = thales.targets.get(t.target) %}
-    {% if ref %}
-    <div class="card">
-      <div class="head"><span class="name">{{ t.target }}</span><span class="meta">{{ ref.passed }}/{{ ref.total }} UVM tests passed</span></div>
-      {% set ok = ref.selected | selectattr("status", "equalto", "pass") | list %}
-      <div>{{ ok | length }}/{{ ref.selected | length }} of the tier tests passed there</div>
-      {% set absent = ref.selected | selectattr("status", "equalto", "absent") | list %}
-      {% set other = ref.selected | rejectattr("status", "in", ["pass", "absent"]) | list %}
-      {% if other %}<div class="meta">Not passed there: {% for s in other %}{{ s.test }} ({{ s.status }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
-      {% if absent %}<div class="meta">Not run there: {% for s in absent %}{{ s.test }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
-      <div class="scroll"><table>
-        <thead><tr><th>Testlist</th><th>Simulator</th><th class="num">Passed</th><th>Status</th></tr></thead>
-        <tbody>{% for l in ref.testlists %}<tr><td>{{ l.testlist }}</td><td>{{ l.simulator }}</td><td class="num">{{ l.passed }}/{{ l.total }}</td><td>{{ badge(l.status) }}</td></tr>{% endfor %}</tbody>
+    {# Tier 2: the latest nightly and the latest manual run, never mixed. #}
+    {% set t2 = tier2.nightly %}
+    <article class="card status-card {{ t2.status if t2 else 'unknown' }}" id="tier2">
+      <div class="card-body">
+        <div class="title-row">
+          <div><h3>Tier 2</h3><span class="chip">GitHub Actions · Verilator</span></div>
+          {{ badge(t2.status if t2 else "no nightly") }}
+        </div>
+        <p class="small">Nightly and manual: the Tier 1 tests and more upstream tests, on the same targets and modes.</p>
+        {% for note in tier2.notes %}<div class="note">{{ note }}</div>{% endfor %}
+        {% if t2 %}{{ card_run(t2, "Latest nightly") }}{% else %}<div class="sub"><div class="title-row"><span class="label">Latest nightly</span>{{ badge("none") }}</div><div class="facts">No nightly run collected yet{% if tier2.manual %}; the manual run below is not a nightly{% endif %}.</div></div>{% endif %}
+        {% if tier2.manual %}{{ card_run(tier2.manual, "Latest manual") }}{% else %}<div class="sub"><div class="title-row"><span class="label">Latest manual</span>{{ badge("none") }}</div><div class="facts">No manual run collected yet.</div></div>{% endif %}
+      </div>
+    </article>
+
+    {# Thales: whether its data could be read, apart from whether its pipeline passed. #}
+    <article class="card status-card {{ thales.status }}" id="thales">
+      <div class="card-body">
+        <div class="title-row">
+          <div><h3>Thales Reference</h3><span class="chip">Thales GitLab CI · VCS/UVM</span></div>
+          <span class="badge">reference</span>
+        </div>
+        <p class="small">{{ thales.note }}</p>
+        <div class="sub">
+          <div class="title-row"><span class="label">Reference data</span>{{ badge(thales.status) }}</div>
+          <div class="facts">
+            <div><strong>Read:</strong> {{ thales.collected_at | when }}{% if thales.age_hours is defined %} · pipeline {{ thales.age_hours }} h old{% endif %}</div>
+            <div><strong>Source:</strong> <a href="{{ thales.source | https }}">public dashboard data</a> ({{ thales.branch }})</div>
+          </div>
+          {% for reason in thales.reasons %}<div class="note">{{ reason }}</div>{% endfor %}
+        </div>
+        <div class="sub">
+          {% if thales.pipeline %}
+          <div class="title-row"><span class="label">Latest {{ thales.branch }} pipeline</span>{{ badge(thales.pipeline.status) }}</div>
+          <div class="facts">
+            <div><strong>Pipeline:</strong> <a href="{{ thales.pipeline.url | https }}">#{{ thales.pipeline.id }}</a> · {{ thales.pipeline.ref }} @ <code>{{ thales.pipeline.sha | short }}</code></div>
+            <div><strong>Jobs passed:</strong> {{ thales.pipeline.jobs_passed if thales.pipeline.jobs_passed is not none else "-" }}/{{ thales.pipeline.jobs_total if thales.pipeline.jobs_total is not none else "-" }} (all Thales targets and flows)</div>
+            <div><strong>Started:</strong> {{ thales.pipeline.started_at | when }}</div>
+          </div>
+          <div class="target-rows">
+            {% for t in targets %}{% set ref = thales.targets.get(t.target) %}{% if ref %}
+            {% set ok = ref.selected | selectattr("status", "equalto", "pass") | list %}
+            <div><span>{{ t.target }}: our tier tests that pass there</span><span>{{ ok | length }}/{{ ref.selected | length }}</span></div>
+            {% endif %}{% endfor %}
+          </div>
+          {% else %}
+          <div class="title-row"><span class="label">Latest {{ thales.branch }} pipeline</span>{{ badge("unknown") }}</div>
+          <div class="facts">Not known: the reference data could not be read.</div>
+          {% endif %}
+        </div>
+        <div class="actions"><a class="button" href="#thales-details">Details</a></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="block switch" aria-label="Coverage matrix">
+  <input type="radio" name="matrix" id="matrix-tier1" checked>
+  <input type="radio" name="matrix" id="matrix-tier2">
+  <div class="head-row">
+    <h2>Coverage Matrix</h2>
+    <span class="tabs" role="group" aria-label="Tier">
+      {% for m in matrices %}<label for="matrix-{{ m.tier }}">{{ m.label }}</label>{% endfor %}
+    </span>
+  </div>
+  {% for m in matrices %}
+  <div class="panel panel-{{ m.tier }} card">
+    <div class="card-body">
+      <p class="small">
+        {% if m.run %}
+        {{ m.label }} tests and their results in the
+        <a href="{{ m.run | permalink }}.html">{{ m.run.trigger | trigger }} run {{ m.run.run_id }}.{{ m.run.attempt }}</a>
+        of {{ m.run.created_at | when }} ({{ badge(m.run.status) }}), tested commit {% if m.run.dut_sha %}<code>{{ m.run.dut_sha | short }}</code>{% else %}not proven{% endif %}.
+        {% if m.tier == "tier2" and m.run.trigger != "nightly" %}No nightly run of the full matrix yet: this is the latest manual one.{% endif %}
+        {% else %}
+        No run of the full {{ m.label }} matrix collected yet: the tests below are the selection, without results.
+        {% endif %}
+      </p>
+      <div class="legend">
+        {% for state in m.legend %}<span><span class="cell {{ state }}">{{ cells[state][0] }}</span>{{ cells[state][1] }}</span>{% endfor %}
+      </div>
+      <div class="scroll"><table class="matrix">
+        <thead><tr><th>Test</th>
+          {% for c in m.columns %}<th class="col">{{ c.target }}<br><span class="small">{{ c.mode }}{% if c.result and c.result.planned is not none %} · {{ c.result.executed }} run, {{ c.result.passed }} passed of {{ c.result.planned }}{% elif c.result %} · {{ c.result.status }}, no evidence{% else %} · {{ c.planned }} selected{% endif %}</span></th>{% endfor %}
+        </tr></thead>
+        <tbody>
+        {% for group in m.groups %}
+        <tr class="group"><th colspan="{{ m.columns | length + 1 }}">{{ group.suite }}</th></tr>
+        {% for row in group.rows %}
+        <tr><td class="test">{{ row.test }}</td>
+          {% for cell in row.cells %}<td class="mcell">{% if cell.link %}<a class="cell {{ cell.state }}" href="{{ cell.link }}" title="{{ cell.title }}">{{ cell.glyph }}</a>{% else %}<span class="cell {{ cell.state }}" title="{{ cell.title }}">{{ cell.glyph }}</span>{% endif %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+        {% endfor %}
+        </tbody>
       </table></div>
     </div>
-    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="block" aria-label="Recent trends">
+  <h2>Recent Trends (up to 20 runs of the full matrix per tier)</h2>
+  <div class="trend-grid">
+    {% for t in trends %}
+    <div class="card">
+      <div class="card-head">{{ t.label }} · {{ t.count }} run{{ "" if t.count == 1 else "s" }} of the full matrix{% if t.triggers %} ({{ t.triggers | join(", ") }}){% endif %}{% if t.subsets %} · {{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} left out{% endif %}</div>
+      <div class="card-body">
+        {% if t.count < 2 %}
+        <div class="note">Not enough data for a trend: {{ t.count }} run{{ "" if t.count == 1 else "s" }} of the full matrix so far. A line needs at least two; no older data is added to fill it.</div>
+        {% else %}
+        <div class="key">
+          {% for line in t.rate.lines %}<span><i class="series-{{ line.style }}{{ ' dash' if line.style == 'manual' else '' }}"></i>{{ line.name }}</span>{% endfor %}
+        </div>
+        <div class="scroll chart-box">{{ line_chart(t.rate, t.label ~ " pass rate", "%") }}</div>
+        <div class="key">
+          <span><i class="series-runner"></i>runner minutes</span>
+          <span><i class="series-wall dash"></i>wall clock minutes</span>
+        </div>
+        <div class="scroll chart-box">{{ line_chart(t.time, t.label ~ " runner and wall clock minutes", "") }}</div>
+        {% endif %}
+        {% if t.count %}
+        <details class="plain">
+          <summary class="small">Values ({{ t.count }} run{{ "" if t.count == 1 else "s" }})</summary>
+          <div class="scroll"><table class="wide">
+            <thead><tr><th>Run</th><th>Trigger</th><th>Status</th><th class="num">Passed / planned</th><th class="num">Pass rate</th><th class="num">Runner</th><th class="num">Wall clock</th><th>Started</th></tr></thead>
+            <tbody>
+            {% for p in t.points %}
+            <tr><td><a href="{{ p.record | permalink }}.html">#{{ p.record.run_id }}{% if p.record.attempt > 1 %}.{{ p.record.attempt }}{% endif %}</a></td><td>{{ p.trigger | trigger }}</td><td>{{ badge(p.status) }}</td><td class="num">{{ p.passed }}/{{ p.planned }}</td><td class="num">{{ p.rate | round(1) }}%</td><td class="num">{{ p.record.runner_seconds | minutes }}</td><td class="num">{{ p.record | wall_seconds | minutes }}</td><td>{{ p.record.created_at | when }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table></div>
+        </details>
+        {% endif %}
+        <p class="small">Pass rate: tests passed / tests planned in the run, all targets together; a cancelled or missing target counts its planned tests as not passed. Runner minutes: sum of the target jobs (planning, aggregation and queueing excluded). Wall clock: from the creation of the run to its last update.{% if t.tier == "tier2" %} Nightly and manual runs are separate series.{% endif %}</p>
+      </div>
+    </div>
     {% endfor %}
-    {% endif %}
-  </section>
+  </div>
+</section>
+
+<section class="block" aria-label="Run history">
+  <h2>Run History</h2>
+  {% for tier, label, data in (("tier1", "Tier 1", tier1), ("tier2", "Tier 2", tier2)) %}
+  <details class="card tier-history"{% if loop.first %} open{% endif %}>
+    <summary>{{ label }} <span class="chip">{{ data.history | length }} run{{ "" if data.history | length == 1 else "s" }}</span></summary>
+    {% for run in data.history %}
+    <details class="run">
+      <summary>
+        {{ badge(run.status) }}
+        <span>#{{ run.run_id }}{% if run.attempt > 1 %}.{{ run.attempt }}{% endif %}</span>
+        <span>{{ run.trigger | trigger }}{% if run.matrix == "subset" %} (subset){% endif %}</span>
+        <span>{{ run.branch or "-" }}</span>
+        <code>{{ run.dut_sha | short }}</code>
+        <span>{{ run.runner_seconds | minutes }} runner · {{ run | wall_seconds | minutes }} wall</span>
+        <span class="date">{{ run.created_at | when }}</span>
+      </summary>
+      <div class="inner">
+        <p class="small">
+          <a href="{{ run | permalink }}.html">Run page</a> · <a href="{{ run.url | https }}">GitHub run</a>
+          · tested commit {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}
+          · run concluded {{ run.conclusion or "-" }}
+          {% if run.aggregate %} · run summary {{ badge(run.aggregate.verdict) }}{% endif %}
+        </p>
+        {% for problem in run.problems or [] %}<div class="note">{{ problem }}</div>{% endfor %}
+        {{ results_table(run) }}
+      </div>
+    </details>
+    {% else %}
+    <div class="inner small" style="padding: 8px 14px">No completed run collected yet.</div>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</section>
+
+<section class="block" aria-label="Reference and exclusions">
+  <h2>Reference and Exclusions</h2>
+  <details class="card plain" id="thales-details">
+    <summary>Thales Reference details {{ badge(thales.status) }}</summary>
+    <div class="inner">
+      <p class="small">{{ thales.note }} "Not observed" means the test was not seen in the UVM testlist jobs of this reference pipeline for this target, not that Thales never runs it.</p>
+      {% for t in targets %}{% set ref = thales.targets.get(t.target) %}{% if ref %}
+      <h3 class="label">{{ t.target }} · {{ ref.passed }}/{{ ref.total }} UVM tests passed there</h3>
+      {% set absent = ref.selected | selectattr("status", "equalto", "absent") | list %}
+      {% set other = ref.selected | rejectattr("status", "in", ["pass", "absent"]) | list %}
+      {% if other %}<p class="small">Our tier tests not passing there: {% for s in other %}{{ s.test }} ({{ s.status }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      {% if absent %}<p class="small">Not observed in this reference pipeline for this target: {% for s in absent %}{{ s.test }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      <div class="scroll"><table class="wide">
+        <thead><tr><th>Testlist</th><th>Simulator</th><th class="num">Passed</th><th>Job status</th></tr></thead>
+        <tbody>{% for l in ref.testlists %}<tr><td>{{ l.testlist }}</td><td>{{ l.simulator }}</td><td class="num">{{ l.passed }}/{{ l.total }}</td><td>{{ badge(l.status) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}{% endfor %}
+      {% if not thales.pipeline %}<p class="small">No reference data: see the reasons on the card.</p>{% endif %}
+    </div>
+  </details>
+  <details class="card plain" id="exclusions">
+    <summary>Tier 2 exclusions ({{ tier2.exclusions | length }})</summary>
+    <div class="inner">
+      <p class="small">Tests that pass in the Thales CI but not yet in this flow, excluded on the targets named only. They are not weakened to pass.</p>
+      <div class="scroll"><table class="wide">
+        <thead><tr><th>Test</th><th>Targets</th><th>Cause</th><th>Root cause</th><th>Observed</th><th>Try again when</th></tr></thead>
+        <tbody>
+        {% for e in tier2.exclusions %}
+        <tr><td>{{ e.test }}</td><td>{{ e.targets | join(", ") }}</td><td>{{ e.cause }}</td><td>{{ "confirmed" if e.root_cause == "confirmed" else "pending confirmation" }}</td><td class="why">{{ e.evidence }} {{ e.reason }}</td><td class="why">{{ e.retry_when }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </details>
+</section>
+
 </main>
 {% endblock %}

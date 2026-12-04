@@ -6,48 +6,152 @@
 <meta name="generator" content=".github/cook/dashboard">
 <title>{% block title %}CVA6 Cook CI{% endblock %}</title>
 <style>
+/* Layout, density and status colours of the earlier CVA6 tier dashboard,
+   without its framework: plain CSS, no script, nothing loaded from elsewhere. */
 :root {
-  --ink: #1b1f24; --muted: #57606a; --line: #d0d7de; --panel: #f6f8fa; --bg: #ffffff;
-  --pass: #1a7f37; --pass-bg: #dafbe1; --fail: #cf222e; --fail-bg: #ffebe9;
-  --warn: #9a6700; --warn-bg: #fff8c5; --idle: #57606a; --idle-bg: #eaeef2;
+  --ink: #212529; --muted: #6c757d; --line: #dee2e6; --page: #f5f6fa; --card: #fff;
+  --pass: #198754; --fail: #dc3545; --skip: #6c757d; --warn: #b58105; --link: #0d6efd;
+  --pass-bg: #d1e7dd; --pass-ink: #0a3622; --fail-bg: #f8d7da; --fail-ink: #58151c;
+  --warn-bg: #fff3cd; --warn-ink: #664d03; --na-bg: #e9ecef; --na-ink: #adb5bd;
+  --shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
 }
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-header { padding: 16px 20px 8px; border-bottom: 1px solid var(--line); }
-header h1 { margin: 0 0 4px; font-size: 20px; }
-header p { margin: 0; color: var(--muted); }
-nav.tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
-nav.tabs a { padding: 10px 16px; color: var(--ink); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
-nav.tabs a:hover, nav.tabs a:focus { border-bottom-color: var(--ink); }
-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px 20px; align-items: start; }
-main.single { display: block; }
-section.tier { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; scroll-margin-top: 52px; }
-section.tier > h2 { margin: 0 0 4px; font-size: 18px; }
-h3 { margin: 16px 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
-.lead { color: var(--muted); margin: 0 0 8px; }
-.card { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: var(--bg); }
-.card .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.card .name { font-weight: 600; overflow-wrap: anywhere; }
-.meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; white-space: nowrap; background: var(--idle-bg); color: var(--idle); }
-.badge.pass, .badge.available { background: var(--pass-bg); color: var(--pass); }
-.badge.fail, .badge.unavailable { background: var(--fail-bg); color: var(--fail); }
-.badge.incomplete, .badge.missing, .badge.invalid, .badge.expired, .badge.stale, .badge.absent { background: var(--warn-bg); color: var(--warn); }
-details.card summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
-.note { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
-table { border-collapse: collapse; width: 100%; font-size: 12px; }
-th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
-th { color: var(--muted); font-weight: 600; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+a { color: var(--link); text-decoration: none; }
+a:hover, a:focus { text-decoration: underline; }
+code { font-size: .85em; overflow-wrap: anywhere; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 24px; background: #fff; border-bottom: 1px solid var(--line); box-shadow: var(--shadow); }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-weight: 700; font-size: 1.2rem; color: var(--ink); }
+.brand img { height: 32px; width: auto; }
+.brand span { overflow-wrap: anywhere; }
+.topbar .meta { margin-left: auto; color: var(--muted); font-size: .8rem; }
+.page { padding: 20px 24px; }
+section.block { margin-bottom: 24px; }
+.block > h2 { margin: 0 0 12px; font-size: 1.1rem; font-weight: 500; color: var(--muted); }
+.head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.head-row h2 { margin: 0; font-size: 1.1rem; font-weight: 500; color: var(--muted); }
+.card { background: var(--card); border: 1px solid rgba(0, 0, 0, .125); border-radius: 6px; box-shadow: var(--shadow); min-width: 0; }
+.card-body { padding: 14px 16px; }
+.card-head { padding: 8px 14px; border-bottom: 1px solid rgba(0, 0, 0, .125); background: rgba(0, 0, 0, .03); font-size: .85rem; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.status-card { border-left: 4px solid var(--skip); height: 100%; }
+.status-card.pass, .status-card.available { border-left-color: var(--pass); }
+.status-card.fail, .status-card.unavailable { border-left-color: var(--fail); }
+.status-card.incomplete, .status-card.cancelled, .status-card.stale, .status-card.missing, .status-card.invalid, .status-card.expired { border-left-color: var(--warn); }
+.status-card h3 { margin: 0 0 4px; font-size: 1rem; }
+.title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.facts { color: var(--muted); font-size: .8rem; }
+.facts div { overflow-wrap: anywhere; }
+.facts strong { color: #495057; font-weight: 600; }
+.sub { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.sub:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+.label { color: #495057; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+.badge { display: inline-block; padding: .3em .6em; border-radius: 6px; font-size: .72rem; font-weight: 700; line-height: 1; color: #fff; background: var(--skip); text-transform: uppercase; white-space: nowrap; vertical-align: middle; }
+.badge.pass, .badge.available { background: var(--pass); }
+.badge.fail, .badge.unavailable { background: var(--fail); }
+.badge.incomplete, .badge.unproven, .badge.missing, .badge.invalid, .badge.expired, .badge.stale, .badge.cancelled, .badge.absent, .badge.timed_out { background: #ffc107; color: #000; }
+.chip { display: inline-block; background: #eef1f4; border: 1px solid #d9dee3; color: #495057; font-size: .7rem; font-weight: 600; border-radius: 6px; padding: .15em .5em; }
+.target-rows { margin-top: 6px; font-size: .8rem; }
+.target-rows div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #f0f1f3; padding: 2px 0; }
+.target-rows span:first-child { overflow-wrap: anywhere; }
+.note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 6px 10px; margin: 8px 0; font-size: .8rem; }
+.actions { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.button { display: inline-block; border: 1px solid #6c757d; color: #495057; border-radius: 6px; padding: 2px 10px; font-size: .8rem; }
+.button:hover, .button:focus { background: #6c757d; color: #fff; text-decoration: none; }
+/* Coverage matrix: one panel per tier, switched without script. */
+.switch > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch .tabs { display: inline-flex; border: 1px solid var(--link); border-radius: 6px; overflow: hidden; }
+.switch .tabs label { padding: .3rem .9rem; font-size: .82rem; color: var(--link); cursor: pointer; }
+.switch .tabs label + label { border-left: 1px solid var(--link); }
+.switch .panel { display: none; }
+#matrix-tier1:checked ~ .head-row label[for="matrix-tier1"], #matrix-tier2:checked ~ .head-row label[for="matrix-tier2"] { background: var(--link); color: #fff; }
+#matrix-tier1:checked ~ .panel-tier1, #matrix-tier2:checked ~ .panel-tier2 { display: block; }
+#matrix-tier1:focus-visible ~ .head-row label[for="matrix-tier1"], #matrix-tier2:focus-visible ~ .head-row label[for="matrix-tier2"] { outline: 2px solid #000; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--muted); margin-bottom: 8px; }
+.legend .cell { width: 18px; height: 18px; font-size: .68rem; margin-right: 3px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table { border-collapse: collapse; width: 100%; font-size: .8rem; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { color: #495057; font-weight: 600; background: #f8f9fa; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.scroll { overflow-x: auto; }
-a { color: #0969da; }
-footer { padding: 8px 20px 24px; color: var(--muted); font-size: 12px; }
-@media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) { header, main, footer { padding-left: 10px; padding-right: 10px; } nav.tabs { padding: 0 6px; overflow-x: auto; } nav.tabs a { padding: 10px 10px; } }
+table.wide th, table.wide td { white-space: nowrap; }
+table.wide td.why { white-space: normal; min-width: 16em; max-width: 34em; }
+table.matrix th.col { text-align: center; white-space: nowrap; }
+table.matrix td.mcell { text-align: center; padding: 2px; }
+table.matrix td.test { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; }
+table.matrix tr.group th { background: #eef1f4; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
+.cell { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border-radius: 6px; font-weight: 700; font-size: .85rem; color: inherit; }
+a.cell:hover { opacity: .8; text-decoration: none; }
+.cell.pass { background: var(--pass-bg); color: var(--pass-ink); }
+.cell.fail { background: var(--fail-bg); color: var(--fail-ink); }
+.cell.unproven, .cell.missing { background: var(--warn-bg); color: var(--warn-ink); }
+.cell.excluded { background: repeating-linear-gradient(135deg, #e9ecef 0 4px, #f8f9fa 4px 8px); color: #495057; }
+.cell.na, .cell.unselected { background: var(--na-bg); color: var(--na-ink); }
+.small { font-size: .78rem; color: var(--muted); }
+/* Trends */
+.trend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+svg.chart { width: 100%; height: auto; display: block; }
+svg.chart text { font-size: 11px; fill: #6c757d; }
+svg.chart .axis { stroke: #ced4da; stroke-width: 1; }
+svg.chart .grid { stroke: #eef1f4; stroke-width: 1; }
+svg.chart polyline { fill: none; stroke-width: 2; }
+.series-all, .series-nightly { stroke: #198754; }
+.series-manual { stroke: #0d6efd; stroke-dasharray: 5 3; }
+.series-push, .series-pull_request { stroke: #6f42c1; }
+.series-runner { stroke: #0d6efd; }
+.series-wall { stroke: #fd7e14; stroke-dasharray: 5 3; }
+svg.chart circle { stroke-width: 1.5; }
+svg.chart circle.pass { fill: #198754; stroke: #198754; }
+svg.chart circle.fail { fill: #dc3545; stroke: #dc3545; }
+svg.chart circle.other { fill: #ffc107; stroke: #997404; }
+svg.chart circle.hollow { fill: #fff; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .75rem; color: var(--muted); margin: 4px 0; }
+.key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+.key i.dash { border-top-style: dashed; }
+/* History */
+details.tier-history { margin-bottom: 8px; }
+details.tier-history > summary, details.run > summary { cursor: pointer; list-style: none; }
+details.tier-history > summary::-webkit-details-marker, details.run > summary::-webkit-details-marker { display: none; }
+details.tier-history > summary { padding: 10px 14px; font-weight: 600; }
+details.tier-history > summary::before, details.run > summary::before { content: "▸"; display: inline-block; width: 1em; color: var(--muted); }
+details[open] > summary::before { content: "▾"; }
+details.run { border-top: 1px solid var(--line); }
+details.run > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 14px; font-size: .82rem; }
+details.run > summary .date { margin-left: auto; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+details.run .inner { padding: 4px 14px 12px; }
+details.plain { margin-top: 8px; }
+details.plain > summary { cursor: pointer; font-weight: 600; padding: 10px 14px; }
+details.plain .inner { padding: 0 14px 12px; }
+footer { background: #212529; color: rgba(255, 255, 255, .75); padding: 14px 24px; font-size: .78rem; margin-top: 24px; }
+footer a { color: #fff; }
+@media (max-width: 1199px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 991px) { .trend-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) {
+  .chart-box svg.chart { min-width: 480px; }
+  table.matrix th.col { white-space: normal; overflow-wrap: anywhere; min-width: 70px; }
+  table.matrix td.test { white-space: normal; overflow-wrap: anywhere; min-width: 96px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .page { padding: 12px; }
+  .topbar { padding: 8px 12px; }
+  .topbar .meta { margin-left: 0; flex-basis: 100%; }
+  .brand { font-size: 1rem; }
+  .cell { width: 24px; height: 22px; font-size: .75rem; }
+  details.run > summary .date { margin-left: 0; flex-basis: 100%; }
+}
 </style>
 </head>
 <body>
+<header class="topbar">
+  <a class="brand" href="{% block home %}index.html{% endblock %}">
+    <img src="{% block assets %}{% endblock %}assets/openhw-landscape.svg" alt="OpenHW Foundation" height="32">
+    <span>CVA6 Cook CI</span>
+  </a>
+  <span class="meta">Updated {{ generated_at | when }}</span>
+</header>
 {% block body %}{% endblock %}
-<footer>Generated {{ generated_at | when }} by <code>.github/cook/dashboard</code>. Statuses are shown as text; a run is PASS only when every planned test passed with the evidence of its mode.</footer>
+<footer>
+  CVA6 Cook CI dashboard · generated {{ generated_at | when }} by <code>.github/cook/dashboard</code>.
+  A run is PASS only when every planned test passed with the evidence of its mode; GitHub results and the Thales reference are shown side by side, never combined.
+</footer>
 </body>
 </html>

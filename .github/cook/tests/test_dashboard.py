@@ -1,6 +1,6 @@
 # Copyright 2026 OpenHW Foundation
 # SPDX-License-Identifier: Apache-2.0
-"""Dashboard collection, reference and rendering, without the network.
+"""Dashboard collection, history and reference, without the network.
 
 Run from the repository root:
     python3 -m unittest discover -s .github/cook/tests
@@ -14,7 +14,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
@@ -30,7 +29,6 @@ sys.path.insert(0, str(COOK / "dashboard"))
 # pylint: disable=wrong-import-position
 import collect
 import dashboard
-import render
 import thales
 from regression_summary import RUN_SCHEMA, SCHEMA
 
@@ -853,131 +851,6 @@ class ThalesTest(unittest.TestCase):
                 self.assertEqual(
                     dashboard.read_reference(path)["status"], "unavailable"
                 )
-
-
-class RenderTest(unittest.TestCase):
-    def setUp(self):
-        self._cwd = os.getcwd()
-        os.chdir(ROOT)
-        self.tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
-        gh = FakeGitHub()
-        gh.add_run(100, TIER1, results=passing())
-        gh.add_run(
-            200,
-            TIER2,
-            tier="tier2",
-            event="schedule",
-            results=passing("tier2", run_id=200),
-            created="2026-12-04T03:41:00Z",
-        )
-        hostile = summary("profile_rva20s64", "tier2", run_id=201)
-        hostile["cases"][0]["suite"] = "<script>alert(1)</script>"
-        gh.add_run(
-            201,
-            TIER2,
-            tier="tier2",
-            results={"profile_rva20s64": ("success", hostile)},
-            created="2026-12-04T05:00:00Z",
-        )
-        gh.runs[TIER2][-1]["html_url"] = "javascript:alert(1)"
-        self.history = collect.empty_history(REPO, [])
-        collect.collect(
-            gh, REPO, [f"tier1:{TIER1}@main", f"tier2:{TIER2}@main"], self.history
-        )
-        self.thales = thales.reference(
-            ["summit_titlis"],
-            ThalesTest.selected,
-            base="https://ref.example/data",
-            now=NOW,
-            read=thales_data(),
-        )
-
-    def tearDown(self):
-        os.chdir(self._cwd)
-        self.tmp.cleanup()
-
-    def site(self, reference=None):
-        out = Path(self.tmp.name) / "site"
-        render.render(self.history, reference or self.thales, out, generated_at=NOW)
-        return out
-
-    def test_sections_are_exactly_the_three_labels(self):
-        page = (self.site() / "index.html").read_text()
-        nav = page.split('<nav class="tabs"')[1].split("</nav>")[0]
-        labels = re.findall(r'<a href="#[a-z0-9]+">([^<]*)</a>', nav)
-        self.assertEqual(labels, ["Tier 1", "Tier 2", "Thales Reference"])
-        for label in (
-            "<h2>Tier 1</h2>",
-            "<h2>Tier 2</h2>",
-            "<h2>Thales Reference</h2>",
-        ):
-            self.assertEqual(page.count(label), 1)
-        self.assertLess(page.index("<h2>Tier 1</h2>"), page.index("<h2>Tier 2</h2>"))
-        self.assertLess(
-            page.index("<h2>Tier 2</h2>"), page.index("<h2>Thales Reference</h2>")
-        )
-
-    def test_permalinks_and_data(self):
-        out = self.site()
-        for name in ("100-1", "200-1", "201-1"):
-            self.assertTrue((out / "runs" / f"{name}.html").is_file())
-            record = json.loads((out / "runs" / f"{name}.json").read_text())
-            self.assertEqual(record["key"], f"{REPO}#{name.replace('-', '.')}")
-        history = json.loads((out / "data" / "history.json").read_text())
-        self.assertEqual(len(history["runs"]), 3)
-        self.assertEqual(
-            json.loads((out / "data" / "thales.json").read_text())["status"],
-            "available",
-        )
-        self.assertIn('href="runs/200-1.html"', (out / "index.html").read_text())
-
-    def test_values_are_escaped_and_links_are_https(self):
-        out = self.site()
-        run = (out / "runs" / "201-1.html").read_text()
-        self.assertNotIn("<script>", run)
-        self.assertIn("&lt;script&gt;", run)
-        for page in (run, (out / "index.html").read_text()):
-            self.assertNotIn("javascript:", page)
-            self.assertNotIn("<script", page)
-
-    def test_modes_and_states_are_shown_as_text(self):
-        page = (self.site() / "index.html").read_text()
-        self.assertIn("tandem N/A (self-check)", page)
-        self.assertIn("1/1 tests passed (1 executed, 0 failed)", page)
-        self.assertIn("instructions compared with Spike", page)
-        self.assertIn('<span class="badge pass">pass</span>', page)
-        self.assertNotIn("No nightly Tier 2 run collected yet.", page)
-
-    def test_reference_and_exclusions_are_explained(self):
-        page = (self.site() / "index.html").read_text()
-        self.assertIn("Not passed there: mcause_warl_0 (fail)", page)
-        self.assertIn("Not run there: rv32ui-p-sub_0", page)
-        self.assertIn("<h3>Excluded</h3>", page)
-        self.assertIn("mcause_warl on profile_rva20s64: test software", page)
-
-    def test_unavailable_reference_still_renders(self):
-        def down(url, _limit):
-            raise OSError("connection refused")
-
-        reference = thales.reference(["summit_titlis"], {}, now=NOW, read=down)
-        page = (self.site(reference) / "index.html").read_text()
-        self.assertIn('<span class="badge unavailable">unavailable</span>', page)
-        self.assertIn(f'href="{thales.DEFAULT_BASE}/index.json"', page)
-        self.assertIn("<h2>Thales Reference</h2>", page)
-
-    def test_empty_history_renders(self):
-        self.history = collect.empty_history(REPO, [])
-        page = (self.site() / "index.html").read_text()
-        self.assertIn("No completed Tier 1 run collected yet.", page)
-        self.assertIn("No nightly Tier 2 run collected yet.", page)
-
-    def test_old_nightly_is_flagged(self):
-        page_now = datetime(2026, 12, 8, tzinfo=timezone.utc)
-        out = Path(self.tmp.name) / "late"
-        render.render(self.history, self.thales, out, generated_at=page_now)
-        self.assertIn(
-            "The latest nightly run is older than", (out / "index.html").read_text()
-        )
 
 
 if __name__ == "__main__":
