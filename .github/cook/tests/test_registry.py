@@ -70,27 +70,77 @@ class RegistryTest(unittest.TestCase):
         )
 
     def test_tiers_share_runner_and_evidence_steps(self):
+        """Both tiers run the same steps; only their deliberate differences
+        (the commit checked out, the ref named in the reports, the planned
+        commit of Tier 2) are allowed."""
         tier1 = workflow("cook-tier-ci-regression.yml")["jobs"]["execute-tier1"]
         tier2 = workflow("cook-tier2-regression.yml")["jobs"]["execute"]
-        for command in (
-            "run-tier-regression.py --profile",
-            "regression_summary.py summarize",
-            "regression_summary.py gate",
-            "cook.py merge-reports",
-            "prepare_toolchains.py",
-        ):
-            self.assertIn(command, step_runs(tier1))
-            self.assertIn(command, step_runs(tier2))
-
-        def upload(job):
-            return next(
-                step["with"]["path"]
-                for step in job["steps"]
-                if str(step.get("uses", "")).startswith("actions/upload-artifact")
+        names = [step.get("name") or step.get("uses") for step in tier1["steps"]]
+        self.assertEqual(
+            names, [s.get("name") or s.get("uses") for s in tier2["steps"]]
+        )
+        allowed = {
+            ("actions/checkout@v7", "with", "ref"),
+            ("Render unified Cook reports", "env", "CI_COMMIT_REF_NAME"),
+            ("Summarize evidence", "env", "TIER_TRIGGER"),
+            ("Summarize evidence", "env", "DUT_REF"),
+            ("Summarize evidence", "env", "PLAN_SHA"),
+            ("Summarize evidence", "run", None),
+        }
+        for one, two in zip(tier1["steps"], tier2["steps"]):
+            name = one.get("name") or one.get("uses")
+            for field in set(one) | set(two):
+                if isinstance(one.get(field), dict) or isinstance(two.get(field), dict):
+                    first, second = one.get(field) or {}, two.get(field) or {}
+                    for key in set(first) | set(second):
+                        if (name, field, key) not in allowed:
+                            self.assertEqual(
+                                first.get(key), second.get(key), (name, field, key)
+                            )
+                elif (name, field, None) not in allowed:
+                    self.assertEqual(one.get(field), two.get(field), (name, field))
+        for job in (tier1, tier2):
+            uses = {step.get("uses"): step for step in job["steps"]}
+            self.assertIn("./.github/cook/prepare-job", uses)
+            upload = uses["./.github/cook/upload-evidence"]
+            self.assertEqual(upload["if"], "always()")
+            self.assertEqual(upload["id"], "evidence")
+            self.assertFalse(
+                any("upload-artifact" in str(s.get("uses")) for s in job["steps"])
             )
+            regression = next(s for s in job["steps"] if s.get("id") == "regression")
+            self.assertIn("run-tier-regression.py --profile", regression["run"])
+        summarize = next(
+            s for s in tier2["steps"] if s.get("name") == "Summarize evidence"
+        )
+        self.assertEqual(summarize["env"]["PLAN_SHA"], "${{ needs.plan.outputs.sha }}")
+        self.assertIn('--expect-sha "$PLAN_SHA"', summarize["run"])
+        checkout = tier2["steps"][0]
+        self.assertEqual(checkout["with"]["ref"], "${{ needs.plan.outputs.sha }}")
+        aggregate = workflow("cook-tier2-regression.yml")["jobs"]["aggregate"]
+        check = next(
+            s
+            for s in aggregate["steps"]
+            if s.get("name") == "Check every planned profile"
+        )
+        self.assertIn('--expect-sha "$PLAN_SHA"', check["run"])
 
-        self.assertEqual(upload(tier1), upload(tier2))
-        self.assertIn("./.github/cook/setup", [s.get("uses") for s in tier2["steps"]])
+    def test_one_list_of_evidence_paths(self):
+        action = yaml.safe_load(
+            (COOK / "upload-evidence" / "action.yml").read_text(encoding="utf-8")
+        )
+        upload = action["runs"]["steps"][0]
+        self.assertEqual(upload["if"], "always()")
+        paths = upload["with"]["path"].split()
+        for needed in (
+            "ci-results/",
+            "artifacts/reports/pipeline_report.html",
+            "artifacts/reports/pipeline_report.yml",
+            "build/**/cook_report.yml",
+            "build/**/testharness.log.yaml",
+            "build/**/*.log",
+        ):
+            self.assertIn(needed, paths)
 
     def test_tier2_never_runs_on_pull_requests(self):
         triggers = workflow("cook-tier2-regression.yml")[True]

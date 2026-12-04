@@ -1,0 +1,32 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Shared preparation of the Tier 1 and Tier 2 matrix jobs, after the checkout
+# of the commit to test. The regression itself stays a step of each workflow,
+# so that its outcome feeds the evidence summary.
+name: Prepare a Cook tier job
+description: Record the checked-out source, install Cook, prepare the verification dependencies and the tools
+runs:
+  using: composite
+  steps:
+    - name: Record source
+      shell: bash
+      run: |
+        mkdir -p ci-results
+        git rev-parse HEAD > ci-results/source-revision.txt
+        git submodule status --recursive > ci-results/submodules-before.txt
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+    - name: Install Cook dependencies
+      shell: bash
+      run: |
+        python3 -m pip install -c .github/cook/constraints.txt -r flows/requirements.txt
+        python3 -m pip freeze > ci-results/python-packages.txt
+    - name: Prepare verification dependencies and submodule patches
+      shell: bash
+      run: |
+        set -o pipefail
+        env -u CONFIG_DIR python3 cook.py git-dependencies 2>&1 | tee ci-results/prepare-dependencies.log
+        git submodule status --recursive > ci-results/submodules-after.txt
+    - name: Prepare tools
+      uses: ./.github/cook/setup

@@ -118,25 +118,9 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           submodules: recursive
           persist-credentials: false
-      - name: Record source
-        run: |
-          mkdir -p ci-results
-          git rev-parse HEAD > ci-results/source-revision.txt
-          git submodule status --recursive > ci-results/submodules-before.txt
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Install Cook dependencies
-        run: |
-          python3 -m pip install -c .github/cook/constraints.txt -r flows/requirements.txt
-          python3 -m pip freeze > ci-results/python-packages.txt
-      - name: Prepare verification dependencies and submodule patches
-        run: |
-          set -o pipefail
-          env -u CONFIG_DIR python3 cook.py git-dependencies 2>&1 | tee ci-results/prepare-dependencies.log
-          git submodule status --recursive > ci-results/submodules-after.txt
-      - name: Prepare tools
-        uses: ./.github/cook/setup
+      # Record the checkout, install Cook, prepare dependencies and tools.
+      - name: Prepare source, Cook and tools
+        uses: ./.github/cook/prepare-job
 
       # ============================================================
       # Step 2: Run the selected regression through Cook
@@ -149,6 +133,7 @@ jobs:
           TANDEM_STACK_KIB: "262144"
         run: |
           set -e -o pipefail
+          # Use the profile's mode for both tool metadata and the Cook runner.
           tandem_enabled=$(PYTHONPATH=.github/cook python3 -c 'import os; from prepare_testlists import REGRESSION_CONFIG; print(REGRESSION_CONFIG["profiles"][os.environ["PROFILE"]]["tandem_enabled"])')
           tandem_args=()
           if [[ "$tandem_enabled" == True ]]; then
@@ -190,24 +175,10 @@ jobs:
       - name: Upload available evidence, including failures
         id: evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/cook/upload-evidence
         with:
           name: ${{ env.ARTIFACT_NAME }}
           retention-days: 14
-          if-no-files-found: error
-          path: |
-            ci-results/
-            artifacts/reports/pipeline_report.html
-            artifacts/reports/pipeline_report.yml
-            config/target/*/spike.yaml
-            build/**/cook_report.yml
-            build/**/cook_manifest.yml
-            build/**/*.log
-            build/**/testharness.log.yaml
-            build/**/compilation.command
-            build/**/Flist.live
-            build/**/verilator.version
-            !build/**/spike_dasm.log
       - name: Check evidence
         if: always()
         env:

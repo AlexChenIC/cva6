@@ -30,6 +30,8 @@
 #   .github/cook/run-tier-regression.py -> Calls the existing Cook recipes.
 #   .github/cook/regression_summary.py -> Evidence summary and gate: the job
 #     fails unless every planned test passed with the evidence of its mode.
+#   .github/cook/prepare-job, .github/cook/upload-evidence -> Preparation and
+#     evidence upload of a matrix job, the one list of what an artifact keeps.
 #   Tier 2 (.github/workflows/cook-tier2-regression.yml) reuses all of them.
 #   build/**/cook_report.yml -> Per-recipe results and the runner's verdict.
 #   artifacts/reports/pipeline_report.{html,yml} -> Unified Cook reports.
@@ -87,25 +89,9 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Record source
-        run: |
-          mkdir -p ci-results
-          git rev-parse HEAD > ci-results/source-revision.txt
-          git submodule status --recursive > ci-results/submodules-before.txt
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Install Cook dependencies
-        run: |
-          python3 -m pip install -c .github/cook/constraints.txt -r flows/requirements.txt
-          python3 -m pip freeze > ci-results/python-packages.txt
-      - name: Prepare verification dependencies and submodule patches
-        run: |
-          set -o pipefail
-          env -u CONFIG_DIR python3 cook.py git-dependencies 2>&1 | tee ci-results/prepare-dependencies.log
-          git submodule status --recursive > ci-results/submodules-after.txt
-      - name: Prepare tools
-        uses: ./.github/cook/setup
+      # Record the checkout, install Cook, prepare dependencies and tools.
+      - name: Prepare source, Cook and tools
+        uses: ./.github/cook/prepare-job
 
       # ============================================================
       # Step 2: Run the selected regression through Cook
@@ -158,26 +144,10 @@ jobs:
       - name: Upload available evidence, including failures
         id: evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/cook/upload-evidence
         with:
           name: ${{ env.ARTIFACT_NAME }}
           retention-days: 14
-          if-no-files-found: error
-          # Keep reports and diagnostics without archiving complete build directories.
-          # Native tandem YAML needs its own pattern; spike_dasm.log is a trace.
-          path: |
-            ci-results/
-            artifacts/reports/pipeline_report.html
-            artifacts/reports/pipeline_report.yml
-            config/target/*/spike.yaml
-            build/**/cook_report.yml
-            build/**/cook_manifest.yml
-            build/**/*.log
-            build/**/testharness.log.yaml
-            build/**/compilation.command
-            build/**/Flist.live
-            build/**/verilator.version
-            !build/**/spike_dasm.log
 
       - name: Check evidence
         if: always()
