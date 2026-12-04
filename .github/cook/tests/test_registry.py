@@ -185,6 +185,9 @@ class RegistryTest(unittest.TestCase):
                     exclusion["test"], [t["test"] for t in testlist["testlist"]]
                 )
                 self.assertTrue(exclusion["reason"] and exclusion["cause"])
+                self.assertTrue(exclusion["evidence"] and exclusion["retry_when"])
+                self.assertIn(exclusion["root_cause"], ("confirmed", "pending"))
+                self.assertLessEqual(set(exclusion["targets"]), set(tier2))
                 for target in exclusion["targets"]:
                     selected = [
                         test
@@ -192,6 +195,18 @@ class RegistryTest(unittest.TestCase):
                         for test in spec["tests"]
                     ]
                     self.assertNotIn(exclusion["test"], selected)
+
+    def test_exclusions_are_per_target(self):
+        "rv32mi-p-ma_fetch is excluded on fpga_linux_cv32a6 only: titlis runs it."
+        profiles = REGRESSION_CONFIG["profiles"]
+        titlis = [
+            test
+            for spec in profiles["tier2-rv32-superscalar"]["suites"].values()
+            for test in spec["tests"]
+        ]
+        ma_fetch = next(e for e in TIER2_EXCLUSIONS if e["test"] == "rv32mi-p-ma_fetch")
+        self.assertEqual(ma_fetch["targets"], ["fpga_linux_cv32a6"])
+        self.assertIn("rv32mi-p-ma_fetch", titlis)
 
     def test_every_profile_materializes(self):
         for profile in REGRESSION_CONFIG["profiles"]:

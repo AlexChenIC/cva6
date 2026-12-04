@@ -148,6 +148,8 @@ _RV64_EXTRA_SUITES = {
 # Tests that pass on these targets in the Thales CI, which runs them on the
 # UVM testbench without live Spike, but not in this flow. They stay out of
 # Tier 2 until the cause is fixed where it lies; they are never weakened here.
+# Each one is excluded on the targets it names only, with what was observed,
+# whether the cause is confirmed or still pending, and when to try it again.
 TIER2_EXCLUSIONS = (
     {
         "targets": ["fpga_linux_cv32a6"],
@@ -160,6 +162,12 @@ TIER2_EXCLUSIONS = (
         " mstatus_write_mask 0x88, mstatus_override_mask 0x1800), so Spike reads"
         " mstatus as 0 where the core reads 0x1800 and live Spike stops at the"
         " first csrs mstatus.",
+        "evidence": "Live Spike reports 5 mismatches from the first csrs mstatus,"
+        " the core reading 0x1800 where Spike reads 0; the same test passes in"
+        " live Spike on summit_titlis.",
+        "root_cause": "pending",
+        "retry_when": "The Spike configuration of fpga_linux_cv32a6 keeps"
+        " mstatus.MPP as the core does, or a run with that change passes.",
     },
     {
         "targets": ["fpga_linux_cv32a6"],
@@ -167,6 +175,10 @@ TIER2_EXCLUSIONS = (
         "test": "rv32-hpm-shadow-read",
         "cause": "reference model configuration",
         "reason": "Same startup divergence on mstatus.MPP as rv32mi-p-ma_fetch.",
+        "evidence": "Live Spike reports 5 mismatches from the first csrs mstatus"
+        " of the startup code, as for rv32mi-p-ma_fetch on this target.",
+        "root_cause": "pending",
+        "retry_when": "With rv32mi-p-ma_fetch on this target.",
     },
     {
         "targets": ["fpga_linux_cv32a6", "summit_titlis"],
@@ -176,6 +188,11 @@ TIER2_EXCLUSIONS = (
         "reason": "The core legalizes mcause writes, as the test expects (all"
         " ones read back as 0x8000001f), but the vendored Spike keeps every bit,"
         " so live Spike stops at the first csrw mcause.",
+        "evidence": "Live Spike reports 5 mismatches from the first csrw mcause"
+        " on both targets; the core value is the one the test expects.",
+        "root_cause": "pending",
+        "retry_when": "The vendored Spike models the legal values of mcause"
+        " for these targets.",
     },
     {
         "targets": ["profile_rva20s64"],
@@ -186,6 +203,11 @@ TIER2_EXCLUSIONS = (
         " After main returns, the startup code, built without optimization,"
         " gets AXI error responses on the TestHarness and ends in the trap"
         " handler (tohost 1337); the UVM memory model answers any address.",
+        "evidence": "The program ends with tohost 1337 after AXI error"
+        " responses that follow the return from main.",
+        "root_cause": "pending",
+        "retry_when": "The test keeps s0 across main, or its startup no longer"
+        " depends on it.",
     },
 )
 
