@@ -70,15 +70,103 @@ _RV64_PROFILE = {
     },
 }
 
+# Tier 2 adds tests to the Tier 1 suites of each target. Same target, same
+# mode, same TestHarness build: the extra suites run next to the Tier 1 ones.
+# Every extra test passed on its target in Thales pipeline 66508 (main,
+# c6ef9a6b) and keeps its upstream sources, startup and options.
+_RV32_EXTRA_SUITES = {
+    "misaligned-fetch": {
+        "source": "verif/tests/base_rv32_ma_fetch.yaml",
+        "tests": ["rv32mi-p-ma_fetch"],
+        "enabled": 1,
+        "basis": "thales-observed",
+    },
+    "endianness": {
+        "source": "verif/tests/base_le.yaml",
+        "tests": ["mbe_ro_zero"],
+        "enabled": 1,
+        "basis": "thales-observed",
+    },
+    "csr-lsu": {
+        "source": "verif/tests/base_rv32_p.yaml",
+        "tests": ["mcause_warl", "false_4k_alias"],
+        "enabled": 2,
+        "basis": "thales-observed",
+    },
+}
+
+_RV32_SCALAR_ONLY_SUITES = {
+    # fpga_linux_cv32a6 implements A: compile for it, not for the Tier 1
+    # ISA without A, so that the atomics are really executed.
+    "atomics": {
+        "source": "verif/tests/base_rv32_amo_p.yaml",
+        "tests": ["rv32ua-p-amomax_w", "rv32ua-p-lrsc"],
+        "enabled": 2,
+        "march": "rv32imac_zicsr_zifencei",
+        "basis": "thales-observed",
+    },
+    "hpm": {
+        "source": "verif/tests/base_rv32_hpm.yaml",
+        "tests": ["rv32-hpm-shadow-read"],
+        "enabled": 1,
+        "basis": "thales-observed",
+    },
+}
+
+_RV64_EXTRA_SUITES = {
+    "base-extra": {
+        "source": "verif/tests/base_rv64_p.yaml",
+        "tests": [
+            "rv64ui-p-add",
+            "rv64ui-p-lw",
+            "rv64ui-p-sw",
+            "rv64ui-p-beq",
+            "rv64ui-p-jal",
+            "mcause_warl",
+        ],
+        "enabled": 6,
+        "basis": "thales-observed",
+    },
+    "misaligned-fetch": {
+        "source": "verif/tests/base_rv64_ma_fetch.yaml",
+        "tests": ["rv64mi-p-ma_fetch"],
+        "enabled": 1,
+        "basis": "thales-observed",
+    },
+    "endianness": {
+        "source": "verif/tests/base_le.yaml",
+        "tests": ["mbe_ro_zero"],
+        "enabled": 1,
+        "basis": "thales-observed",
+    },
+}
+
+
+def _extend(profile, *extra):
+    "Copy of `profile` with more suites after its own."
+    suites = dict(profile["suites"])
+    for more in extra:
+        suites.update(more)
+    return {**profile, "environment": "upstream-testlists", "suites": suites}
+
+
 REGRESSION_CONFIG = {
     "schema_version": 2,
     "tiers": {
         "tier1": ["rv32-scalar", "rv32-superscalar", "rv64"],
+        "tier2": ["tier2-rv32-scalar", "tier2-rv32-superscalar", "tier2-rv64"],
     },
     "profiles": {
         "rv32-scalar": _RV32_PROFILE,
         "rv32-superscalar": {**_RV32_PROFILE, "target": "summit_titlis"},
         "rv64": _RV64_PROFILE,
+        "tier2-rv32-scalar": _extend(
+            _RV32_PROFILE, _RV32_EXTRA_SUITES, _RV32_SCALAR_ONLY_SUITES
+        ),
+        "tier2-rv32-superscalar": _extend(
+            {**_RV32_PROFILE, "target": "summit_titlis"}, _RV32_EXTRA_SUITES
+        ),
+        "tier2-rv64": _extend(_RV64_PROFILE, _RV64_EXTRA_SUITES),
     },
 }
 

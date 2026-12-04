@@ -68,6 +68,18 @@ class RegistryTest(unittest.TestCase):
             [f"tier1-regression-{entry['core']}" for entry in static],
         )
 
+    def test_tier2_extends_tier1_on_each_target(self):
+        profiles = REGRESSION_CONFIG["profiles"]
+        tier1 = {profiles[p]["target"]: p for p in REGRESSION_CONFIG["tiers"]["tier1"]}
+        for profile in REGRESSION_CONFIG["tiers"]["tier2"]:
+            config = profiles[profile]
+            base = tier1[config["target"]]
+            with self.subTest(profile=profile):
+                self.assertEqual(mode(profile), mode(base))
+                for suite, spec in profiles[base]["suites"].items():
+                    self.assertEqual(config["suites"][suite], spec)
+                self.assertGreater(len(config["suites"]), len(profiles[base]["suites"]))
+
     def test_atomics_are_compiled_for_a_target_with_a(self):
         for profile, config in REGRESSION_CONFIG["profiles"].items():
             for suite, spec in config["suites"].items():
@@ -90,6 +102,13 @@ class RegistryTest(unittest.TestCase):
                 self.assertEqual(
                     set(lists), set(REGRESSION_CONFIG["profiles"][profile]["suites"])
                 )
+
+    def test_matrix_rejects_profiles_of_another_tier(self):
+        with self.assertRaises(ValueError):
+            matrix("tier2", "rv64")
+        with self.assertRaises(ValueError):
+            matrix("tier3")
+        self.assertEqual(main(["matrix", "--tier", "tier2", "--profiles", "x"]), 1)
 
 
 if __name__ == "__main__":
