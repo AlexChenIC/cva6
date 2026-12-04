@@ -470,7 +470,10 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
     history["runs"].sort(
         key=lambda r: (r.get("created_at") or "", r["key"]), reverse=True
     )
-    history["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if added:
+        # Only when runs were added: collecting the same runs again leaves the
+        # history as it was, byte for byte, so that nothing is committed.
+        history["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return added
 
 

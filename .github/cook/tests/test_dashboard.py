@@ -254,10 +254,10 @@ class CollectTest(unittest.TestCase):
         gh.add_run(100, TIER1, results=passing())
         source = f"tier1:{TIER1}@main"
         history = self.history(gh, source)
-        before = copy.deepcopy(history["runs"])
+        before = json.dumps(history)
         downloads = gh.downloads
         self.assertEqual(collect.collect(gh, REPO, [source], history), 0)
-        self.assertEqual(history["runs"], before)
+        self.assertEqual(json.dumps(history), before)
         self.assertEqual(gh.downloads, downloads)
 
     def test_attempts_are_separate_records(self):
