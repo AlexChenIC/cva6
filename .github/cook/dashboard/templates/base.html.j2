@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content=".github/cook/dashboard">
+<title>{% block title %}CVA6 Cook CI{% endblock %}</title>
+<style>
+:root {
+  --ink: #1b1f24; --muted: #57606a; --line: #d0d7de; --panel: #f6f8fa; --bg: #ffffff;
+  --pass: #1a7f37; --pass-bg: #dafbe1; --fail: #cf222e; --fail-bg: #ffebe9;
+  --warn: #9a6700; --warn-bg: #fff8c5; --idle: #57606a; --idle-bg: #eaeef2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+header { padding: 16px 20px 8px; border-bottom: 1px solid var(--line); }
+header h1 { margin: 0 0 4px; font-size: 20px; }
+header p { margin: 0; color: var(--muted); }
+nav.tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
+nav.tabs a { padding: 10px 16px; color: var(--ink); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
+nav.tabs a:hover, nav.tabs a:focus { border-bottom-color: var(--ink); }
+main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px 20px; align-items: start; }
+main.single { display: block; }
+section.tier { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; scroll-margin-top: 52px; }
+section.tier > h2 { margin: 0 0 4px; font-size: 18px; }
+h3 { margin: 16px 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.lead { color: var(--muted); margin: 0 0 8px; }
+.card { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: var(--bg); }
+.card .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.card .name { font-weight: 600; overflow-wrap: anywhere; }
+.meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; white-space: nowrap; background: var(--idle-bg); color: var(--idle); }
+.badge.pass, .badge.available { background: var(--pass-bg); color: var(--pass); }
+.badge.fail, .badge.unavailable { background: var(--fail-bg); color: var(--fail); }
+.badge.incomplete, .badge.missing, .badge.invalid, .badge.expired, .badge.stale, .badge.absent { background: var(--warn-bg); color: var(--warn); }
+.note { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+th { color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+a { color: #0969da; }
+footer { padding: 8px 20px 24px; color: var(--muted); font-size: 12px; }
+@media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { header, main, footer { padding-left: 10px; padding-right: 10px; } nav.tabs { padding: 0 6px; overflow-x: auto; } nav.tabs a { padding: 10px 10px; } }
+</style>
+</head>
+<body>
+{% block body %}{% endblock %}
+<footer>Generated {{ generated_at | when }} by <code>.github/cook/dashboard</code>. Statuses are shown as text; a run is PASS only when every planned test passed with the evidence of its mode.</footer>
+</body>
+</html>

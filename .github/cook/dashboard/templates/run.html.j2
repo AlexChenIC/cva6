@@ -1,0 +1,46 @@
+{% extends "base.html.j2" %}
+{% from "macros.html.j2" import badge, evidence %}
+{% block title %}{{ run.tier }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Cook CI{% endblock %}
+{% block body %}
+<header>
+  <h1>{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}, attempt {{ run.attempt }} {{ badge(run.status) }}</h1>
+  <p><a href="../index.html">Dashboard</a> · <a href="{{ run.run_id }}-{{ run.attempt }}.json">this record as JSON</a> · <a href="{{ run.url | https }}">GitHub Actions run</a></p>
+</header>
+<main class="single">
+<section class="tier">
+  <table>
+    <tbody>
+      <tr><th>Started</th><td>{{ run.created_at | when }}</td></tr>
+      <tr><th>Trigger</th><td>{{ run.trigger }} ({{ run.event }}){% if run.matrix == "subset" %}, subset of the matrix{% endif %}</td></tr>
+      <tr><th>Workflow</th><td>{{ run.workflow }} on {{ run.branch }}</td></tr>
+      <tr><th>DUT commit</th><td><a href="{{ run | commit_url | https }}">{{ run.dut_sha or "-" }}</a></td></tr>
+      <tr><th>Run conclusion</th><td>{{ run.conclusion }}</td></tr>
+    </tbody>
+  </table>
+  {% for result in run.results %}
+  <h3>{{ result.target }} · {{ result.mode }} {{ badge(result.status) }}</h3>
+  <p>{{ evidence(result) }}</p>
+  <p class="meta">
+    job {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
+    {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a>{% if result.artifact.digest %} ({{ result.artifact.digest }}){% endif %}{% endif %}
+    {% if result.tools %} · GCC {{ result.tools.gcc or "-" }} · Verilator {{ result.tools.verilator or "-" }}{% endif %}
+  </p>
+  {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}
+  {% if result.cases is not none %}
+  <div class="scroll"><table>
+    <thead><tr><th>Suite</th><th>Test</th><th>Basis</th><th>ISA</th><th>Result</th><th class="num">Compared</th><th class="num">Mismatches</th><th>End</th><th class="num">Time</th></tr></thead>
+    <tbody>
+    {% for case in result.cases %}
+    <tr><td>{{ case.suite }}</td><td>{{ case.test }}</td><td>{{ case.basis or "-" }}</td><td>{{ case.march or "-" }}</td><td>{{ badge(case.verdict) }}</td>
+      <td class="num">{{ case.compared | number if result.tandem else "N/A" }}</td><td class="num">{{ case.mismatches | number if result.tandem else "N/A" }}</td>
+      <td>{{ case.end or "-" }}</td><td class="num">{{ case.seconds | duration }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% else %}
+  <div class="note">This run has no matrix job.</div>
+  {% endfor %}
+</section>
+</main>
+{% endblock %}

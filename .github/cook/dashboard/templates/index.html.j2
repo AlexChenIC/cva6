@@ -1,0 +1,75 @@
+{% extends "base.html.j2" %}
+{% from "macros.html.j2" import badge, run_cards, history_table %}
+{% block body %}
+<header>
+  <h1>CVA6 Cook CI</h1>
+  <p>Verilator TestHarness regressions run with Cook on GitHub Actions{% if repository %} in {{ repository }}{% endif %}, next to the Thales GitLab CI reference.</p>
+</header>
+<nav class="tabs" aria-label="Sections">
+  {% for id, label in sections %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}
+</nav>
+<main>
+  <section class="tier" id="tier1">
+    <h2>Tier 1</h2>
+    <p class="lead">Pull requests and pushes: a small selection on each target.</p>
+    {% for note in tier1.notes %}<div class="note">{{ note }}</div>{% endfor %}
+    <h3>Latest run</h3>
+    {% if tier1.latest %}<div>{{ badge(tier1.latest.status) }}</div>{{ run_cards(tier1.latest) }}{% endif %}
+    <h3>Planned</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Target</th><th>Mode</th><th class="num">Tests</th></tr></thead>
+      <tbody>{% for t in targets %}<tr><td>{{ t.target }}</td><td>{{ t.tier1.mode }}</td><td class="num">{{ t.tier1.planned }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <h3>History</h3>
+    {{ history_table(tier1.history) }}
+  </section>
+
+  <section class="tier" id="tier2">
+    <h2>Tier 2</h2>
+    <p class="lead">Nightly and manual: the Tier 1 tests and more upstream tests, on the same targets and modes.</p>
+    {% for note in tier2.notes %}<div class="note">{{ note }}</div>{% endfor %}
+    <h3>Latest nightly</h3>
+    {% if tier2.nightly %}<div>{{ badge(tier2.nightly.status) }}</div>{{ run_cards(tier2.nightly) }}{% else %}<p class="meta">None yet.</p>{% endif %}
+    <h3>Latest manual</h3>
+    {% if tier2.manual %}<div>{{ badge(tier2.manual.status) }}</div>{{ run_cards(tier2.manual) }}{% else %}<p class="meta">None yet.</p>{% endif %}
+    <h3>Planned</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Target</th><th>Mode</th><th class="num">Tests</th><th>Suites</th></tr></thead>
+      <tbody>{% for t in targets %}{% if t.tier2 is defined %}<tr><td>{{ t.target }}</td><td>{{ t.tier2.mode }}</td><td class="num">{{ t.tier2.planned }}</td><td>{{ t.tier2.suites | join(", ") }}</td></tr>{% endif %}{% endfor %}</tbody>
+    </table></div>
+    <h3>History</h3>
+    {{ history_table(tier2.history) }}
+  </section>
+
+  <section class="tier" id="thales">
+    <h2>Thales Reference</h2>
+    <p class="lead">{{ thales.note }}</p>
+    <div>{{ badge(thales.status) }}</div>
+    {% for reason in thales.reasons %}<div class="note">{{ reason }}</div>{% endfor %}
+    {% if thales.pipeline %}
+    <div class="meta">
+      {{ thales.branch }} pipeline <a href="{{ thales.pipeline.url | https }}">#{{ thales.pipeline.id }}</a>
+      · {{ thales.pipeline.sha | short }} · {{ thales.pipeline.started_at | when }}
+      · {{ thales.pipeline.jobs_passed }}/{{ thales.pipeline.jobs_total }} jobs passed (all targets)
+      · read {{ thales.collected_at | when }} from <a href="{{ thales.source | https }}">its dashboard data</a>
+    </div>
+    {% for t in targets %}
+    {% set ref = thales.targets.get(t.target) %}
+    {% if ref %}
+    <div class="card">
+      <div class="head"><span class="name">{{ t.target }}</span><span class="meta">{{ ref.passed }}/{{ ref.total }} UVM tests passed</span></div>
+      {% set ok = ref.selected | selectattr("status", "equalto", "pass") | list %}
+      <div>{{ ok | length }}/{{ ref.selected | length }} of the tier tests passed there</div>
+      {% set other = ref.selected | rejectattr("status", "equalto", "pass") | list %}
+      {% if other %}<div class="meta">Not passed there: {% for s in other %}{{ s.test }} ({{ s.status }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      <div class="scroll"><table>
+        <thead><tr><th>Testlist</th><th>Simulator</th><th class="num">Passed</th><th>Status</th></tr></thead>
+        <tbody>{% for l in ref.testlists %}<tr><td>{{ l.testlist }}</td><td>{{ l.simulator }}</td><td class="num">{{ l.passed }}/{{ l.total }}</td><td>{{ badge(l.status) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

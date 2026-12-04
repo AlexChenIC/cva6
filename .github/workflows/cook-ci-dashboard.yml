@@ -1,0 +1,122 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# ================================================================================
+# OpenHW CVA6 CI - Cook CI dashboard site
+# ================================================================================
+#
+# PURPOSE:
+#   Build a static site with three sections, Tier 1, Tier 2 and Thales
+#   Reference, from the evidence summaries of completed tier runs and from the
+#   public data of the Thales GitLab CI dashboard.
+#
+# TRIGGER POLICY:
+#   workflow_dispatch -> Build the site from the default sources.
+#   workflow_call     -> Build it for a publisher, which may seed the history
+#                        with an artifact of its own run and pass its sources.
+#   It never deploys: the cook-ci-site artifact is the whole output. Where and
+#   whether to publish it, for example with actions/deploy-pages after a
+#   nightly run, is the repository maintainers' choice.
+#
+# PERMISSIONS:
+#   Read-only. The token lists runs and downloads their artifacts; only the
+#   ci-results/regression-summary.json of each artifact is read, in memory.
+# ================================================================================
+
+name: cook-ci-dashboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: Space-separated tier1|tier2:.github/workflows/FILE.yml[@BRANCH]
+        type: string
+        default: >-
+          tier1:.github/workflows/cook-tier-ci-regression.yml@main
+          tier2:.github/workflows/cook-tier2-regression.yml@main
+  workflow_call:
+    inputs:
+      ref:
+        description: Ref of the dashboard code, empty for the calling commit
+        type: string
+        default: ""
+      sources:
+        description: Space-separated tier1|tier2:.github/workflows/FILE.yml[@BRANCH]
+        type: string
+        required: true
+      since:
+        description: Ignore runs created before this date (YYYY-MM-DD)
+        type: string
+        default: ""
+      history-artifact:
+        description: Artifact of the calling run holding a previous history.json
+        type: string
+        default: ""
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: cook-ci-dashboard-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  site:
+    name: Build the dashboard site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/cook
+            verif/tests
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python3 -m pip install -c .github/cook/constraints.txt pyyaml jinja2
+      - name: Get the previous history
+        if: inputs.history-artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.history-artifact }}
+          path: dashboard-seed
+      - name: Collect completed runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCES: ${{ inputs.sources }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          set -euo pipefail
+          history=dashboard-data/history.json
+          mkdir -p dashboard-data
+          if [[ -f dashboard-seed/history.json ]]; then
+            cp dashboard-seed/history.json "$history"
+          fi
+          args=()
+          for source in $SOURCES; do
+            args+=(--source "$source")
+          done
+          if [[ -n "$SINCE" ]]; then
+            args+=(--since "$SINCE")
+          fi
+          python3 .github/cook/dashboard/dashboard.py collect \
+            --repository "$REPOSITORY" --history "$history" "${args[@]}"
+      - name: Read the Thales reference
+        run: python3 .github/cook/dashboard/dashboard.py thales --output dashboard-data/thales.json
+      - name: Render the site
+        run: |
+          python3 .github/cook/dashboard/dashboard.py render \
+            --history dashboard-data/history.json \
+            --thales dashboard-data/thales.json --output site
+          printf 'Runs in the history: %s\n' \
+            "$(python3 -c 'import json; print(len(json.load(open("site/data/history.json"))["runs"]))')" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the site
+        uses: actions/upload-artifact@v4
+        with:
+          name: cook-ci-site
+          retention-days: 14
+          if-no-files-found: error
+          path: site/

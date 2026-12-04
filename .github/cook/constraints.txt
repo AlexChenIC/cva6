@@ -9,10 +9,12 @@ dill==0.4.1
 docopt==0.6.2
 fonttools==4.64.0
 isort==9.0.1
+jinja2==3.1.6
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 kiwisolver==1.5.1
 markdown-it-py==4.2.0
+markupsafe==3.0.4
 matplotlib==3.11.1
 mccabe==0.7.0
 mdurl==0.1.2

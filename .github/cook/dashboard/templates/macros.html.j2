@@ -1,0 +1,54 @@
+{% macro badge(status) %}<span class="badge {{ status }}">{{ status }}</span>{% endmacro %}
+
+{% macro evidence(result) %}
+{% if result.planned is not none %}
+{{ result.passed }}/{{ result.planned }} tests passed
+{%- if result.tandem %} · {{ result.compared | number }} instructions compared with Spike · {{ result.mismatches | number }} mismatches
+{%- else %} · tandem N/A (self-check)
+{%- endif %}
+{% else %}
+no readable evidence
+{% endif %}
+{% endmacro %}
+
+{% macro run_cards(run, base="") %}
+<div class="meta">
+  {{ run.created_at | when }} · {{ run.trigger }} · {{ run.branch }} · DUT <a href="{{ run | commit_url | https }}">{{ run.dut_sha | short }}</a>
+  · <a href="{{ base }}{{ run | permalink }}.html">run page</a> · <a href="{{ run.url | https }}">Actions run</a>
+  {% if run.matrix == "subset" %} · subset of the matrix{% endif %}
+</div>
+{% for result in run.results %}
+<div class="card">
+  <div class="head"><span class="name">{{ result.target }} · {{ result.mode }}</span>{{ badge(result.status) }}</div>
+  <div>{{ evidence(result) }}</div>
+  <div class="meta">
+    job {{ result.seconds | duration }}
+    {% if result.cook_jobs %} · Cook jobs {{ result.cook_jobs.passed }}/{{ result.cook_jobs.total }} (compilations and runs){% endif %}
+    · <a href="{{ result.job_url | https }}">job</a>
+    {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a>{% endif %}
+  </div>
+  {% if result.reasons %}<div class="meta">{{ result.reasons | join("; ") }}</div>{% endif %}
+</div>
+{% else %}
+<div class="note">This run has no matrix job.</div>
+{% endfor %}
+{% endmacro %}
+
+{% macro history_table(runs) %}
+<div class="scroll"><table>
+  <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>DUT</th><th>Targets</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+  <tr>
+    <td><a href="{{ run | permalink }}.html">{{ run.created_at | when }}</a>{% if run.attempt > 1 %} (attempt {{ run.attempt }}){% endif %}</td>
+    <td>{{ run.trigger }}{% if run.matrix == "subset" %} (subset){% endif %}</td>
+    <td>{{ badge(run.status) }}</td>
+    <td><a href="{{ run | commit_url | https }}">{{ run.dut_sha | short }}</a></td>
+    <td>{% for result in run.results %}{{ result.target }} {{ result.passed if result.passed is not none else "-" }}/{{ result.planned if result.planned is not none else "-" }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5">No completed run collected yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
