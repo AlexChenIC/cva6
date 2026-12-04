@@ -211,6 +211,20 @@ class IndexTest(RenderCase):
         self.assertNotIn("Excluded from Tier 2", tier1)
         self.assertNotIn('class="cell excluded"', tier1)
 
+    def test_a_test_in_two_suites_has_one_row(self):
+        "Runs of an earlier registry may name a test in two suites."
+        nightly = self.record(200)
+        fpga, _, rv64 = nightly["results"]
+        fpga["cases"][0].update(suite="csr", test="mcause_warl_0", verdict="fail")
+        rv64["cases"][0].update(
+            suite="base-extra", test="mcause_warl_0", verdict="fail"
+        )
+        self.with_runs(nightly)
+        panel = self.between(self.page(), "panel panel-tier2", "</section>")
+        self.assertEqual(panel.count('<td class="test">mcause_warl</td>'), 1)
+        self.assertIn('title="profile_rva20s64 / mcause_warl: failed.', panel)
+        self.assertIn('title="profile_rva20s64 / rv32ui-p-add: not applicable', panel)
+
     def test_trends_need_two_runs(self):
         page = self.page()
         self.assertEqual(

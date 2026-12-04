@@ -232,10 +232,9 @@ def matrix(tier, label, run, columns):
             ]
         for suite, test, case in planned:
             key = base_name(test)
-            rows.setdefault(key, suite)
-            groups.setdefault(suite, [])
-            if key not in groups[suite]:
-                groups[suite].append(key)
+            if key not in rows:  # one row per test, in the first suite naming it
+                rows[key] = suite
+                groups.setdefault(suite, []).append(key)
             if case is not None:
                 state = (
                     case.get("verdict")

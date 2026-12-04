@@ -97,9 +97,12 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+          # What the dashboard reads: its code and the test registry, the
+          # testlists, the ISA of each target and the OpenHW logo.
           sparse-checkout: |
             .github/cook
             verif/tests
+            config/target
             docs/_static
       - uses: actions/setup-python@v6
         with:

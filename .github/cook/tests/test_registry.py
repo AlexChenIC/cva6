@@ -125,6 +125,26 @@ class RegistryTest(unittest.TestCase):
         )
         self.assertIn('--expect-sha "$PLAN_SHA"', check["run"])
 
+    def test_dashboard_checks_out_what_it_reads(self):
+        "The site job's sparse checkout holds every file the dashboard reads."
+        steps = yaml.safe_load((WORKFLOWS / "cook-ci-dashboard.yml").read_text())[
+            "jobs"
+        ]["site"]["steps"]
+        checkout = next(
+            s for s in steps if s.get("uses", "").startswith("actions/checkout")
+        )
+        paths = checkout["with"]["sparse-checkout"].split()
+        profiles = REGRESSION_CONFIG["profiles"].values()
+        read = {".github/cook", "docs/_static/openhw-landscape.svg"}
+        read |= {f"config/target/{p['target']}/isa.yml" for p in profiles}
+        read |= {s["source"] for p in profiles for s in p["suites"].values()}
+        for path in sorted(read):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).exists())
+                self.assertTrue(
+                    any(path == d or path.startswith(d + "/") for d in paths)
+                )
+
     def test_one_list_of_evidence_paths(self):
         action = yaml.safe_load(
             (COOK / "upload-evidence" / "action.yml").read_text(encoding="utf-8")
