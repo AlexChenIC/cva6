@@ -46,8 +46,13 @@ env:
   STAGE2_EVENT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' }}
 
 jobs:
-  # Stage 2: the history published so far, as an artifact of this run.
-  stage2-seed:
+  # Stage 2: the site, built read-only by the portable dashboard workflow of
+  # the reviewed commit. It reads the history on the data branch at one commit
+  # (history-base) and fails, so that nothing is deployed or persisted, when
+  # that read fails for any reason but a missing branch, when the new history
+  # would lose or change a record, or when the launcher run that triggered this
+  # one is not in it with the conclusion GitHub gave it.
+  stage2-site:
     if: >-
       github.repository == 'AlexChenIC/cva6' &&
       (github.event_name != 'workflow_run' ||
@@ -56,44 +61,17 @@ jobs:
       'jchen/pr3480-legacy-ci-e7-20261009' &&
       github.event.workflow_run.head_sha ==
       'e7c272c93dc0db08d030f1ebe7412af8d78dae6b'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Read the Stage 2 data branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/stage2-seed
-          if gh api "repos/$GITHUB_REPOSITORY/branches/$STAGE2_DATA_BRANCH" --silent 2>/dev/null; then
-            gh api -H "Accept: application/vnd.github.raw" \
-              "repos/$GITHUB_REPOSITORY/contents/data/history.json?ref=$STAGE2_DATA_BRANCH" \
-              > /tmp/stage2-seed/history.json
-            python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["runs"]), "runs seeded")' /tmp/stage2-seed/history.json
-          else
-            echo "No $STAGE2_DATA_BRANCH yet: the history starts empty"
-            echo '{}' > /tmp/stage2-seed/none.json
-          fi
-      - name: Upload the seed
-        uses: actions/upload-artifact@v7
-        with:
-          name: cook-stage2-history-seed
-          path: /tmp/stage2-seed/
-          retention-days: 1
-
-  # Stage 2: the site, built read-only by the portable dashboard workflow.
-  stage2-site:
-    needs: stage2-seed
     permissions:
       actions: read
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@jchen/cook-ci-stage2-20261204
+    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@ea1b7e3fb62651d3475f29e3978c20bc6276913d
     with:
-      ref: jchen/cook-ci-stage2-20261204
+      ref: ea1b7e3fb62651d3475f29e3978c20bc6276913d
       since: "2026-12-04"
-      history-artifact: cook-stage2-history-seed
+      history-branch: gh-pages-cook-stage2-data
+      expected-run: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && format('{0}.{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || '' }}
+      expected-conclusion: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && github.event.workflow_run.conclusion || '' }}
+      # The runs of the Stage 2 branch and those of the launcher on master.
       sources: >-
         tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/cook-ci-stage2-20261204
         tier2:.github/workflows/cook-tier2-regression.yml@jchen/cook-ci-stage2-20261204
@@ -321,7 +299,11 @@ jobs:
             git push origin "HEAD:$DATA_BRANCH"
           fi
 
-  # Stage 2: keep the history between runs, on its own data branch.
+  # Stage 2: keep the history between runs, on its own data branch. The new
+  # history is committed on top of the commit it was read at, after checking
+  # again that it keeps every earlier record, and pushed without force: if the
+  # branch moved or was created meanwhile, the push is refused and the next
+  # run starts from the newer history.
   persist-stage2-data:
     name: Persist Stage 2 data
     if: github.repository == 'AlexChenIC/cva6'
@@ -331,37 +313,66 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout the dashboard code
+        uses: actions/checkout@v7
+        with:
+          ref: ea1b7e3fb62651d3475f29e3978c20bc6276913d
+          path: stage2-code
+          persist-credentials: false
+          sparse-checkout: |
+            .github/cook
+            verif/tests
+
       - name: Checkout fork
         uses: actions/checkout@v7
+        with:
+          path: stage2-data
+          fetch-depth: 1
+
+      - name: Install the dashboard dependencies
+        run: python3 -m pip install --disable-pip-version-check -c stage2-code/.github/cook/constraints.txt pyyaml jinja2
 
       - name: Download the Stage 2 site
         uses: actions/download-artifact@v8
         with:
           name: cook-ci-site
-          path: /tmp/stage2-site
+          path: ${{ runner.temp }}/stage2-site
 
       - name: Commit the Stage 2 history
+        env:
+          BASE: ${{ needs.stage2-site.outputs.history-base }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          site="$RUNNER_TEMP/stage2-site"
+          code="$PWD/stage2-code"
+          cd stage2-data
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin "$STAGE2_DATA_BRANCH" >/dev/null 2>&1; then
-            git fetch origin "$STAGE2_DATA_BRANCH" --depth=1
-            git checkout -B "$STAGE2_DATA_BRANCH" "origin/$STAGE2_DATA_BRANCH"
-          else
-            git checkout --orphan "$STAGE2_DATA_BRANCH"
-            git rm -rf . >/dev/null 2>&1 || true
+          if [[ "$BASE" == none ]]; then
+            git checkout --orphan stage2-data
+            git rm -rfq . || true
             find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
             printf '# Cook CI Stage 2 dashboard data\n\nWritten by fork-only-master-candidate-dashboard-overlay.yml.\n' > README.md
             git add README.md
-            git commit -m "Initialize Cook CI Stage 2 data [skip ci]"
+            git commit -qm "Initialize Cook CI Stage 2 data [skip ci]"
+            previous=()
+          elif [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            git fetch -q --depth=1 origin "$BASE"
+            git checkout -q --detach FETCH_HEAD
+            previous=(--previous "$PWD/data/history.json")
+          else
+            echo "::error::No history base: not persisting"
+            exit 1
           fi
+          (cd "$code" && python3 .github/cook/dashboard/dashboard.py check-history \
+            --repository "$REPOSITORY" ${previous[@]+"${previous[@]}"} --new "$site/data/history.json")
           mkdir -p data
-          cp /tmp/stage2-site/data/history.json /tmp/stage2-site/data/thales.json data/
+          cp "$site/data/history.json" data/
           git add data/
           if git diff --cached --quiet; then
             echo "No Stage 2 data changes"
           else
-            git commit -m "Update Cook CI Stage 2 data [skip ci]"
-            git push origin "HEAD:$STAGE2_DATA_BRANCH"
+            git commit -qm "Update Cook CI Stage 2 data [skip ci]"
+            git push origin "HEAD:refs/heads/$STAGE2_DATA_BRANCH"
           fi

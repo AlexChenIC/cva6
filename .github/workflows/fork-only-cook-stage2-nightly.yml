@@ -2,8 +2,15 @@
 #
 # Nightly launcher of the Stage 2 Tier 2 regression. A schedule only runs from
 # the default branch, so this file lives on master; the Tier 2 workflow and the
-# code it tests come from the Stage 2 branch. The jobs of Tier 2 run inside this
-# run: a schedule event here holds the three target jobs and their artifacts.
+# code it tests are those of one reviewed commit of the Stage 2 branch, named
+# in full in both `uses:` and `ref:`, so that the nightly tests what was
+# reviewed and a new push to that branch changes nothing until this file does.
+# The jobs of Tier 2 run inside this run: a schedule event here holds the three
+# target jobs and their artifacts, and the commit it tested is the one the
+# Tier 2 plan job reports, not this launcher's master commit.
+#
+# Tracking a branch (for example main, after an upstream merge) instead of a
+# reviewed commit is a separate decision, not made here.
 #
 # Pause: gh workflow disable fork-only-cook-stage2-nightly.yml -R AlexChenIC/cva6
 # Resume: gh workflow enable fork-only-cook-stage2-nightly.yml -R AlexChenIC/cva6
@@ -28,7 +35,7 @@ jobs:
     if: github.repository == 'AlexChenIC/cva6'
     permissions:
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@jchen/cook-ci-stage2-20261204
+    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@ea1b7e3fb62651d3475f29e3978c20bc6276913d
     with:
-      ref: jchen/cook-ci-stage2-20261204
+      ref: ea1b7e3fb62651d3475f29e3978c20bc6276913d
       trigger: ${{ github.event_name == 'schedule' && 'nightly' || 'manual' }}
