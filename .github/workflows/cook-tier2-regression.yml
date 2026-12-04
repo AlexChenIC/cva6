@@ -34,6 +34,10 @@ name: cook-tier2-regression
 run-name: Cook Tier 2 (${{ inputs.trigger || github.event_name }}) ${{ inputs.profiles || 'all profiles' }}
 
 on:
+  # FORK-ONLY REGISTRATION COMMIT, never merged: one push run registers the
+  # workflow so that it can be dispatched on other branches; it plans only.
+  push:
+    branches: [jchen/cook-ci-stage2-register-20261204]
   workflow_dispatch:
     inputs:
       profiles:
@@ -99,6 +103,7 @@ jobs:
   execute:
     name: ${{ matrix.core }} / ${{ matrix.mode }}
     needs: plan
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     # Cold tool builds take about 31 min; live lrsc alone takes minutes.
     timeout-minutes: 150
@@ -216,7 +221,7 @@ jobs:
     name: Tier 2 evidence
     needs: [plan, execute]
     # A failed, cancelled or skipped matrix job is reported, never hidden.
-    if: always() && needs.plan.result == 'success'
+    if: always() && needs.plan.result == 'success' && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
