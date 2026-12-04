@@ -7,6 +7,7 @@ Run from the repository root:
 """
 
 from datetime import datetime, timedelta, timezone
+import contextlib
 import copy
 import gzip
 import io
@@ -17,6 +18,7 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 
 COOK = Path(__file__).resolve().parents[1]
@@ -97,6 +99,8 @@ class FakeGitHub:
     def __init__(self):
         self.runs, self.jobs, self.artifacts, self.blobs = {}, {}, {}, {}
         self.downloads = 0
+        self.flaky_downloads = 0  # downloads that fail as transient first
+        self.missing = set()  # workflow file names that do not exist
 
     def add_run(
         self,
@@ -163,6 +167,8 @@ class FakeGitHub:
     def get(self, path, **params):
         if path.endswith("/runs") and "/workflows/" in path:
             name = path.split("/workflows/")[1].split("/")[0]
+            if name in self.missing:
+                raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
             runs = [
                 r for p, rs in self.runs.items() if Path(p).name == name for r in rs
             ]
@@ -178,6 +184,9 @@ class FakeGitHub:
 
     def download(self, path, _limit):
         self.downloads += 1
+        if self.flaky_downloads:
+            self.flaky_downloads -= 1
+            raise collect.TransientError("RemoteDisconnected")
         blob = self.blobs[int(path.split("/")[-2])]
         if isinstance(blob, bytes):
             return blob
@@ -316,6 +325,29 @@ class CollectTest(unittest.TestCase):
         history = self.history(gh, f"tier1:{TIER1}@main")
         self.assertEqual(history["runs"], [])
 
+    def test_unreadable_runs_are_left_for_later(self):
+        gh = FakeGitHub()
+        gh.add_run(100, TIER1, results=passing())
+        gh.flaky_downloads = 1
+        source = f"tier1:{TIER1}@main"
+        history = collect.empty_history(REPO, [source])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(collect.collect(gh, REPO, [source], history), 0)
+        self.assertIn("left for later", err.getvalue())
+        self.assertEqual(history["runs"], [])
+        self.assertEqual(collect.collect(gh, REPO, [source], history), 1)
+        self.assertEqual(history["runs"][0]["status"], "pass")
+
+    def test_missing_workflow_has_no_runs(self):
+        gh = FakeGitHub()
+        gh.add_run(100, TIER1, results=passing())
+        gh.missing.add("nightly.yml")
+        sources = ["tier2:.github/workflows/nightly.yml@main", f"tier1:{TIER1}@main"]
+        history = collect.empty_history(REPO, sources)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(collect.collect(gh, REPO, sources, history), 1)
+        self.assertIn("no workflow .github/workflows/nightly.yml", err.getvalue())
+
     def test_bad_sources_and_histories_are_rejected(self):
         for spec in (
             "tier3:" + TIER1,
@@ -408,6 +440,41 @@ def thales_data(age_hours=10, sha=SHA, rows=None):
     return read
 
 
+class RetryTest(unittest.TestCase):
+    def client(self):
+        return collect.GitHub("", attempts=3, backoff=0)
+
+    def test_transient_errors_are_retried(self):
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise urllib.error.HTTPError("u", 502, "Bad Gateway", None, None)
+            return "ok"
+
+        self.assertEqual(self.client().retry(flaky), "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_persistent_transient_errors_give_up(self):
+        def down():
+            raise ConnectionResetError("reset")
+
+        with self.assertRaises(collect.TransientError):
+            self.client().retry(down)
+
+    def test_permanent_errors_are_not_retried(self):
+        calls = []
+
+        def gone():
+            calls.append(1)
+            raise urllib.error.HTTPError("u", 404, "Not Found", None, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            self.client().retry(gone)
+        self.assertEqual(len(calls), 1)
+
+
 class ThalesTest(unittest.TestCase):
     selected = {"summit_titlis": ["rv32ui-p-add_0", "mcause_warl_0", "rv32ui-p-sub_0"]}
 
@@ -423,7 +490,7 @@ class ThalesTest(unittest.TestCase):
     def test_available(self):
         data = self.ref(thales_data())
         self.assertEqual(data["status"], "available")
-        self.assertEqual(data["pipeline"]["id"], "6")
+        self.assertEqual(data["pipeline"], data["pipeline"] | {"id": "6"})
         target = data["targets"]["summit_titlis"]
         self.assertEqual((target["passed"], target["total"]), (1, 2))
         self.assertEqual(

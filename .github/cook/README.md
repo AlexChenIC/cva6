@@ -106,7 +106,10 @@ python3 .github/cook/dashboard/dashboard.py render \
 - `collect` reads completed runs of the given workflow paths and branches,
   downloads each profile artifact into memory, validates its summary and keeps
   one record per run attempt. Collecting again adds nothing. Runs are kept with
-  their evidence, so a record outlives its artifact.
+  their evidence, so a record outlives its artifact. Timeouts, resets, 429 and
+  5xx answers are retried; a run that still cannot be read is left for the next
+  collection instead of being recorded as broken, and a workflow path that
+  does not exist yet simply has no runs.
 - `thales` reads the latest pipeline of `main` from the public Thales dashboard
   data: per target, the UVM testlist results and the state of each tier test.
   Thales runs them with VCS on the UVM testbench without a live Spike
@@ -131,5 +134,6 @@ python3 -m unittest discover -s .github/cook/tests
 They cover the registry and the workflow matrices, the evidence gate on
 synthetic Cook reports (zero comparisons, mismatches, missing or malformed
 reports, cancelled steps, other targets), the collection (deduplication,
-attempts, every non-green state) and the rendering (labels, escaping, links).
+attempts, every non-green state, retries) and the rendering (labels, escaping,
+links).
 The Tier 2 plan job runs them before any simulation.

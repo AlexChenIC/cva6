@@ -10,13 +10,20 @@ repository, run and attempt: collecting again never duplicates one.
 A result is PASS only when its matrix job succeeded and its evidence summary
 passed. Cancelled, skipped, failed, expired or unreadable evidence is kept as
 such, never shown as passing.
+
+Network failures that may pass (timeouts, resets, 429 and 5xx answers) are
+retried; a run that still cannot be read is left out of the history, not
+recorded as invalid, so that the next collection reads it. A workflow path
+that does not exist yet has no runs.
 """
 
 from datetime import datetime, timezone
+import http.client
 import io
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,6 +44,18 @@ JOB_NAME = re.compile(
 )
 TIERS = ("tier1", "tier2")
 TRIGGERS = {"schedule": "nightly", "workflow_dispatch": "manual"}
+TRANSIENT_HTTP = (408, 429, 500, 502, 503, 504)
+
+
+class TransientError(Exception):
+    "A read that may succeed later: its run is left for the next collection."
+
+
+def transient(error):
+    "Whether `error` may pass on a later attempt."
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in TRANSIENT_HTTP
+    return isinstance(error, (OSError, http.client.HTTPException))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,9 +68,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class GitHub:
     "Minimal read-only client of the GitHub REST API."
 
-    def __init__(self, token, api=API, timeout=60):
+    def __init__(self, token, api=API, timeout=60, attempts=3, backoff=5):
         self.token, self.api, self.timeout = token, api.rstrip("/"), timeout
+        self.attempts, self.backoff = attempts, backoff
         self.opener = urllib.request.build_opener(NoRedirect)
+
+    def retry(self, action):
+        "`action()`, tried again on transient failures, else TransientError."
+        for attempt in range(self.attempts):
+            try:
+                return action()
+            except (OSError, http.client.HTTPException) as error:
+                if not transient(error):
+                    raise
+                if attempt + 1 == self.attempts:
+                    raise TransientError(f"{type(error).__name__}: {error}") from error
+                time.sleep(self.backoff * 2**attempt)
+        raise AssertionError("unreachable")
 
     def _request(self, url, auth=True):
         headers = {
@@ -65,13 +98,20 @@ class GitHub:
 
     def get(self, path, **params):
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        with self.opener.open(
-            self._request(f"{self.api}{path}{query}"), timeout=self.timeout
-        ) as response:
-            return json.load(response)
+
+        def read():
+            with self.opener.open(
+                self._request(f"{self.api}{path}{query}"), timeout=self.timeout
+            ) as response:
+                return json.load(response)
+
+        return self.retry(read)
 
     def download(self, path, limit):
         "Bytes of an API download that redirects to storage, at most `limit`."
+        return self.retry(lambda: self._download(path, limit))
+
+    def _download(self, path, limit):
         try:
             response = self.opener.open(
                 self._request(f"{self.api}{path}"), timeout=self.timeout
@@ -191,7 +231,7 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
                 raise ValueError("summary of another run")
             if source.get("run_attempt") not in (None, attempt):
                 raise ValueError("summary of another attempt")
-        except (OSError, ValueError, zipfile.BadZipFile, urllib.error.URLError) as err:
+        except (OSError, ValueError, zipfile.BadZipFile) as err:
             problem = "invalid"
             summary = None
             result["reasons"].append(f"unreadable evidence: {err}")
@@ -329,7 +369,16 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
         if since:
             params["created"] = f">={since}"
         workflow = urllib.parse.quote(Path(path).name)
-        runs = gh.get(f"/repos/{repo}/actions/workflows/{workflow}/runs", **params)
+        try:
+            runs = gh.get(f"/repos/{repo}/actions/workflows/{workflow}/runs", **params)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            print(f"warning: no workflow {path} in {repo} yet", file=sys.stderr)
+            continue
+        except TransientError as error:
+            print(f"warning: runs of {path} not listed: {error}", file=sys.stderr)
+            continue
         for run in runs.get("workflow_runs", []):
             if run.get("path", path).split("@")[0] != path:
                 continue  # same file name in another directory: not ours
@@ -338,7 +387,12 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
             key = f"{repo}#{run['id']}.{run.get('run_attempt') or 1}"
             if key in known:
                 continue
-            history["runs"].append(collect_run(gh, repo, run, tier, path))
+            try:
+                record = collect_run(gh, repo, run, tier, path)
+            except TransientError as error:
+                print(f"warning: run {key} left for later: {error}", file=sys.stderr)
+                continue
+            history["runs"].append(record)
             known.add(key)
             added += 1
     history["runs"].sort(
