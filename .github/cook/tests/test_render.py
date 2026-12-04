@@ -432,6 +432,7 @@ class SiteTest(RenderCase):
 
     def test_modes_and_states_are_shown_as_text(self):
         run = self.page("runs/200-1.html")
+        self.assertIn("<title>Tier 2 run 200.1 · CVA6 Cook CI</title>", run)
         self.assertIn("tandem N/A (self-check)", run)
         self.assertIn("1/1 tests passed (1 executed, 0 failed)", run)
         self.assertIn("instructions compared with Spike", run)
