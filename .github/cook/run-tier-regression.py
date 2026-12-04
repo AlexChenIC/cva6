@@ -12,7 +12,7 @@ import sys
 import typer
 import yaml
 
-from prepare_testlists import REGRESSION_CONFIG, materialize, names
+from prepare_testlists import REGRESSION_CONFIG, materialize, mode, names, tier_of
 from run_smoke import checked_report, read_yaml, run_logged
 
 # The command is run from the repository root, like cook.py.
@@ -25,6 +25,10 @@ from flows.utils.recipe_report import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
+    parser.add_argument(
+        "--expect-target",
+        help="fail unless the profile runs on this target (the CI matrix entry)",
+    )
     args = parser.parse_args()
     if args.profile not in REGRESSION_CONFIG["profiles"]:
         parser.error(f"Unknown profile: {args.profile}")
@@ -35,7 +39,11 @@ def main():
     report = RecipeReport(
         "tier-regression",
         out_dir=root / "build" / "tier-regression" / args.profile,
-        context={"profile": args.profile},
+        context={
+            "profile": args.profile,
+            "tier": tier_of(args.profile),
+            "mode": mode(args.profile),
+        },
         quiet=True,
     )
     commands = report.metric("Commands")
@@ -68,6 +76,11 @@ def main():
         )
         config, lists = materialize(args.profile, output / "testlists")
         target = config["target"]
+        if args.expect_target and args.expect_target != target:
+            raise ValueError(
+                f"Profile {args.profile} runs on {target}, "
+                f"not on the expected {args.expect_target}"
+            )
         tandem_enabled = config["tandem_enabled"]
         suffix = "_tandem" if tandem_enabled else ""
         report.add_context(

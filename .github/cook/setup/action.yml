@@ -32,8 +32,9 @@ runs:
       id: gcc
       with:
         path: tools/riscv-toolchain
-        # Change with the toolchain URL of the install step.
-        key: cook-smoke-ubuntu24-gcc13.2.0-embecosm10-v1
+        # Change with the toolchain URL or digest of the install step.
+        # v2: only a download matching the pinned digest is cached.
+        key: cook-smoke-ubuntu24-gcc13.2.0-embecosm10-v2
     - uses: actions/cache/restore@v6
       id: spike
       with:
@@ -60,7 +61,10 @@ runs:
           curl --fail --location --retry 3 --max-time 600 \
             https://buildbot.embecosm.com/job/riscv32-gcc-ubuntu2204-release/10/artifact/riscv32-embecosm-ubuntu2204-gcc13.2.0.tar.gz \
             -o "$RUNNER_TEMP/riscv-gcc.tar.gz"
-          sha256sum "$RUNNER_TEMP/riscv-gcc.tar.gz"
+          # Digest of the tarball used by the first Tier 1 runs; any other
+          # content stops the setup instead of being cached.
+          echo "63feda7d4c6f1cd396367f9555da90bc57c9938235b531763fb6424f097dd28d  $RUNNER_TEMP/riscv-gcc.tar.gz" |
+            sha256sum --check --strict
           tar -xf "$RUNNER_TEMP/riscv-gcc.tar.gz" --strip-components=1 -C "$RISCV"
         fi
         "$RISCV/bin/${CV_SW_PREFIX}gcc" --version
