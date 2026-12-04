@@ -25,6 +25,8 @@
 name: cook-ci-dashboard
 
 on:
+  push:  # FORK-ONLY: registers the workflow for dispatch; never merged
+    branches: [jchen/cook-ci-dashboard-register-20261204]
   workflow_dispatch:
     inputs:
       sources:
