@@ -156,15 +156,16 @@ TIER2_EXCLUSIONS = (
         "source": "verif/tests/base_rv32_ma_fetch.yaml",
         "test": "rv32mi-p-ma_fetch",
         "cause": "reference model configuration",
-        "reason": "Machine-mode riscv-tests set mstatus.MPP to M before mret."
-        " The Spike configuration of this target only lets MIE and MPIE be"
-        " written and overrides MPP (config/target/fpga_linux_cv32a6/spike.yaml:"
-        " mstatus_write_mask 0x88, mstatus_override_mask 0x1800), so Spike reads"
-        " mstatus as 0 where the core reads 0x1800 and live Spike stops at the"
-        " first csrs mstatus.",
-        "evidence": "Live Spike reports 5 mismatches from the first csrs mstatus,"
-        " the core reading 0x1800 where Spike reads 0; the same test passes in"
-        " live Spike on summit_titlis.",
+        "reason": "Machine-mode riscv-tests set mstatus.MPP to M (csrs mstatus"
+        " with 0x1800) before mret. The Spike configuration of this target does"
+        " not let MPP be written (config/target/fpga_linux_cv32a6/spike.yaml:"
+        " mstatus_write_mask 0x88, mstatus_override_mask 0x1800, no override"
+        " value), so Spike's mret enters U-mode while the core, which writes"
+        " MPP, stays in M-mode. summit_titlis has the same masks but only"
+        " M-mode, so mret stays in M-mode there and the test passes.",
+        "evidence": "Live Spike reports 5 mismatches from the csrs mstatus: Spike"
+        " reads mstatus as 0 after it (tandem.log), and from the mret on the"
+        " core runs in M-mode and Spike in U-mode.",
         "root_cause": "pending",
         "retry_when": "The Spike configuration of fpga_linux_cv32a6 keeps"
         " mstatus.MPP as the core does, or a run with that change passes.",
@@ -174,9 +175,11 @@ TIER2_EXCLUSIONS = (
         "source": "verif/tests/base_rv32_hpm.yaml",
         "test": "rv32-hpm-shadow-read",
         "cause": "reference model configuration",
-        "reason": "Same startup divergence on mstatus.MPP as rv32mi-p-ma_fetch.",
-        "evidence": "Live Spike reports 5 mismatches from the first csrs mstatus"
-        " of the startup code, as for rv32mi-p-ma_fetch on this target.",
+        "reason": "Same startup divergence on mstatus.MPP as rv32mi-p-ma_fetch:"
+        " after the mret, Spike runs the test in U-mode.",
+        "evidence": "Live Spike reports 5 mismatches from the csrs mstatus of"
+        " the startup code; Spike, in U-mode, traps on the csrw mcountinhibit"
+        " that the core executes in M-mode.",
         "root_cause": "pending",
         "retry_when": "With rv32mi-p-ma_fetch on this target.",
     },
@@ -189,7 +192,8 @@ TIER2_EXCLUSIONS = (
         " ones read back as 0x8000001f), but the vendored Spike keeps every bit,"
         " so live Spike stops at the first csrw mcause.",
         "evidence": "Live Spike reports 5 mismatches from the first csrw mcause"
-        " on both targets; the core value is the one the test expects.",
+        " on both targets: after writing all ones the core reads 0x8000001f,"
+        " the value the test expects, and Spike 0xffffffff.",
         "root_cause": "pending",
         "retry_when": "The vendored Spike models the legal values of mcause"
         " for these targets.",
@@ -203,8 +207,8 @@ TIER2_EXCLUSIONS = (
         " After main returns, the startup code, built without optimization,"
         " gets AXI error responses on the TestHarness and ends in the trap"
         " handler (tohost 1337); the UVM memory model answers any address.",
-        "evidence": "The program ends with tohost 1337 after AXI error"
-        " responses that follow the return from main.",
+        "evidence": "The program ends with tohost 1337 after 2585 cycles; the"
+        " TestHarness reports AXI B and R error responses just before.",
         "root_cause": "pending",
         "retry_when": "The test keeps s0 across main, or its startup no longer"
         " depends on it.",
