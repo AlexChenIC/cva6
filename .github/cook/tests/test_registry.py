@@ -22,6 +22,7 @@ sys.path.insert(0, str(COOK))
 # pylint: disable=wrong-import-position
 from prepare_testlists import (
     REGRESSION_CONFIG,
+    TIER2_EXCLUSIONS,
     check_config,
     main,
     materialize,
@@ -121,6 +122,26 @@ class RegistryTest(unittest.TestCase):
                     base = isa.split("_")[0]
                     self.assertIn("a", base[4:])
                     self.assertIn("a", spec["march"].split("_")[0][4:])
+
+    def test_exclusions_are_real_and_not_selected(self):
+        profiles = REGRESSION_CONFIG["profiles"]
+        tier2 = {profiles[p]["target"]: p for p in REGRESSION_CONFIG["tiers"]["tier2"]}
+        for exclusion in TIER2_EXCLUSIONS:
+            with self.subTest(exclusion=exclusion["test"]):
+                testlist = yaml.safe_load(
+                    (ROOT / exclusion["source"]).read_text(encoding="utf-8")
+                )
+                self.assertIn(
+                    exclusion["test"], [t["test"] for t in testlist["testlist"]]
+                )
+                self.assertTrue(exclusion["reason"] and exclusion["cause"])
+                for target in exclusion["targets"]:
+                    selected = [
+                        test
+                        for spec in profiles[tier2[target]]["suites"].values()
+                        for test in spec["tests"]
+                    ]
+                    self.assertNotIn(exclusion["test"], selected)
 
     def test_every_profile_materializes(self):
         for profile in REGRESSION_CONFIG["profiles"]:

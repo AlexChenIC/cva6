@@ -18,9 +18,9 @@ test checks that the static Tier 1 matrix agrees with it.
 
 | Target | Mode | Tier 1 tests | Tier 2 tests |
 |---|---|---|---|
-| `fpga_linux_cv32a6` | live Spike | 8 | 15 |
-| `summit_titlis` | live Spike | 8 | 12 |
-| `profile_rva20s64` | self-check | 2 | 10 |
+| `fpga_linux_cv32a6` | live Spike | 8 | 12 |
+| `summit_titlis` | live Spike | 8 | 11 |
+| `profile_rva20s64` | self-check | 2 | 11 |
 
 - **live Spike**: Spike runs in tandem with the RTL and compares every retired
   instruction. A test passes only with a positive compared-instruction count,
@@ -66,7 +66,11 @@ the compilations.
    gh workflow run cook-tier2-regression.yml -f profiles=tier2-rv64
    ```
 
-Never relax a target's mode to make a test pass: replace the test instead.
+Never relax a target's mode or edit a test to make it pass. A test that passes
+in the Thales CI but not here goes to `TIER2_EXCLUSIONS`, with the cause found
+in the evidence: Thales runs its testlists on the UVM testbench without live
+Spike, so live Spike can expose reference model gaps, and the TestHarness
+answers fewer addresses than the UVM memory model.
 
 ## Running Tier 2
 

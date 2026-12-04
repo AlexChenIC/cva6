@@ -75,22 +75,16 @@ _RV64_PROFILE = {
 # Every extra test passed on its target in Thales pipeline 66508 (main,
 # c6ef9a6b) and keeps its upstream sources, startup and options.
 _RV32_EXTRA_SUITES = {
-    "misaligned-fetch": {
-        "source": "verif/tests/base_rv32_ma_fetch.yaml",
-        "tests": ["rv32mi-p-ma_fetch"],
-        "enabled": 1,
-        "basis": "thales-observed",
-    },
     "endianness": {
         "source": "verif/tests/base_le.yaml",
         "tests": ["mbe_ro_zero"],
         "enabled": 1,
         "basis": "thales-observed",
     },
-    "csr-lsu": {
+    "load-store": {
         "source": "verif/tests/base_rv32_p.yaml",
-        "tests": ["mcause_warl", "false_4k_alias"],
-        "enabled": 2,
+        "tests": ["false_4k_alias"],
+        "enabled": 1,
         "basis": "thales-observed",
     },
 }
@@ -105,9 +99,12 @@ _RV32_SCALAR_ONLY_SUITES = {
         "march": "rv32imac_zicsr_zifencei",
         "basis": "thales-observed",
     },
-    "hpm": {
-        "source": "verif/tests/base_rv32_hpm.yaml",
-        "tests": ["rv32-hpm-shadow-read"],
+}
+
+_RV32_SUPERSCALAR_ONLY_SUITES = {
+    "misaligned-fetch": {
+        "source": "verif/tests/base_rv32_ma_fetch.yaml",
+        "tests": ["rv32mi-p-ma_fetch"],
         "enabled": 1,
         "basis": "thales-observed",
     },
@@ -122,9 +119,8 @@ _RV64_EXTRA_SUITES = {
             "rv64ui-p-sw",
             "rv64ui-p-beq",
             "rv64ui-p-jal",
-            "mcause_warl",
         ],
-        "enabled": 6,
+        "enabled": 5,
         "basis": "thales-observed",
     },
     "misaligned-fetch": {
@@ -139,7 +135,59 @@ _RV64_EXTRA_SUITES = {
         "enabled": 1,
         "basis": "thales-observed",
     },
+    # profile_rva20s64 implements A, like the RV32 atomics above.
+    "atomics": {
+        "source": "verif/tests/base_rv64_amo_p.yaml",
+        "tests": ["rv64ua-p-amomax_d", "rv64ua-p-lrsc"],
+        "enabled": 2,
+        "march": "rv64imac_zicsr_zifencei",
+        "basis": "thales-observed",
+    },
 }
+
+# Tests that pass on these targets in the Thales CI, which runs them on the
+# UVM testbench without live Spike, but not in this flow. They stay out of
+# Tier 2 until the cause is fixed where it lies; they are never weakened here.
+TIER2_EXCLUSIONS = (
+    {
+        "targets": ["fpga_linux_cv32a6"],
+        "source": "verif/tests/base_rv32_ma_fetch.yaml",
+        "test": "rv32mi-p-ma_fetch",
+        "cause": "reference model configuration",
+        "reason": "Machine-mode riscv-tests set mstatus.MPP to M before mret."
+        " The Spike configuration of this target only lets MIE and MPIE be"
+        " written and overrides MPP (config/target/fpga_linux_cv32a6/spike.yaml:"
+        " mstatus_write_mask 0x88, mstatus_override_mask 0x1800), so Spike reads"
+        " mstatus as 0 where the core reads 0x1800 and live Spike stops at the"
+        " first csrs mstatus.",
+    },
+    {
+        "targets": ["fpga_linux_cv32a6"],
+        "source": "verif/tests/base_rv32_hpm.yaml",
+        "test": "rv32-hpm-shadow-read",
+        "cause": "reference model configuration",
+        "reason": "Same startup divergence on mstatus.MPP as rv32mi-p-ma_fetch.",
+    },
+    {
+        "targets": ["fpga_linux_cv32a6", "summit_titlis"],
+        "source": "verif/tests/base_rv32_p.yaml",
+        "test": "mcause_warl",
+        "cause": "reference model",
+        "reason": "The core legalizes mcause writes, as the test expects (all"
+        " ones read back as 0x8000001f), but the vendored Spike keeps every bit,"
+        " so live Spike stops at the first csrw mcause.",
+    },
+    {
+        "targets": ["profile_rva20s64"],
+        "source": "verif/tests/base_rv64_p.yaml",
+        "test": "mcause_warl",
+        "cause": "test software",
+        "reason": "main overwrites the callee-saved s0 and does not restore it."
+        " After main returns, the startup code, built without optimization,"
+        " gets AXI error responses on the TestHarness and ends in the trap"
+        " handler (tohost 1337); the UVM memory model answers any address.",
+    },
+)
 
 
 def _extend(profile, *extra):
@@ -164,7 +212,9 @@ REGRESSION_CONFIG = {
             _RV32_PROFILE, _RV32_EXTRA_SUITES, _RV32_SCALAR_ONLY_SUITES
         ),
         "tier2-rv32-superscalar": _extend(
-            {**_RV32_PROFILE, "target": "summit_titlis"}, _RV32_EXTRA_SUITES
+            {**_RV32_PROFILE, "target": "summit_titlis"},
+            _RV32_EXTRA_SUITES,
+            _RV32_SUPERSCALAR_ONLY_SUITES,
         ),
         "tier2-rv64": _extend(_RV64_PROFILE, _RV64_EXTRA_SUITES),
     },
