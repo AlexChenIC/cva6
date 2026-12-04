@@ -18,12 +18,20 @@ Network failures that may pass (timeouts, resets, 429 and 5xx answers) are
 retried; a run that still cannot be read is left out of the history, not
 recorded as invalid, so that the next collection reads it. A workflow path
 that does not exist yet has no runs.
+
+A publisher that keeps the history on a branch reads it with seed(): only a
+branch that does not exist, in a repository that can be read, starts a new
+history; any other failure to read it stops the publication. check_history()
+then proves that the new history keeps every earlier record unchanged and,
+for a publication triggered by a run, that it holds that run.
 """
 
 from datetime import datetime, timezone
 import http.client
 import io
+import ipaddress
 import json
+import os
 import re
 import sys
 import time
@@ -50,10 +58,18 @@ TIERS = ("tier1", "tier2")
 TRIGGERS = {"schedule": "nightly", "workflow_dispatch": "manual"}
 TRANSIENT_HTTP = (408, 429, 500, 502, 503, 504)
 RUN_SUMMARY = {"tier2": ("tier2-run-summary", "tier2-run-summary.json")}
+MAX_HISTORY_BYTES = 64 * 1024 * 1024
+HISTORY_PATH = "data/history.json"
+CONCLUSIONS = ("success", "failure", "cancelled", "skipped", "timed_out")
+CONCLUSIONS += ("action_required", "neutral", "stale", "startup_failure")
 
 
 class TransientError(Exception):
     "A read that may succeed later: its run is left for the next collection."
+
+
+class HistoryError(Exception):
+    "The history cannot be trusted: nothing may be published from it."
 
 
 def transient(error):
@@ -73,8 +89,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class GitHub:
     "Minimal read-only client of the GitHub REST API."
 
-    def __init__(self, token, api=API, timeout=60, attempts=3, backoff=5):
-        self.token, self.api, self.timeout = token, api.rstrip("/"), timeout
+    def __init__(self, token, api=None, timeout=60, attempts=3, backoff=5):
+        # GITHUB_API_URL names the API of the server a workflow runs on.
+        api = (api or os.environ.get("GITHUB_API_URL") or API).rstrip("/")
+        url = urllib.parse.urlsplit(api)
+        if url.scheme != "https" and not loopback(url.hostname):
+            raise ValueError(f"API URL {api!r} is not https")
+        self.token, self.api, self.timeout = token, api, timeout
         self.attempts, self.backoff = attempts, backoff
         self.opener = urllib.request.build_opener(NoRedirect)
 
@@ -91,9 +112,9 @@ class GitHub:
                 time.sleep(self.backoff * 2**attempt)
         raise AssertionError("unreachable")
 
-    def _request(self, url, auth=True):
+    def _request(self, url, auth=True, accept="application/vnd.github+json"):
         headers = {
-            "Accept": "application/vnd.github+json",
+            "Accept": accept,
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "cva6-cook-dashboard",
         }
@@ -109,6 +130,22 @@ class GitHub:
                 self._request(f"{self.api}{path}{query}"), timeout=self.timeout
             ) as response:
                 return json.load(response)
+
+        return self.retry(read)
+
+    def raw(self, path, limit, **params):
+        "Raw content of a repository file, at most `limit` bytes."
+        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+
+        def read():
+            request = self._request(
+                f"{self.api}{path}{query}", accept="application/vnd.github.raw+json"
+            )
+            with self.opener.open(request, timeout=self.timeout) as response:
+                data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError(f"{path} is larger than {limit} bytes")
+            return data
 
         return self.retry(read)
 
@@ -149,6 +186,16 @@ def json_from_zip(data, name):
         if info.file_size > MAX_SUMMARY_BYTES:
             raise ValueError(f"{name} too large")
         return json.loads(archive.read(info))
+
+
+def loopback(host):
+    "Whether `host` is this machine, where plain http is acceptable."
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
 
 
 def summary_from_zip(data):
@@ -443,26 +490,127 @@ def empty_history(repo, sources):
     }
 
 
-def load_history(path, repo, sources):
-    "History from `path`, checked; a new one when there is none."
-    history = empty_history(repo, sources)
-    if path is None or not Path(path).is_file():
-        return history
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+def parse_history(data, repo, sources):
+    "History from its JSON text, checked; ValueError when it cannot be trusted."
+    data = json.loads(data)
+    if not isinstance(data, dict):
+        raise ValueError("history is not a mapping")
     if data.get("schema") != HISTORY_SCHEMA or data.get("schema_version") != 1:
         raise ValueError("unknown history schema")
     if (data.get("source") or {}).get("repository") != repo:
         raise ValueError("history of another repository")
+    runs = data.get("runs")
+    if not isinstance(runs, list):
+        raise ValueError("history without a list of runs")
     keys = set()
-    for record in data.get("runs", []):
+    for record in runs:
         if not isinstance(record, dict) or record.get("key") in keys:
             raise ValueError("duplicate or malformed history record")
         if not str(record.get("key", "")).startswith(f"{repo}#"):
             raise ValueError("history record of another repository")
         keys.add(record["key"])
-    history["runs"] = data.get("runs", [])
+    history = empty_history(repo, sources)
+    history["runs"] = runs
     history["updated_at"] = data.get("updated_at")
     history["source"]["sources"] = sorted(
         set(history["source"]["sources"]) | set(data["source"].get("sources", []))
     )
     return history
+
+
+def load_history(path, repo, sources):
+    "History from `path`, checked; a new one when there is none."
+    if path is None or not Path(path).is_file():
+        return empty_history(repo, sources)
+    return parse_history(Path(path).read_text(encoding="utf-8"), repo, sources)
+
+
+def seed(gh, repo, branch, path=HISTORY_PATH):
+    """The history published so far on `branch`, and the commit it was read at.
+
+    (None, None) only when the repository can be read and has no such branch:
+    a first publication. Any other failure, such as a refused or failed read,
+    a branch without the history file, or a history that is not valid, raises
+    HistoryError: publishing then would replace the history with a new one.
+    """
+
+    def get(url, **params):
+        try:
+            return gh.get(url, **params)
+        except (urllib.error.HTTPError, TransientError, ValueError) as error:
+            raise HistoryError(f"cannot read {url}: {error}") from error
+
+    get(f"/repos/{repo}")
+    try:
+        found = gh.get(f"/repos/{repo}/branches/{urllib.parse.quote(branch, safe='')}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None, None
+        raise HistoryError(f"cannot read branch {branch}: {error}") from error
+    except (TransientError, ValueError) as error:
+        raise HistoryError(f"cannot read branch {branch}: {error}") from error
+    sha = (found.get("commit") or {}).get("sha") if isinstance(found, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise HistoryError(f"branch {branch} without a commit")
+    try:
+        data = gh.raw(
+            f"/repos/{repo}/contents/{urllib.parse.quote(path)}",
+            MAX_HISTORY_BYTES,
+            ref=sha,
+        )
+    except urllib.error.HTTPError as error:
+        raise HistoryError(
+            f"branch {branch} exists but {path} cannot be read at {sha}: {error}"
+        ) from error
+    except (TransientError, ValueError) as error:
+        raise HistoryError(f"cannot read {path} at {sha}: {error}") from error
+    try:
+        history = parse_history(data, repo, [])
+    except (ValueError, UnicodeDecodeError) as error:
+        raise HistoryError(
+            f"{path} at {sha} is not a valid history: {error}"
+        ) from error
+    return history, sha
+
+
+def check_history(previous, new, repo, expect_run=None, expect_conclusion=None):
+    """Raise HistoryError unless `new` may replace `previous`.
+
+    Every earlier record must still be there, unchanged: a record is never
+    removed or rewritten to resolve a duplicate. For a publication triggered by
+    a run, `expect_run` ("RUN_ID.ATTEMPT") must be in the new history with the
+    conclusion GitHub gave it (`expect_conclusion`), and only a successful run
+    of the full matrix may be shown as passing. Returns the expected record.
+    """
+    try:
+        new = parse_history(json.dumps(new), repo, [])
+    except ValueError as error:
+        raise HistoryError(f"new history is not valid: {error}") from error
+    records = {record["key"]: record for record in new["runs"]}
+    for record in (previous or {}).get("runs", []):
+        key = record.get("key")
+        if key not in records:
+            raise HistoryError(f"the new history lost {key}")
+        if records[key] != record:
+            raise HistoryError(f"the new history changed {key}")
+    if not expect_run:
+        return None
+    if not re.fullmatch(r"\d{1,20}\.\d{1,4}", expect_run):
+        raise HistoryError(f"bad expected run {expect_run!r}")
+    key = f"{repo}#{expect_run}"
+    record = records.get(key)
+    if record is None:
+        raise HistoryError(
+            f"{key} is not in the history yet: not publishing it as updated"
+        )
+    if expect_conclusion not in CONCLUSIONS:
+        raise HistoryError(f"bad expected conclusion {expect_conclusion!r}")
+    if record.get("conclusion") != expect_conclusion:
+        raise HistoryError(
+            f"{key} concluded {record.get('conclusion')!r}, not {expect_conclusion!r}"
+        )
+    if record.get("status") == "pass" and (
+        expect_conclusion != "success" or record.get("matrix") != "full"
+    ):
+        raise HistoryError(f"{key} would be shown as passing")
+    return record

@@ -15,6 +15,7 @@ import io
 import json
 import re
 import urllib.request
+import zlib
 
 DEFAULT_BASE = "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data"
 MAX_INDEX_BYTES = 4 * 1024 * 1024
@@ -164,14 +165,12 @@ def reduce(pipeline, entry, targets, selected):
     }
 
 
-def reference(
-    targets, selected, *, base=DEFAULT_BASE, branch="main", now=None, read=fetch
-):
-    "Thales reference for `targets`; status available, stale or unavailable."
+def unavailable(reason, base=DEFAULT_BASE, branch="main", now=None):
+    "A reference that could not be read, with why."
     now = now or datetime.now(timezone.utc)
-    result = {
+    return {
         "status": "unavailable",
-        "reasons": [],
+        "reasons": [reason] if reason else [],
         "source": f"{base}/index.json",
         "branch": branch,
         "collected_at": now.isoformat(timespec="seconds"),
@@ -180,6 +179,14 @@ def reference(
         "pipeline": None,
         "targets": {},
     }
+
+
+def reference(
+    targets, selected, *, base=DEFAULT_BASE, branch="main", now=None, read=fetch
+):
+    "Thales reference for `targets`; status available, stale or unavailable."
+    now = now or datetime.now(timezone.utc)
+    result = unavailable(None, base, branch, now)
     try:
         index = json.loads(read(f"{base}/index.json", MAX_INDEX_BYTES))
         entry = latest_pipeline(index, branch)
@@ -190,7 +197,15 @@ def reference(
             raise ValueError("pipeline data and index disagree on the SHA")
         reduced = reduce(pipeline, entry, targets, selected)
         result.update(reduced)
-    except (OSError, ValueError, EOFError, KeyError, TypeError) as error:
+    except (
+        OSError,
+        ValueError,
+        EOFError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        zlib.error,
+    ) as error:
         result["reasons"].append(f"reference data unavailable: {error}")
         return result
     started = datetime.fromisoformat(reduced["pipeline"]["started_at"])

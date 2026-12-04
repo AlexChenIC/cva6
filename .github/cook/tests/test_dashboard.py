@@ -19,6 +19,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 import zipfile
 
 COOK = Path(__file__).resolve().parents[1]
@@ -28,6 +29,7 @@ sys.path.insert(0, str(COOK / "dashboard"))
 
 # pylint: disable=wrong-import-position
 import collect
+import dashboard
 import render
 import thales
 from regression_summary import RUN_SCHEMA, SCHEMA
@@ -547,6 +549,231 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class Answer(io.BytesIO):
+    "An HTTP response body."
+
+
+class Server:
+    "Answers of the GitHub API by URL path, for the real client."
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def open(self, request, timeout=None):
+        del timeout
+        path = urllib.parse.urlsplit(request.full_url).path
+        self.calls.append(path)
+        answer = self.answers.get(path, 404)
+        if isinstance(answer, list):  # successive answers
+            answer = answer.pop(0) if len(answer) > 1 else answer[0]
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(request.full_url, answer, "x", {}, None)
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, bytes):
+            return Answer(answer)
+        return Answer(json.dumps(answer).encode())
+
+
+DATA = "gh-pages-cook-data"
+BRANCH = f"/repos/{REPO}/branches/{DATA}"
+CONTENTS = f"/repos/{REPO}/contents/data/history.json"
+BASE = "d" * 40
+
+
+def stored(runs=2):
+    "A history the data branch holds."
+    history = collect.empty_history(REPO, [f"tier1:{TIER1}@main"])
+    history["runs"] = [
+        {
+            "key": f"{REPO}#{100 + i}.1",
+            "run_id": 100 + i,
+            "attempt": 1,
+            "status": "pass",
+        }
+        for i in range(runs)
+    ]
+    return history
+
+
+class SeedTest(unittest.TestCase):
+    "Only a branch that does not exist starts a new history."
+
+    def seed(self, **answers):
+        base = {f"/repos/{REPO}": {"full_name": REPO}}
+        server = Server({**base, **answers})
+        gh = collect.GitHub("", api="https://api.example", attempts=2, backoff=0)
+        gh.opener = server
+        return collect.seed(gh, REPO, DATA), server
+
+    def test_first_publication(self):
+        self.assertEqual(self.seed()[0], (None, None))
+
+    def test_existing_history_is_read_at_its_commit(self):
+        (history, sha), server = self.seed(
+            **{
+                BRANCH: {"commit": {"sha": BASE}},
+                CONTENTS: json.dumps(stored()).encode(),
+            }
+        )
+        self.assertEqual(sha, BASE)
+        self.assertEqual(len(history["runs"]), 2)
+        self.assertIn(CONTENTS, server.calls)
+
+    def test_reads_that_fail_stop_the_publication(self):
+        failures = {
+            "repository refused": {f"/repos/{REPO}": 403},
+            "repository not found": {f"/repos/{REPO}": 404},
+            "branch refused": {BRANCH: 403},
+            "rate limited": {BRANCH: 429},
+            "server error": {BRANCH: 502},
+            "connection reset": {BRANCH: ConnectionResetError("reset")},
+            "history not readable": {BRANCH: {"commit": {"sha": BASE}}, CONTENTS: 503},
+            "branch without history": {BRANCH: {"commit": {"sha": BASE}}},
+            "corrupt history": {BRANCH: {"commit": {"sha": BASE}}, CONTENTS: b"{"},
+            "not a history": {BRANCH: {"commit": {"sha": BASE}}, CONTENTS: b"[]"},
+            "other schema": {
+                BRANCH: {"commit": {"sha": BASE}},
+                CONTENTS: json.dumps({**stored(), "schema": "x"}).encode(),
+            },
+            "duplicate records": {
+                BRANCH: {"commit": {"sha": BASE}},
+                CONTENTS: json.dumps(
+                    {**stored(), "runs": stored()["runs"] + stored()["runs"][:1]}
+                ).encode(),
+            },
+            "branch without commit": {BRANCH: {"commit": {}}},
+        }
+        for label, answers in failures.items():
+            with self.subTest(label):
+                with self.assertRaises(collect.HistoryError):
+                    self.seed(**answers)
+
+    def test_transient_errors_are_retried_before_giving_up(self):
+        (history, _), server = self.seed(
+            **{
+                BRANCH: [502, {"commit": {"sha": BASE}}],
+                CONTENTS: [
+                    ConnectionResetError("reset"),
+                    json.dumps(stored()).encode(),
+                ],
+            }
+        )
+        self.assertEqual(len(history["runs"]), 2)
+        self.assertEqual(server.calls.count(BRANCH), 2)
+
+    def test_plain_http_only_on_this_machine(self):
+        collect.GitHub("", api="http://127.0.0.1:8080")
+        with self.assertRaises(ValueError):
+            collect.GitHub("", api="http://api.example")
+
+
+class CheckHistoryTest(unittest.TestCase):
+    "A new history keeps every earlier record and, when asked, the run it is for."
+
+    def check(self, new, previous=None, **expect):
+        return collect.check_history(
+            stored() if previous is None else previous, new, REPO, **expect
+        )
+
+    def test_more_runs_pass(self):
+        new = copy.deepcopy(stored())
+        new["runs"].append({"key": f"{REPO}#200.1", "run_id": 200, "attempt": 1})
+        self.assertIsNone(self.check(new))
+        self.assertIsNone(self.check(new, previous={"runs": []}))
+
+    def test_lost_changed_or_duplicate_records_are_refused(self):
+        lost = copy.deepcopy(stored())
+        lost["runs"].pop()
+        changed = copy.deepcopy(stored())
+        changed["runs"][0]["status"] = "fail"
+        duplicate = copy.deepcopy(stored())
+        duplicate["runs"].append(copy.deepcopy(duplicate["runs"][0]))
+        empty = collect.empty_history(REPO, [])
+        for label, new in (
+            ("lost", lost),
+            ("changed", changed),
+            ("duplicate", duplicate),
+            ("empty", empty),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(collect.HistoryError):
+                    self.check(new)
+
+    def nightly(self, status, conclusion, matrix="full"):
+        new = copy.deepcopy(stored())
+        new["runs"].append(
+            {
+                "key": f"{REPO}#300.1",
+                "run_id": 300,
+                "attempt": 1,
+                "status": status,
+                "conclusion": conclusion,
+                "matrix": matrix,
+            }
+        )
+        return new
+
+    def test_expected_run_is_recorded_as_it_ended(self):
+        for status, conclusion in (
+            ("pass", "success"),
+            ("fail", "failure"),
+            ("cancelled", "cancelled"),
+            ("missing", "failure"),
+        ):
+            with self.subTest(status=status):
+                record = self.check(
+                    self.nightly(status, conclusion),
+                    expect_run="300.1",
+                    expect_conclusion=conclusion,
+                )
+                self.assertEqual(record["status"], status)
+
+    def test_expected_run_must_be_there_and_true(self):
+        refused = {
+            "absent": (stored(), "300.1", "failure"),
+            "other attempt": (self.nightly("fail", "failure"), "300.2", "failure"),
+            "other conclusion": (self.nightly("fail", "failure"), "300.1", "success"),
+            "green failure": (self.nightly("pass", "failure"), "300.1", "failure"),
+            "green subset": (
+                self.nightly("pass", "success", "subset"),
+                "300.1",
+                "success",
+            ),
+            "bad run": (self.nightly("fail", "failure"), "300", "failure"),
+            "bad conclusion": (self.nightly("fail", "failure"), "300.1", ""),
+        }
+        for label, (new, run, conclusion) in refused.items():
+            with self.subTest(label):
+                with self.assertRaises(collect.HistoryError):
+                    self.check(new, expect_run=run, expect_conclusion=conclusion)
+
+    def test_short_page_keeps_earlier_runs(self):
+        gh = FakeGitHub()
+        gh.add_run(
+            300, TIER1, results=passing(run_id=300), created="2026-12-05T03:41:00Z"
+        )
+        previous = stored()
+        history = copy.deepcopy(previous)
+        collect.collect(gh, REPO, [f"tier1:{TIER1}@main"], history)
+        record = collect.check_history(previous, history, REPO, "300.1", "success")
+        self.assertEqual(record["status"], "pass")
+        self.assertEqual(len(history["runs"]), 3)
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / "old.json", Path(tmp) / "new.json"
+            old.write_text(json.dumps(stored()))
+            lost = stored()
+            lost["runs"].pop()
+            new.write_text(json.dumps(lost))
+            args = ["check-history", "--repository", REPO, "--previous", str(old)]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(dashboard.main([*args, "--new", str(old)]), 0)
+                self.assertEqual(dashboard.main([*args, "--new", str(new)]), 1)
+            self.assertIn("lost", out.getvalue())
+
+
 class ThalesTest(unittest.TestCase):
     selected = {"summit_titlis": ["rv32ui-p-add_0", "mcause_warl_0", "rv32ui-p-sub_0"]}
 
@@ -592,6 +819,40 @@ class ThalesTest(unittest.TestCase):
     def test_decompression_limit(self):
         with self.assertRaises(ValueError):
             thales.gunzip(gzip.compress(b"x" * 1000), 100)
+
+    def test_corrupt_archive_is_unavailable(self):
+        good = thales_data()
+
+        def corrupt(url, limit):
+            if url.endswith(".json.gz"):
+                # An invalid deflate block: zlib.error, not a gzip error.
+                data = gzip.compress(b'{"jobs": []}' * 100)
+                return data[:10] + b"\xff" + data[11:]
+            return good(url, limit)
+
+        self.assertEqual(self.ref(corrupt)["status"], "unavailable")
+
+    def test_reference_never_stops_the_site(self):
+        def broken(*_args, **_kwargs):
+            raise RecursionError("anything at all")
+
+        original = thales.reference
+        thales.reference = broken
+        try:
+            data = dashboard.reference_or_unavailable(
+                self.selected, "https://x", "main"
+            )
+        finally:
+            thales.reference = original
+        self.assertEqual(data["status"], "unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            for text in (None, "", "{", "[]"):
+                path = Path(tmp) / "thales.json"
+                if text is not None:
+                    path.write_text(text)
+                self.assertEqual(
+                    dashboard.read_reference(path)["status"], "unavailable"
+                )
 
 
 class RenderTest(unittest.TestCase):
