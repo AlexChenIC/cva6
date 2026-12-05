@@ -1,5 +1,7 @@
 {% macro badge(status) %}<span class="badge {{ status }}">{{ status }}</span>{% endmacro %}
 
+{% macro run_name(run) %}#{{ run.run_id }}{% if run.attempt > 1 %}.{{ run.attempt }}{% endif %}{% endmacro %}
+
 {% macro evidence(result) %}
 {% if result.planned is not none %}
 {{ result.passed }}/{{ result.planned }} tests passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.unproven %}, {{ result.unproven }} without complete evidence{% endif %}{% if result.missing %}, {{ result.missing }} missing{% endif %})
@@ -11,35 +13,29 @@ no readable evidence
 {% endif %}
 {% endmacro %}
 
-{# Totals of a run over its targets, for the summary cards. #}
-{% macro totals(run) %}
-{% set planned = run.results | map(attribute="planned") | select("number") | sum %}
-{% set passed = run.results | map(attribute="passed") | select("number") | sum %}
-{{ passed }}/{{ planned }} tests passed
+{# The facts of one run on a summary card, as the earlier dashboard listed
+   branch, jobs and duration: three short lines, then what did not pass. #}
+{% macro run_facts(c) %}
+{% set run = c.run %}
+<div class="facts">
+  <div><strong>Run:</strong> <a href="{{ run | permalink }}.html">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}</div>
+  <div><strong>Tests:</strong> {{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
+  <div><strong>Commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · {{ run.branch or "-" }}</div>
+</div>
+{{ not_passing(c) }}
 {% endmacro %}
 
-{# One run in a summary card: status, provenance, per-target rows, links. #}
-{% macro card_run(run, label) %}
-<div class="sub">
-  <div class="title-row"><span class="label">{{ label }}</span>{{ badge(run.status) }}</div>
-  <div class="facts">
-    <div><strong>Trigger:</strong> {{ run.trigger | trigger }} · <strong>Branch:</strong> {{ run.branch or "-" }}</div>
-    <div><strong>Tested commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · <strong>Tests:</strong> {{ totals(run) }}{% if run.matrix == "subset" %} (subset of the matrix){% endif %}</div>
-    <div><strong>Runner time:</strong> {{ run.runner_seconds | minutes }} · <strong>Wall clock:</strong> {{ run | wall_seconds | minutes }}</div>
-    <div><strong>Started:</strong> {{ run.created_at | when }}</div>
-  </div>
-  <div class="target-rows">
-    {% for result in run.results %}
-    <div><span>{{ result.target }} · {{ result.mode }}</span><span>{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }}{% endif %} {{ badge(result.status) }}</span></div>
-    {% else %}
-    <div><span>No matrix job ran.</span><span></span></div>
-    {% endfor %}
-  </div>
-  <div class="actions">
-    <a class="button" href="{{ run | permalink }}.html">Run page</a>
-    <a class="button" href="{{ run.url | https }}">GitHub run</a>
-  </div>
-</div>
+{% macro not_passing(c) %}
+{% if c.bad or c.run.problems %}
+<ul class="bad">
+  {% for b in c.bad %}<li><span class="txt {{ b.status }}">{{ b.status }}</span> {{ b.target }}{% if b.count %} {{ b.count }}{% endif %}{% if b.reason %}: {{ b.reason }}{% endif %}</li>{% endfor %}
+  {% for problem in c.run.problems[:2] %}<li><span class="txt {{ c.run.status }}">run</span> {{ problem }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{% macro pending_note(p) %}
+<div class="note">Run <a href="{{ p.url | https }}">#{{ p.run_id }}</a> ({{ p.trigger | trigger }}, {{ p.conclusion or "completed" }}) finished; its evidence is not readable yet, so it is not shown until a later build reads it.</div>
 {% endmacro %}
 
 {# Per-target results of one run, as in the run history and the run page. #}
@@ -69,21 +65,49 @@ no readable evidence
 </table></div>
 {% endmacro %}
 
-{# A line chart from render.chart(); every point says what it is. #}
-{% macro line_chart(data, label, unit) %}
-<svg class="chart" viewBox="0 0 {{ data.width }} {{ data.height }}" role="img" aria-label="{{ label }}">
-  {% for y, value in data.ticks %}
-  <line class="grid" x1="{{ data.left }}" x2="{{ data.right }}" y1="{{ y }}" y2="{{ y }}"></line>
-  <text x="{{ data.left - 6 }}" y="{{ y + 3 }}" text-anchor="end">{{ value | round | int }}{{ unit }}</text>
+{# One trend chart from render.trend_chart(). Every point is a link to its
+   run page; hovering it, focusing it with the keyboard or tapping it shows
+   the run, its status, its passed/planned tests and its durations. #}
+{% macro trend_chart(c, label) %}
+<svg class="chart chart-{{ c.size }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="group" aria-label="{{ label }}">
+  {% for y, v in c.rate_ticks %}
+  <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+  <text x="{{ c.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
   {% endfor %}
-  <line class="axis" x1="{{ data.left }}" x2="{{ data.right }}" y1="{{ data.bottom }}" y2="{{ data.bottom }}"></line>
-  <text x="{{ data.left }}" y="{{ data.height - 6 }}">{{ data.first }}</text>
-  <text x="{{ data.right }}" y="{{ data.height - 6 }}" text-anchor="end">{{ data.last }}</text>
-  {% for line in data.lines %}
-  <polyline class="series-{{ line.style }}" points="{% for x, y, p in line.points %}{{ x }},{{ y }} {% endfor %}"></polyline>
-  {% for x, y, p in line.points %}
-  <circle cx="{{ x }}" cy="{{ y }}" r="3.5" class="{{ 'pass' if p.status == 'pass' else ('fail' if p.status == 'fail' else 'other') }}{{ ' hollow' if p.trigger == 'manual' and line.key == 'rate' and line.style == 'manual' else '' }}"><title>{{ line.name }}: {{ (p[line.key] | round(1)) }}{{ unit }} · run {{ p.record.run_id }}.{{ p.record.attempt }} · {{ p.trigger | trigger }} · {{ p.status }} · {{ p.passed }}/{{ p.planned }} tests passed · {{ p.record.created_at | when }}</title></circle>
+  {% for y, v in c.wall_ticks %}
+  <text x="{{ c.right + 6 }}" y="{{ y + 4 }}">{{ v | round | int }}</text>
   {% endfor %}
+  <line class="axis" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"></line>
+  <text x="{{ c.left }}" y="{{ c.height - 4 }}">{{ c.first }}</text>
+  <text x="{{ c.right }}" y="{{ c.height - 4 }}" text-anchor="end">{{ c.last }}</text>
+  {% for f in c.fills %}<polygon class="rate-fill" points="{% for x, y in f %}{{ x }},{{ y }} {% endfor %}"></polygon>{% endfor %}
+  {% for line in c.rate_lines %}<polyline class="rate-line" points="{% for x, y in line %}{{ x }},{{ y }} {% endfor %}"></polyline>{% endfor %}
+  {% for line in c.wall_lines %}<polyline class="wall-line" points="{% for x, y in line %}{{ x }},{{ y }} {% endfor %}"></polyline>{% endfor %}
+  {% for m in c.marks %}
+  {% set p = m.point %}
+  {% set rate = (p.passed ~ "/" ~ p.planned ~ " passed · " ~ (p.rate | round(1)) ~ "%") if p.rate is not none else ("no rate: " ~ p.why) %}
+  {% set times = "wall " ~ (p.record | wall_seconds | minutes) ~ " · runner " ~ (p.runner | minutes) %}
+  {% set head = "#" ~ p.record.run_id ~ "." ~ p.record.attempt %}
+  <a class="p{{ loop.index0 }}" href="{{ p.record | permalink }}.html" aria-label="Run {{ head }}, {{ p.status }}, {{ rate }}, {{ times }}, {{ p.trigger | trigger }}, {{ p.record.created_at | when }}">
+    <title>Run {{ head }} · {{ p.status }} · {{ rate }} · {{ times }} · {{ p.trigger | trigger }} · {{ p.record.created_at | when }}</title>
+    {% if m.rate_y is not none %}
+    <circle class="mark {{ 'pass' if p.status == 'pass' else ('fail' if p.status == 'fail' else 'other') }}" cx="{{ m.x }}" cy="{{ m.rate_y }}" r="4"></circle>
+    {% else %}
+    <line class="gap-line" x1="{{ m.x }}" x2="{{ m.x }}" y1="{{ c.top }}" y2="{{ c.bottom }}"></line>
+    <circle class="gap-mark" cx="{{ m.x }}" cy="{{ m.gap_y }}" r="4"></circle>
+    {% endif %}
+    {% if m.wall_y is not none %}<circle class="wall-mark" cx="{{ m.x }}" cy="{{ m.wall_y }}" r="3"></circle>{% endif %}
+    <circle class="hit" cx="{{ m.x }}" cy="{{ m.rate_y if m.rate_y is not none else m.gap_y }}" r="11"></circle>
+  </a>
+  {% endfor %}
+  {# Details of the point hovered, focused or tapped: drawn last, over the lines. #}
+  {% for m in c.marks %}
+  {% set p = m.point %}
+  {% set rate = (p.passed ~ "/" ~ p.planned ~ " passed · " ~ (p.rate | round(1)) ~ "%") if p.rate is not none else ("no rate: " ~ p.why) %}
+  <g class="tip t{{ loop.index0 }}" aria-hidden="true">
+    <rect x="{{ m.tip_x }}" y="{{ m.tip_y }}" width="{{ tip.width }}" height="{{ tip.height }}" rx="4"></rect>
+    <text x="{{ m.tip_x + 8 }}" y="{{ m.tip_y + 16 }}"><tspan class="head">#{{ p.record.run_id }}.{{ p.record.attempt }} · {{ p.status | upper }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">{{ rate | truncate(32, True, "…", 0) }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">wall {{ p.record | wall_seconds | minutes }} · runner {{ p.runner | minutes }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">{{ p.trigger | trigger }} · {{ p.record.created_at | when }}</tspan></text>
+  </g>
   {% endfor %}
 </svg>
 {% endmacro %}

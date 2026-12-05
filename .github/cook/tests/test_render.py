@@ -114,20 +114,35 @@ class IndexTest(RenderCase):
         page = self.page()
         cards = self.between(page, '<div class="cards">', "</section>")
         self.assertEqual(
-            re.findall(r"<h3>([^<]*)</h3>", cards),
+            re.findall(r'<h3 class="card-title">([^<]*)</h3>', cards),
             ["Tier 1", "Tier 2", "Thales Reference"],
         )
-        order = ["Latest Evidence", "Coverage Matrix", "Recent Trends", "Run History"]
+        order = [
+            "Latest Run Status",
+            "Test Coverage Matrix",
+            "Recent Trends",
+            "Run History",
+        ]
         self.assertEqual(sorted(order, key=page.index), order)
+        # One status badge per card, as on the earlier dashboard; no
+        # uppercase mini-labels or nested sections.
+        for card in ("tier1", "tier2", "thales"):
+            with self.subTest(card=card):
+                body = self.between(page, f'id="{card}"', "</article>")
+                self.assertEqual(body.count('class="badge'), 1)
+                self.assertNotIn('class="label"', body)
+                self.assertNotIn('class="sub"', body)
 
     def test_tier2_card_separates_nightly_and_manual(self):
         card = self.between(self.page(), 'id="tier2"', 'id="thales"')
-        nightly = self.between(card, "Latest nightly", "Latest manual")
-        manual = card[card.index("Latest manual") :]
-        self.assertIn('href="runs/200-1.html"', nightly)
-        self.assertNotIn("runs/201-1.html", nightly)
+        self.assertIn('<span class="badge pass">pass</span>', card)
+        facts = self.between(card, "<strong>Run:</strong>", "</div>")
+        self.assertIn('href="runs/200-1.html"', facts)
+        self.assertIn("nightly", facts)
+        # The newer manual run is one line, apart from the nightly.
+        manual = card[card.index("Newer manual run") :]
         self.assertIn('href="runs/201-1.html"', manual)
-        self.assertIn("(subset of the matrix)", manual)
+        self.assertNotIn("runs/201-1.html", card[: card.index("Newer manual run")])
 
     def test_no_nightly_is_said(self):
         self.with_runs(
@@ -142,24 +157,28 @@ class IndexTest(RenderCase):
         page = self.page()
         card = self.between(page, 'id="tier2"', 'id="thales"')
         self.assertIn('<span class="badge no nightly">no nightly</span>', card)
-        self.assertIn("No nightly run collected yet; the manual run below", card)
+        self.assertIn("No nightly yet; latest manual:", card)
         self.assertIn('href="runs/300-1.html"', card)
+        self.assertEqual(card.count('class="badge'), 1)
         panel = self.between(page, "panel panel-tier2", "</section>")
-        self.assertIn(
-            "No nightly run of the full matrix yet: this is the latest manual one.",
-            panel,
-        )
+        self.assertIn("no nightly yet: the latest manual run", panel)
         self.assertIn('href="runs/300-1.html"', panel)
+        trend = self.between(page, 'name="trend-tier2"', "</section>")
+        self.assertIn('id="trend-tier2-manual" checked', trend)
+        self.assertIn("Nightly (0)", trend)
+        self.assertIn("No nightly run of the full Tier 2 matrix yet.", trend)
 
     def test_thales_card_keeps_data_and_pipeline_apart(self):
         page = self.page()
-        card = self.between(page, 'id="thales"', "Coverage Matrix")
-        data = self.between(card, "Reference data", "Latest main pipeline")
-        self.assertIn('<span class="badge available">available</span>', data)
+        card = self.between(page, 'id="thales"', "Test Coverage Matrix")
+        # The external pipeline failed: its badge says so, not hidden.
+        self.assertIn('<span class="badge fail">fail</span>', card)
+        self.assertIn('href="https://gitlab.example/p/6"', card)
+        # Whether its data could be read is said apart.
+        data = self.between(card, "<strong>Data:</strong>", "</div>")
+        self.assertIn('<span class="txt available">available</span>', data)
         self.assertIn('href="https://ref.example/data/index.json"', data)
-        pipeline = card[card.index("Latest main pipeline") :]
-        self.assertIn('<span class="badge fail">fail</span>', pipeline)
-        self.assertIn('href="https://gitlab.example/p/6"', pipeline)
+        self.assertIn("never part of a GitHub status", card)
         # No GitHub figure in the reference card.
         self.assertNotIn("runs/", card)
         self.assertNotIn("github.com", card)
@@ -227,10 +246,9 @@ class IndexTest(RenderCase):
 
     def test_trends_need_two_runs(self):
         page = self.page()
-        self.assertEqual(
-            page.count("Not enough data for a trend: 1 run of the full matrix"), 2
-        )
-        self.assertNotIn("<polyline", page)
+        trends = self.between(page, "Recent Trends", "Run History")
+        self.assertEqual(trends.count("Not enough runs for a trend: 1 run so far"), 2)
+        self.assertNotIn("<polyline", trends)
 
     def test_trends_keep_nightly_and_manual_apart(self):
         runs = [
@@ -248,27 +266,27 @@ class IndexTest(RenderCase):
         ]
         self.with_runs(*runs, self.record(201, base=201), *tier1)
         page = self.page()
-        tier2 = self.between(page, "Tier 2 · 4 runs", "</section>")
-        self.assertIn("1 subset run left out", tier2)
-        self.assertIn('<polyline class="series-nightly"', tier2)
-        self.assertIn('<polyline class="series-manual"', tier2)
-        self.assertIn("pass rate, nightly runs", tier2)
-        self.assertIn("pass rate, manual runs", tier2)
-        self.assertIn('class="fail"><title>pass rate, nightly runs', tier2)
-        self.assertIn('<polyline class="series-runner"', tier2)
-        self.assertIn('<polyline class="series-wall"', tier2)
-        self.assertIn("tests passed / tests planned", tier2)
-        values = self.between(tier2, "Values (4 runs)", "</table>")
+        tier2 = self.between(page, "Tier 2 · full-matrix runs", "</section>")
+        self.assertIn("1 subset run not shown", tier2)
+        nightly = self.between(tier2, "panel panel-nightly", "panel panel-manual")
+        manual = tier2[tier2.index("panel panel-manual") :]
         self.assertEqual(
-            re.findall(r'href="runs/(\d+)-1.html"', values),
-            ["303", "302", "301", "300"],
+            re.findall(r'href="runs/(\d+)-1.html"', nightly)[:2], ["301", "303"]
         )
-        self.assertIn(
-            '<td>nightly</td><td><span class="badge fail">fail</span>', values
+        self.assertNotIn("runs/300-1.html", nightly)
+        self.assertNotIn("runs/303-1.html", manual)
+        for panel in (nightly, manual):
+            self.assertIn('<polyline class="rate-line"', panel)
+            self.assertIn('<polyline class="wall-line"', panel)
+        self.assertIn('class="mark fail"', nightly)
+        values = self.between(manual, "Runs (2)", "</table>")
+        self.assertEqual(
+            re.findall(r'href="runs/(\d+)-1.html"', values), ["302", "300"]
         )
-        tier1_card = self.between(page, "Tier 1 · 20 runs", "Tier 2 · 4 runs")
-        rate = self.between(tier1_card, "pass rate", "</svg>")
-        self.assertEqual(rate.count("<circle"), 20)
+        tier1_card = self.between(page, "Tier 1 · full-matrix runs", "Tier 2 · full")
+        wide = self.between(tier1_card, "chart chart-wide", "</svg>")
+        self.assertEqual(wide.count('class="mark pass"'), 20)
+        self.assertIn("passed / planned test instances", page)
 
     def test_red_nightly_stays_red(self):
         self.with_runs(self.record(300, trigger="nightly", status="fail"))
@@ -309,11 +327,12 @@ class IndexTest(RenderCase):
 
         reference = thales.reference(["summit_titlis"], {}, now=NOW, read=down)
         page = self.page(reference=reference)
-        card = self.between(page, 'id="thales"', "Coverage Matrix")
-        self.assertIn("<h3>Thales Reference</h3>", card)
-        self.assertIn('<span class="badge unavailable">unavailable</span>', card)
+        card = self.between(page, 'id="thales"', "Test Coverage Matrix")
+        self.assertIn('<h3 class="card-title">Thales Reference</h3>', card)
+        self.assertIn('<span class="badge unknown">unknown</span>', card)
+        self.assertIn('<span class="txt unavailable">unavailable</span>', card)
         self.assertIn(f'href="{thales.DEFAULT_BASE}/index.json"', card)
-        self.assertIn("Not known: the reference data could not be read.", card)
+        self.assertIn("<strong>Pipeline:</strong> not known", card)
         self.assertIn('id="tier2"', page)
 
     def test_empty_history_renders(self):
@@ -321,14 +340,14 @@ class IndexTest(RenderCase):
         page = self.page()
         for text in (
             "No completed Tier 1 run collected yet.",
-            "No nightly run collected yet.</div>",
-            "No manual run collected yet.",
+            "No Tier 2 run collected yet.",
             "No run of the full Tier 1 matrix collected yet",
             "No run of the full Tier 2 matrix collected yet",
+            "No  run of the full Tier 1 matrix yet.",
         ):
             self.assertIn(text, page)
-        self.assertEqual(page.count("Not enough data for a trend: 0 runs"), 2)
         self.assertEqual(page.count("No completed run collected yet."), 2)
+        self.assertNotIn("<polyline", page)
 
     def test_old_nightly_is_flagged(self):
         page_now = datetime(2026, 12, 8, tzinfo=timezone.utc)
@@ -337,6 +356,159 @@ class IndexTest(RenderCase):
         self.assertIn(
             "The latest nightly run is older than", (out / "index.html").read_text()
         )
+
+
+class OverviewAndTrendTest(RenderCase):
+    "What the redesign must keep true: nothing hidden, nothing drawn that is not."
+
+    def cancelled(self, run_id, created):
+        record = self.record(run_id, status="cancelled", created_at=created)
+        for result in record["results"]:
+            result.update(
+                status="cancelled", passed=0, executed=0, missing=result["planned"]
+            )
+        return record
+
+    def test_card_names_the_targets_that_did_not_pass(self):
+        nightly = self.record(300, trigger="nightly", status="fail")
+        titlis = nightly["results"][1]
+        titlis.update(status="fail", passed=0, failed=1, reasons=["1 test(s) failed"])
+        self.with_runs(nightly)
+        card = self.between(self.page(), 'id="tier2"', 'id="thales"')
+        self.assertIn(
+            '<li><span class="txt fail">fail</span> summit_titlis 0/1: 1 test(s) failed</li>',
+            card,
+        )
+        self.assertEqual(card.count("<li>"), 1)
+
+    def test_one_failure_is_not_hidden_by_its_group(self):
+        nightly = self.record(300, trigger="nightly", status="fail")
+        fpga = nightly["results"][0]
+        extra = dict(fpga["cases"][0], test="rv32ui-p-sub_0", verdict="fail")
+        fpga["cases"] = [fpga["cases"][0], extra]
+        fpga.update(planned=2, executed=2, passed=1, failed=1, status="fail")
+        self.with_runs(nightly)
+        panel = self.between(self.page(), "panel panel-tier2", "</section>")
+        overview = self.between(panel, '<table class="overview">', "</table>")
+        self.assertIn(
+            '<a class="mcell fail" href="runs/300-1.html#t-fpga_linux_cv32a6"'
+            ' title="fpga_linux_cv32a6 / basic: 1 of 2 passed; not passing:'
+            ' rv32ui-p-sub (fail)">✗ 1/2</a>',
+            overview,
+        )
+        self.assertIn('<span class="badge fail">fail</span>', overview)
+        self.assertIn("Per-test results", panel)
+
+    def test_missing_evidence_is_not_a_count(self):
+        nightly = self.record(300, trigger="nightly", status="missing")
+        nightly["results"][2].update(status="missing", cases=None, planned=None)
+        self.with_runs(nightly)
+        panel = self.between(self.page(), "panel panel-tier2", "</section>")
+        self.assertIn(
+            "profile_rva20s64 / basic: - of 2 passed; missing, no test evidence",
+            panel,
+        )
+        self.assertIn("? -/2", panel)
+
+    def test_cancelled_run_is_a_gap_not_zero(self):
+        runs = [
+            self.record(301, base=100, created_at="2026-12-01T03:00:00Z"),
+            self.cancelled(302, "2026-12-02T03:00:00Z"),
+            self.record(303, base=100, created_at="2026-12-03T03:00:00Z"),
+        ]
+        runs[1].update(tier="tier1", trigger="manual", matrix="full")
+        self.with_runs(*runs)
+        page = self.page()
+        card = self.between(page, "Tier 1 · full-matrix runs", "Tier 2 · full")
+        wide = self.between(card, "chart chart-wide", "</svg>")
+        # Two runs with a rate, apart: no line joins them across the gap.
+        self.assertEqual(wide.count('class="mark pass"'), 2)
+        self.assertEqual(wide.count('class="gap-mark"'), 1)
+        self.assertNotIn("<polyline", wide)
+        bottom = re.search(r'<line class="axis"[^>]*y1="([\d.]+)"', wide).group(1)
+        self.assertNotIn(f'cy="{bottom}"', wide)  # nothing drawn at 0%
+        self.assertIn("no rate: cancelled", wide)
+        self.assertIn("none (cancelled)", card)
+
+    def test_complete_zero_keeps_its_zero(self):
+        "A run that gave every test a verdict and passed none is at 0%."
+        runs = []
+        for i, passed in enumerate((1, 0)):
+            record = self.record(
+                310 + i,
+                base=100,
+                status="pass" if passed else "fail",
+                created_at=f"2026-12-0{i + 1}T03:00:00Z",
+                updated_at=f"2026-12-0{i + 1}T03:20:00Z",
+            )
+            for result in record["results"]:
+                result.update(
+                    passed=passed,
+                    failed=1 - passed,
+                    status="pass" if passed else "fail",
+                )
+            runs.append(record)
+        self.with_runs(*runs)
+        card = self.between(self.page(), "Tier 1 · full-matrix runs", "Tier 2 · full")
+        wide = self.between(card, "chart chart-wide", "</svg>")
+        bottom = re.search(r'<line class="axis"[^>]*y1="([\d.]+)"', wide).group(1)
+        self.assertIn('class="mark pass" cx="44.0" cy="12.0"', wide)
+        self.assertIn(f'class="mark fail" cx="588.0" cy="{float(bottom)}"', wide)
+        self.assertIn(
+            '<polyline class="rate-line" points="44.0,12.0 588.0,186.0 ">', wide
+        )
+        self.assertIn("0/3 passed · 0.0%", wide)
+
+    def test_points_link_and_both_sizes_hold_the_same_runs(self):
+        self.with_runs(
+            *[
+                self.record(320 + i, base=100, created_at=f"2026-12-0{i + 1}T03:00:00Z")
+                for i in range(3)
+            ]
+        )
+        card = self.between(self.page(), "Tier 1 · full-matrix runs", "Tier 2 · full")
+        wide = self.between(card, "chart chart-wide", "</svg>")
+        narrow = self.between(card, "chart chart-narrow", "</svg>")
+        for svg in (wide, narrow):
+            self.assertEqual(
+                re.findall(r'<a class="p\d+" href="runs/(\d+)-1.html"', svg),
+                ["320", "321", "322"],
+            )
+            self.assertEqual(svg.count('<g class="tip'), 3)
+            self.assertIn("#322.1 · PASS", svg)
+        self.assertIn('viewBox="0 0 640 220"', wide)
+        self.assertIn('viewBox="0 0 360 240"', narrow)
+
+    def test_history_is_one_line_per_run(self):
+        self.with_runs(self.cancelled(330, "2026-12-04T09:00:00Z"))
+        history = self.page()[self.page().index("Run History") :]
+        line = self.between(history, '<details class="run">', "</summary>")
+        self.assertIn("#330.1", line)
+        self.assertIn("0/3 tests (0 ran)", line)
+        self.assertNotIn("<table", line)
+
+    def test_pending_run_is_a_note_not_a_record(self):
+        pending = [
+            {
+                "key": f"{REPO}#400.1",
+                "tier": "tier2",
+                "run_id": 400,
+                "attempt": 1,
+                "trigger": "nightly",
+                "conclusion": "success",
+                "url": f"https://github.com/{REPO}/actions/runs/400",
+                "reason": "uploaded but not listed yet",
+            }
+        ]
+        out = Path(self.tmp.name) / "pending"
+        render.render(self.history, self.thales, out, generated_at=NOW, pending=pending)
+        page = (out / "index.html").read_text()
+        card = self.between(page, 'id="tier2"', 'id="thales"')
+        self.assertIn(
+            "(nightly, success) finished; its evidence is not readable yet", card
+        )
+        self.assertFalse((out / "runs" / "400-1.html").exists())
+        self.assertNotIn("400-1", page)
 
 
 class SiteTest(RenderCase):

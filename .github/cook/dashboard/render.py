@@ -21,6 +21,7 @@ import shutil
 import sys
 
 import jinja2
+import markupsafe
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -312,25 +313,57 @@ def matrix(tier, label, run, columns):
 
 
 def trend_point(record, planned_by_target):
-    "Pass rate and times of one run of the full matrix."
+    """Pass rate and times of one run of the full matrix.
+
+    The rate is passed / planned test instances over every target, and only
+    for a run whose targets all ended with a verdict on every planned test:
+    a cancelled run, a target without evidence or tests that did not run
+    have no rate (`why` says why), never a rate of 0%. A run that ran every
+    test and passed none keeps its 0%.
+    """
     planned = passed = 0
+    why = (
+        record.get("status")
+        if record.get("status") in ("cancelled", "skipped")
+        else None
+    )
+    results = record.get("results") or []
     for target, count in planned_by_target.items():
-        result = next(
-            (r for r in record.get("results") or [] if r.get("target") == target), {}
-        )
-        planned += (
-            result.get("planned") if isinstance(result.get("planned"), int) else count
-        )
-        passed += result.get("passed") if isinstance(result.get("passed"), int) else 0
+        result = next((r for r in results if r.get("target") == target), None)
+        tests = (result or {}).get("planned")
+        if not isinstance(tests, int) or isinstance(tests, bool):
+            planned += count
+            why = why or (
+                f"{target}: {result.get('status')}, no test evidence"
+                if result
+                else f"{target} did not run"
+            )
+            continue
+        planned += tests
+        passed += result.get("passed") or 0
+        if result.get("status") not in ("pass", "fail"):
+            why = why or f"{target}: {result.get('status')}"
+        elif (
+            result.get("executed"),
+            result.get("unproven") or 0,
+            result.get("missing") or 0,
+        ) != (tests, 0, 0):
+            why = (
+                why
+                or f"{target}: {result.get('executed')}/{tests} tests with a verdict"
+            )
+    rated = why is None and planned > 0
+    wall = wall_seconds(record)
     return {
         "record": record,
         "trigger": record.get("trigger"),
         "status": record.get("status"),
         "planned": planned,
         "passed": passed,
-        "rate": 100.0 * passed / planned if planned else 0.0,
-        "runner": (record.get("runner_seconds") or 0) / 60 or None,
-        "wall": (wall_seconds(record) or 0) / 60 or None,
+        "rate": 100.0 * passed / planned if rated else None,
+        "wall": wall / 60 if rated and wall else None,
+        "runner": record.get("runner_seconds"),
+        "why": why,
     }
 
 
@@ -343,67 +376,277 @@ def scale(values, top):
     return int(high / 60 + 1) * 60
 
 
-def chart(points, series, top, width=640, height=150):
-    "Coordinates of a line chart: one polyline per series, a marker per point."
-    left, right, upper, lower = 40, 10, 10, 22
-    inner_w, inner_h = width - left - right, height - upper - lower
+def segments(coords):
+    "Runs of consecutive coordinates without a gap (None)."
+    out, line = [], []
+    for point in coords:
+        if point is None:
+            if line:
+                out.append(line)
+            line = []
+        else:
+            line.append(point)
+    if line:
+        out.append(line)
+    return out
+
+
+# Geometry of the two renderings of a trend chart: wide for desktops, narrow
+# for phones, so that its text keeps about 11 px without zooming.
+CHART_SIZES = {
+    "wide": {"width": 640, "height": 220, "left": 44, "right": 52, "top": 12},
+    "narrow": {"width": 360, "height": 240, "left": 38, "right": 44, "top": 12},
+}
+TIP = {"width": 196, "height": 66}
+
+
+def chart_ends(points):
+    "The x-axis end labels: dates, or times of day when both ends share a date."
+    if not points:
+        return "", ""
+    first, last = (when(p["record"].get("created_at")) for p in (points[0], points[-1]))
+    if first[:10] == last[:10] != "-":
+        return first[:16], last[11:16] + " UTC"
+    return first[:10], last[:10]
+
+
+def trend_chart(points, size):
+    """One chart of a series: pass rate (left axis, 0-100 %, solid line and
+    fill) and wall clock (right axis, minutes, dashed line). Lines break at
+    runs without a rate; those get a marker under the axis instead."""
+    box = CHART_SIZES[size]
+    width, height = box["width"], box["height"]
+    left, right, top = box["left"], width - box["right"], box["top"]
+    bottom = height - 34
+    inner_w, inner_h = right - left, bottom - top
+    wall_top = scale([p["wall"] for p in points], 10)
     step = inner_w / max(len(points) - 1, 1)
 
-    def y(value):
-        return round(upper + inner_h * (1 - value / top), 1)
+    def x_of(index):
+        return round(left + (index * step if len(points) > 1 else inner_w / 2), 1)
 
-    lines = []
-    for name, key, match, style in series:
-        coords = [
-            (round(left + i * step, 1), y(p[key]), p)
-            for i, p in enumerate(points)
-            if p[key] is not None and (match is None or p["trigger"] == match)
-        ]
-        if coords:
-            lines.append({"name": name, "key": key, "style": style, "points": coords})
+    def y_of(value, top_value):
+        return round(top + inner_h * (1 - value / top_value), 1)
+
+    marks = []
+    for index, point in enumerate(points):
+        x = x_of(index)
+        rate_y = y_of(point["rate"], 100) if point["rate"] is not None else None
+        wall_y = y_of(point["wall"], wall_top) if point["wall"] is not None else None
+        anchor_y = rate_y if rate_y is not None else bottom + 9
+        tip_x = x - 10 - TIP["width"] if x - 10 - TIP["width"] >= 2 else x + 10
+        tip_y = min(max(anchor_y - TIP["height"] / 2, 2), height - TIP["height"] - 2)
+        marks.append(
+            {
+                "point": point,
+                "x": x,
+                "rate_y": rate_y,
+                "wall_y": wall_y,
+                "gap_y": bottom + 9,
+                "tip_x": round(tip_x, 1),
+                "tip_y": round(tip_y, 1),
+            }
+        )
+    rate = segments(
+        [(m["x"], m["rate_y"]) if m["rate_y"] is not None else None for m in marks]
+    )
+    wall = segments(
+        [(m["x"], m["wall_y"]) if m["wall_y"] is not None else None for m in marks]
+    )
+    ends = chart_ends(points)
     return {
+        "size": size,
         "width": width,
         "height": height,
         "left": left,
-        "bottom": upper + inner_h,
-        "right": width - right,
-        "ticks": [(y(v), v) for v in (0, top / 2, top)],
-        "lines": lines,
-        "first": when(points[0]["record"].get("created_at"))[:10] if points else "",
-        "last": when(points[-1]["record"].get("created_at"))[:10] if points else "",
+        "right": right,
+        "top": top,
+        "bottom": bottom,
+        "rate_ticks": [(y_of(v, 100), v) for v in (0, 25, 50, 75, 100)],
+        "wall_ticks": [(y_of(v, wall_top), v) for v in (0, wall_top / 2, wall_top)],
+        "rate_lines": [line for line in rate if len(line) > 1],
+        "wall_lines": [line for line in wall if len(line) > 1],
+        "fills": [
+            line + [(line[-1][0], bottom), (line[0][0], bottom)]
+            for line in rate
+            if len(line) > 1
+        ],
+        "marks": marks,
+        "first": ends[0],
+        "last": ends[1],
     }
 
 
 def trends(tier, label, runs):
-    "Pass rate and time of the latest runs of the full matrix, oldest first."
+    """Pass rate and wall clock of the latest runs of the full matrix, oldest
+    first; for Tier 2 the nightly and manual runs are separate series, never
+    joined by a line."""
     profiles = REGRESSION_CONFIG["profiles"]
     planned = {
         profiles[p]["target"]: sum(s["enabled"] for s in profiles[p]["suites"].values())
         for p in REGRESSION_CONFIG["tiers"][tier]
     }
-    full = [r for r in runs if r.get("matrix") == "full"][:TREND_RUNS]
-    points = [trend_point(r, planned) for r in reversed(full)]
-    triggers = sorted({p["trigger"] for p in points}, key=str)
+    full = [r for r in runs if r.get("matrix") == "full"]
     if tier == "tier2":
-        rate_series = [
-            (f"pass rate, {TRIGGERS.get(t, t)} runs", "rate", t, t) for t in triggers
+        groups = [
+            ("nightly", "Nightly", [r for r in full if r.get("trigger") == "nightly"]),
+            ("manual", "Manual", [r for r in full if r.get("trigger") == "manual"]),
         ]
     else:
-        rate_series = [("pass rate", "rate", None, "all")]
-    time_series = [
-        ("runner minutes", "runner", None, "runner"),
-        ("wall clock minutes", "wall", None, "wall"),
-    ]
-    times = [p["runner"] for p in points] + [p["wall"] for p in points]
+        groups = [("all", "All triggers", full)]
+    series = []
+    for key, name, records in groups:
+        points = [trend_point(r, planned) for r in reversed(records[:TREND_RUNS])]
+        series.append(
+            {
+                "key": key,
+                "name": name,
+                "count": len(points),
+                "rated": sum(p["rate"] is not None for p in points),
+                "charts": [trend_chart(points, size) for size in CHART_SIZES],
+                "points": list(reversed(points)),
+            }
+        )
+    shown_series = next((s for s in series if s["count"]), series[0])
     return {
         "tier": tier,
         "label": label,
-        "count": len(points),
+        "series": series,
+        "default": shown_series["key"],
         "subsets": sum(1 for r in runs[: TREND_RUNS * 2] if r.get("matrix") != "full"),
-        "triggers": [TRIGGERS.get(t, t) for t in triggers],
-        "rate": chart(points, rate_series, 100),
-        "time": chart(points, time_series, scale(times, 10)),
-        "points": list(reversed(points)),
+    }
+
+
+# Severity of test states, worst first: the state a group of tests shows.
+WORST = ("fail", "unproven", "missing", "pass")
+
+
+def overview(tier, run, columns):
+    """Targets x suite groups of one run, as the earlier dashboard showed
+    configurations x test suites: each cell the worst state of its tests and
+    how many passed, so that one failing test is never hidden by others."""
+    profiles = REGRESSION_CONFIG["profiles"]
+    names = REGRESSION_CONFIG["tiers"][tier]
+    suites = []
+    for profile in names:
+        suites += [s for s in profiles[profile]["suites"] if s not in suites]
+    rows = []
+    for target in columns:
+        profile = next(p for p in names if profiles[p]["target"] == target)
+        result = next(
+            (r for r in (run or {}).get("results") or [] if r.get("target") == target),
+            None,
+        )
+        cases = (result or {}).get("cases")
+        if cases:
+            plan = {}
+            for case in cases:
+                plan.setdefault(case.get("suite"), []).append(case)
+            suites += [s for s in plan if s not in suites]
+        else:
+            plan = {s: [None] * len(t) for s, t in planned_tests(profile).items()}
+        cells = {}
+        for suite, tests in plan.items():
+            known = [c for c in tests if c is not None]
+            passed = sum(c.get("verdict") == "pass" for c in known)
+            proven = result is not None and result.get("status") in (
+                "pass",
+                "fail",
+                "incomplete",
+            )
+            if not known or not proven:
+                state = "missing"
+                why = (
+                    f"{result['status']}, no test evidence"
+                    if result
+                    else "no run of this target"
+                )
+            else:
+                state = next(
+                    s
+                    for s in WORST
+                    if s == "pass" or any(c.get("verdict") == s for c in known)
+                )
+                bad = [c for c in known if c.get("verdict") != "pass"]
+                why = (
+                    "not passing: "
+                    + ", ".join(
+                        f"{base_name(c.get('test'))} ({c.get('verdict')})"
+                        for c in bad[:8]
+                    )
+                    + (f" and {len(bad) - 8} more" if len(bad) > 8 else "")
+                    if bad
+                    else "all passed"
+                )
+            cells[suite] = {
+                "state": state,
+                "glyph": CELLS[state][0],
+                "count": f"{passed if known and proven else '-'}/{len(tests)}",
+                "title": f"{target} / {suite}: {passed if known and proven else '-'}"
+                f" of {len(tests)} passed; {why}",
+                "link": f"{permalink(run)}.html#{anchor(target)}" if run else None,
+            }
+        rows.append(
+            {
+                "target": target,
+                "mode": (
+                    "live Spike"
+                    if profiles[profile]["tandem_enabled"]
+                    else "self-check"
+                ),
+                "result": result,
+                "cells": cells,
+            }
+        )
+    for row in rows:
+        row["cells"] = [
+            row["cells"].get(suite)
+            or {
+                "state": "unselected",
+                "glyph": CELLS["unselected"][0],
+                "count": "",
+                "title": f"{row['target']} / {suite}: not selected for this tier",
+                "link": None,
+            }
+            for suite in suites
+        ]
+    counted = card(run) if run else {"passed": 0, "planned": 0}
+    return {
+        "suites": suites,
+        "rows": rows,
+        "passed": counted["passed"],
+        "planned": counted["planned"],
+    }
+
+
+def card(run):
+    """What a summary card shows of a run: its test totals, and the targets
+    that did not pass with their first reason."""
+    if run is None:
+        return None
+    results = run.get("results") or []
+    counted = [r for r in results if isinstance(r.get("planned"), int)]
+    return {
+        "run": run,
+        "planned": sum(r["planned"] for r in counted),
+        "passed": sum(r.get("passed") or 0 for r in counted),
+        "executed": sum(r.get("executed") or 0 for r in counted),
+        "uncounted": len(results) - len(counted),
+        "targets": len(results),
+        "bad": [
+            {
+                "target": r.get("target"),
+                "status": r.get("status"),
+                "count": (
+                    f"{r.get('passed')}/{r['planned']}"
+                    if isinstance(r.get("planned"), int)
+                    else None
+                ),
+                "reason": next(iter(r.get("reasons") or []), None),
+            }
+            for r in results
+            if r.get("status") != "pass"
+        ],
     }
 
 
@@ -420,20 +663,23 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
     tier2 = [r for r in runs if r.get("tier") == "tier2"]
     nightly = latest(tier2, trigger="nightly")
     manual = latest(tier2, trigger="manual")
-    notes = {"tier1": [], "tier2": []}
-    if not tier1:
-        notes["tier1"].append("No completed Tier 1 run collected yet.")
+    stale = None
     if nightly is not None:
         started = moment(nightly.get("created_at"))
         if started is None or now - started > timedelta(hours=NIGHTLY_STALE_HOURS):
-            notes["tier2"].append(
-                f"The latest nightly run is older than {NIGHTLY_STALE_HOURS} h."
-            )
+            stale = f"The latest nightly run is older than {NIGHTLY_STALE_HOURS} h."
     columns = [t["target"] for t in targets()]
     full1 = latest(tier1, matrix="full")
     source2 = latest(tier2, trigger="nightly", matrix="full") or latest(
         tier2, trigger="manual", matrix="full"
     )
+    selected = [
+        s
+        for ref in (thales.get("targets") or {}).values()
+        if isinstance(ref, dict)
+        for s in ref.get("selected") or []
+        if isinstance(s, dict)
+    ]
     return {
         "sections": SECTIONS,
         "generated_at": now.isoformat(timespec="seconds"),
@@ -441,27 +687,52 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
         "targets": targets(),
         "cells": CELLS,
         "tier1": {
-            "latest": tier1[0] if tier1 else None,
+            "card": card(tier1[0] if tier1 else None),
             "history": tier1[:limit],
-            "notes": notes["tier1"],
             "pending": [p for p in pending if p.get("tier") == "tier1"],
         },
         "tier2": {
-            "nightly": nightly,
-            "manual": manual,
+            "card": card(nightly),
+            # The latest manual run, when there is no nightly or it is newer.
+            "manual": card(
+                manual
+                if manual is not None
+                and (
+                    nightly is None
+                    or str(manual.get("created_at")) > str(nightly.get("created_at"))
+                )
+                else None
+            ),
+            "stale": stale,
             "history": tier2[:limit],
-            "notes": notes["tier2"],
             "pending": [p for p in pending if p.get("tier") == "tier2"],
             "exclusions": TIER2_EXCLUSIONS,
         },
         "matrices": [
-            matrix("tier1", "Tier 1", full1, columns),
-            matrix("tier2", "Tier 2", source2, columns),
+            dict(
+                matrix("tier1", "Tier 1", full1, columns),
+                overview=overview("tier1", full1, columns),
+            ),
+            dict(
+                matrix("tier2", "Tier 2", source2, columns),
+                overview=overview("tier2", source2, columns),
+            ),
         ],
         "trends": [trends("tier1", "Tier 1", tier1), trends("tier2", "Tier 2", tier2)],
         "thales": thales,
+        "thales_selected": {
+            "passed": sum(s.get("status") == "pass" for s in selected),
+            "total": len(selected),
+        },
         "runs": runs,
     }
+
+
+def breakable(name):
+    "An identifier that may wrap after its underscores, escaped."
+    return markupsafe.Markup("_<wbr>").join(
+        markupsafe.escape(part) for part in str(name).split("_")
+    )
 
 
 def environment():
@@ -484,8 +755,11 @@ def environment():
         anchor=anchor,
         wall_seconds=wall_seconds,
         trigger=lambda value: TRIGGERS.get(value, value or "unknown"),
+        totals=card,
+        breakable=breakable,
     )
     env.tests["good"] = lambda status: status in GOOD
+    env.globals.update(tip=TIP, trend_runs=TREND_RUNS)
     return env
 
 
