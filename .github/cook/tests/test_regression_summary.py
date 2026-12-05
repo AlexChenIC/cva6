@@ -45,9 +45,9 @@ class Workspace:
 
     def __init__(self, root, profile):
         self.root, self.profile = root, profile
-        self.config = REGRESSION_CONFIG["profiles"][profile]
-        self.target = self.config["target"]
-        self.tandem = self.config["tandem_enabled"]
+        config = REGRESSION_CONFIG["profiles"][profile]
+        self.target = config["target"]
+        self.tandem = config["tandem_enabled"]
         self.suffix = "_tandem" if self.tandem else ""
         self.plan = rs.planned_tests(profile)
         (root / "ci-results").mkdir(parents=True)
@@ -62,10 +62,10 @@ class Workspace:
                 "metrics": [{"name": "Selected tests", "data": self.plan}],
             },
         )
-        dump(
-            root / "artifacts" / "reports" / "pipeline_report.yml",
-            {"jobs_pass": 7, "jobs_total": 7},
-        )
+        # The unified report is merged from the tree when summarize() runs,
+        # unless a test wrote its own (merge_pipeline).
+        self.merged = False
+        (root / "artifacts" / "reports").mkdir(parents=True)
         (root / "artifacts" / "reports" / "pipeline_report.html").write_text(
             "<html>report</html>\n"
         )
@@ -154,7 +154,61 @@ class Workspace:
         suite, tests = next(iter(self.plan.items()))
         return suite, tests[0]
 
+    def pipeline(self):
+        """The unified report Cook's merge_reports writes for the tree: each
+        run report is a child of its suite's batch report, every other report
+        a job, with the status its file holds."""
+        build = self.root / "build"
+        status = {
+            path.relative_to(self.root)
+            .as_posix(): (yaml.safe_load(path.read_text()) or {})
+            .get("status")
+            for path in sorted(build.glob("**/cook_report.yml"))
+        }
+        runs = f"build/{self.target}/simulation/sim_rtl_verilator_testharness{self.suffix}/"
+        children = {path for path in status if path.startswith(runs)}
+        jobs = []
+        for path, value in status.items():
+            if path in children:
+                continue
+            job = {"report_path": path, "status": value, "label": "PASS"}
+            batch = path.split("/")[-2]
+            if batch.startswith(f"testharness_verilator_{self.profile}-"):
+                suite = batch[len(f"testharness_verilator_{self.profile}-") :]
+                suite = suite.removesuffix(self.suffix)
+                job["children"] = {
+                    f"{runs}{test}/cook_report.yml": {
+                        "status": status[f"{runs}{test}/cook_report.yml"]
+                    }
+                    for test in self.plan.get(suite, [])
+                    if f"{runs}{test}/cook_report.yml" in status
+                }
+            jobs.append(job)
+        listed = {path for job in jobs for path in job.get("children", {})}
+        for path in children - listed:  # a run of no planned suite
+            jobs.append({"report_path": path, "status": status[path]})
+        passed = sum(job["status"] == "pass" for job in jobs)
+        return {
+            "sha": SHA,
+            "env": {"cva6": {"sha": SHA, "branch": "topic"}},
+            "status": "pass" if passed == len(jobs) else "fail",
+            "label": f"{passed}/{len(jobs)} PASS",
+            "jobs_pass": passed,
+            "jobs_total": len(jobs),
+            "jobs": jobs,
+        }
+
+    def merge_pipeline(self, **changes):
+        "Write the unified report now, with `changes`; summarize() keeps it."
+        report = self.pipeline()
+        report.update(changes)
+        dump(self.root / rs.PIPELINE, report)
+        self.merged = True
+        return report
+
     def summarize(self, outcome="success", expect=None):
+        if not self.merged:
+            dump(self.root / rs.PIPELINE, self.pipeline())
         return rs.validate(
             rs.summarize(
                 self.root,
@@ -192,7 +246,9 @@ class SummaryTest(RepoRootTest):
         self.assertEqual(summary["verdict"], "pass", summary["reasons"])
         self.assertEqual(summary["counts"]["passed"], 8)
         self.assertEqual(summary["totals"], {"compared": 800, "mismatches": 0})
-        self.assertEqual(summary["cook_jobs"], {"passed": 7, "total": 7})
+        jobs = summary["cook_jobs"]
+        self.assertGreater(jobs["total"], 0)
+        self.assertEqual(jobs["passed"], jobs["total"])
         self.assertEqual(summary["source"]["dut_sha"], SHA)
 
     def test_complete_self_check_run_passes(self):
@@ -402,6 +458,7 @@ class NativeEvidenceTest(RepoRootTest):
             for empty in (False, True):
                 with self.subTest(report=report.name, empty=empty):
                     ws = self.workspace("rv64")
+                    ws.merge_pipeline()
                     if empty:
                         (ws.root / report).write_text("")
                     else:
@@ -424,6 +481,7 @@ class NativeEvidenceTest(RepoRootTest):
 
     def test_other_commit_than_the_planned_one_is_not_a_pass(self):
         ws = self.workspace("rv64")
+        ws.merge_pipeline()
         good = rs.summarize(
             ws.root, ws.profile, regression_outcome="success", expect_sha=SHA
         )
@@ -433,6 +491,164 @@ class NativeEvidenceTest(RepoRootTest):
         )
         self.assertEqual(bad["verdict"], "incomplete")
         self.assertIn(f"not the planned {'f' * 40}", bad["reasons"][0])
+
+
+class UnifiedReportTest(RepoRootTest):
+    """Cook's unified report (pipeline_report.yml) is evidence, not a file
+    that only has to exist: it must agree with the reports it merged."""
+
+    def workspace(self, profile="rv32-scalar"):
+        return Workspace(self.fresh(), profile)
+
+    def assert_verdict(self, ws, verdict, reason):
+        summary = ws.summarize()
+        self.assertEqual(summary["verdict"], verdict, summary["reasons"])
+        self.assertTrue(
+            any(reason in text for text in summary["reasons"]), summary["reasons"]
+        )
+        self.assertIsNone(summary["cook_jobs"])
+        return summary
+
+    def test_report_merged_from_the_tree_passes(self):
+        for profile in ("rv32-scalar", "rv64"):
+            with self.subTest(profile=profile):
+                ws = self.workspace(profile)
+                report = ws.merge_pipeline()
+                summary = ws.summarize()
+                self.assertEqual(summary["verdict"], "pass", summary["reasons"])
+                self.assertEqual(
+                    summary["cook_jobs"],
+                    {"passed": len(report["jobs"]), "total": len(report["jobs"])},
+                )
+                # Run reports are children of batch reports, as in Cook.
+                self.assertTrue(any(job.get("children") for job in report["jobs"]))
+
+    def test_reported_failure_fails_clean_tests(self):
+        "A failure the report shows fails the profile, whatever the tests say."
+        ws = self.workspace()
+        jobs = ws.pipeline()["jobs"]
+        ws.merge_pipeline(
+            status="fail",
+            jobs_pass=0,
+            label=f"0/{len(jobs)} PASS",
+            jobs=[dict(job, status="fail") for job in jobs],
+        )
+        summary = ws.summarize()
+        self.assertEqual(summary["counts"]["failed"], 0)
+        self.assertEqual(summary["verdict"], "fail", summary["reasons"])
+        self.assertTrue(any("Cook's unified report" in r for r in summary["reasons"]))
+
+    def test_status_fail_alone_is_a_failure(self):
+        "The repro of the review: only status and counts edited to 0/N."
+        ws = self.workspace()
+        jobs = ws.pipeline()["jobs"]
+        ws.merge_pipeline(status="fail", jobs_pass=0, label=f"0/{len(jobs)} PASS")
+        self.assert_verdict(ws, "fail", "Cook's unified report: 'fail'")
+
+    def test_consistent_failure_is_recorded_with_its_counts(self):
+        "A job that failed outside the planned tests, such as a compilation."
+        ws = self.workspace()
+        compiled = next((ws.root / "build").glob("*/compile/*/cook_report.yml"))
+        dump(compiled, {"status": "fail", "context": {}})
+        summary = ws.summarize()
+        self.assertEqual(summary["counts"]["failed"], 0)
+        self.assertEqual(summary["verdict"], "fail", summary["reasons"])
+        jobs = summary["cook_jobs"]
+        self.assertEqual(jobs["passed"], jobs["total"] - 1)
+
+    def test_corrupt_or_empty_report_is_incomplete(self):
+        for text, reason in (
+            ("jobs: [unclosed\n", "unreadable unified Cook report"),
+            ("- a list\n", "unreadable unified Cook report"),
+            ("status: pass\njobs_pass: 3\njobs_total: 3\n", "lists no job"),
+            ("status: pass\njobs: []\n", "lists no job"),
+        ):
+            with self.subTest(text=text):
+                ws = self.workspace()
+                ws.merge_pipeline()
+                (ws.root / rs.PIPELINE).write_text(text)
+                self.assert_verdict(ws, "incomplete", reason)
+
+    def test_report_of_another_commit_is_incomplete(self):
+        other = "f" * 40
+        for change in (
+            {"sha": other},
+            {"env": {"cva6": {"sha": other}}},
+            {"sha": None},
+        ):
+            with self.subTest(change=change):
+                ws = self.workspace()
+                ws.merge_pipeline(**change)
+                self.assert_verdict(ws, "incomplete", "not the tested")
+
+    def test_inconsistent_counts_are_incomplete(self):
+        for change, reason in (
+            ({"jobs_total": 99}, "counts 99 jobs"),
+            ({"jobs_pass": 1}, "counts 1 passing jobs"),
+            ({"jobs_pass": "all"}, "passing jobs"),
+            ({"status": "green"}, "status 'green'"),
+            ({"status": None}, "status None"),
+        ):
+            with self.subTest(change=change):
+                ws = self.workspace()
+                ws.merge_pipeline(**change)
+                self.assert_verdict(ws, "incomplete", reason)
+
+    def test_report_must_cover_every_cook_report(self):
+        ws = self.workspace()
+        ws.merge_pipeline()
+        dump(ws.root / "build" / "extra" / "cook_report.yml", {"status": "pass"})
+        self.assert_verdict(ws, "incomplete", "missing from the unified report")
+
+        ws = self.workspace()
+        report = ws.pipeline()
+        report["jobs"].append(
+            {"report_path": "build/gone/cook_report.yml", "status": "pass"}
+        )
+        ws.merge_pipeline(
+            jobs=report["jobs"],
+            jobs_total=len(report["jobs"]),
+            jobs_pass=len(report["jobs"]),
+        )
+        self.assert_verdict(ws, "incomplete", "not delivered")
+
+        ws = self.workspace()
+        report = ws.pipeline()
+        report["jobs"].append(dict(report["jobs"][0]))
+        ws.merge_pipeline(
+            jobs=report["jobs"],
+            jobs_total=len(report["jobs"]),
+            jobs_pass=len(report["jobs"]),
+        )
+        self.assert_verdict(ws, "incomplete", "listed twice")
+
+    def test_status_contradicting_a_merged_report_is_incomplete(self):
+        "The unified report says pass for a report whose file does not."
+        for child in (False, True):
+            with self.subTest(child=child):
+                ws = self.workspace()
+                ws.merge_pipeline()
+                if child:
+                    _, test = ws.first()
+                    path = ws.run_dir(test) / "cook_report.yml"
+                    data = yaml.safe_load(path.read_text())
+                    data["status"] = "skipped"
+                    dump(path, data)
+                else:
+                    path = next((ws.root / "build").glob("*/compile/*/cook_report.yml"))
+                    dump(path, {"status": "skipped", "context": {}})
+                summary = ws.summarize()
+                self.assertNotEqual(summary["verdict"], "pass")
+                self.assertTrue(
+                    any("disagrees with 1 report" in r for r in summary["reasons"]),
+                    summary["reasons"],
+                )
+
+    def test_self_check_needs_no_tandem_report(self):
+        ws = self.workspace("rv64")
+        ws.merge_pipeline()
+        self.assertFalse(list(ws.root.rglob(rs.NATIVE_YAML)))
+        self.assertEqual(ws.summarize()["verdict"], "pass")
 
 
 class ValidateTest(RepoRootTest):
@@ -474,6 +690,16 @@ class ValidateTest(RepoRootTest):
         summary["schema_version"] = 1
         with self.assertRaises(ValueError):
             rs.validate(summary)
+
+    def test_pass_needs_a_passing_unified_report_from_schema_3(self):
+        for jobs in (None, {"passed": 6, "total": 7}, {"passed": 0, "total": 0}):
+            with self.subTest(jobs=jobs):
+                summary = self.summary()
+                summary["cook_jobs"] = jobs
+                with self.assertRaises(ValueError):
+                    rs.validate(summary)
+                summary["schema_version"] = 2  # summaries of earlier runs
+                rs.validate(summary)
 
     def test_pass_without_commit_is_rejected(self):
         summary = self.summary()

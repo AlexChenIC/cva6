@@ -42,7 +42,7 @@
       job {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
       {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook pipeline report, logs{% if result.tandem %}, native tandem YAML{% endif %}){% if result.artifact.digest %} · <code>{{ result.artifact.digest }}</code>{% endif %}{% endif %}
       {% if result.tools %} · tools: {{ result.tools.gcc or "GCC unknown" }}; {{ result.tools.verilator or "Verilator unknown" }}{% endif %}
-      {% if result.evidence_version == 1 %} · checked by evidence gate v1, before the native tandem YAML cross-check{% endif %}
+      {% if result.evidence_version == 1 %} · checked by evidence gate v1, before the native tandem YAML cross-check and the unified Cook report check{% elif result.evidence_version == 2 %} · checked by evidence gate v2, before the unified Cook report check{% endif %}
       {% if result.cook_jobs %} · Cook jobs {{ result.cook_jobs.passed }}/{{ result.cook_jobs.total }} (compilations and runs){% endif %}
     </p>
     {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}

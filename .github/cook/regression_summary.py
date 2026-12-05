@@ -19,6 +19,9 @@ A test fails when any source shows a failure: Cook, the testlist row, the
 log, Cook's tandem metric or the native tandem YAML. A test without a failure
 but without complete, consistent evidence is "unproven": a missing log or
 YAML, or a YAML that disagrees with Cook. Neither is ever a pass.
+Cook's unified report of the profile (pipeline_report.yml) has to agree with
+the reports it merged and name the tested commit: a failure it shows fails the
+profile, and a missing, unreadable or contradictory one leaves it incomplete.
 A run of Tier 2 also has to have tested the commit its plan froze.
 """
 
@@ -40,22 +43,23 @@ from prepare_testlists import REGRESSION_CONFIG, materialize, mode, names, tier_
 SCHEMA = "cva6-cook-regression-summary"
 RUN_SCHEMA = "cva6-cook-run-summary"
 # 2: native tandem YAML cross-check, "unproven" tests, required reports and SHA.
-SCHEMA_VERSION = 2
-SCHEMA_VERSIONS = (1, 2)
+# 3: the unified Cook report is checked against the reports it merged.
+SCHEMA_VERSION = 3
+SCHEMA_VERSIONS = (1, 2, 3)
 SUMMARY_PATH = Path("ci-results") / "regression-summary.json"
 TOHOST_SUCCESS = "*** SUCCESS *** (tohost = 0)"
 VERDICTS = ("pass", "fail", "incomplete")
 CASE_VERDICTS = {
     1: ("pass", "fail", "missing"),
     2: ("pass", "fail", "unproven", "missing"),
+    3: ("pass", "fail", "unproven", "missing"),
 }
 COMMIT = re.compile(r"[0-9a-f]{40}")
 NATIVE_YAML = "testharness.log.yaml"
 # Unified Cook reports every profile artifact delivers.
-REPORTS = (
-    Path("artifacts") / "reports" / "pipeline_report.html",
-    Path("artifacts") / "reports" / "pipeline_report.yml",
-)
+PIPELINE_HTML = Path("artifacts") / "reports" / "pipeline_report.html"
+PIPELINE = Path("artifacts") / "reports" / "pipeline_report.yml"
+REPORTS = (PIPELINE_HTML, PIPELINE)
 NATIVE_FIELDS = ("instr_count", "mismatches_count", "exit_cause")
 
 
@@ -297,6 +301,117 @@ def check_case(root, target, suite, test, tandem, batch_rows):
     return case
 
 
+def merged_reports(jobs):
+    """Reports a unified Cook report lists, as {build path: status}, and what
+    is wrong with the list. Cook lists each report it merged once, as a job
+    (`report_path`) or as a child of one (`children`, keyed by path)."""
+    listed, wrong = {}, []
+
+    def visit(path, entry):
+        if not isinstance(path, str) or not isinstance(entry, dict):
+            wrong.append(f"malformed entry {path!r}")
+            return
+        if path in listed:
+            wrong.append(f"{path} listed twice")
+        listed[path] = entry.get("status")
+        children = entry.get("children") or {}
+        if not isinstance(children, dict):
+            wrong.append(f"malformed children of {path}")
+            return
+        for child, report in children.items():
+            visit(child, report)
+
+    for job in jobs:
+        visit(job.get("report_path") if isinstance(job, dict) else None, job)
+    return listed, wrong
+
+
+def check_pipeline(root, dut_sha):
+    """Cook's unified report of a profile, checked against what it merged.
+
+    Returns (jobs, failures, problems). `jobs` is {"passed", "total"} of a
+    report that holds together; `failures` are the failures it shows, which
+    fail the profile; `problems` say why it proves nothing: missing,
+    unreadable, inconsistent, of another commit or not covering every
+    build/**/cook_report.yml of the profile.
+    """
+    if not non_empty(root / PIPELINE):
+        return None, [], [f"no unified Cook report {PIPELINE.as_posix()}"]
+    report = read_yaml(root / PIPELINE)
+    if report is None:
+        return None, [], [f"unreadable unified Cook report {PIPELINE.as_posix()}"]
+    failures, problems = [], []
+    jobs = report.get("jobs")
+    if not isinstance(jobs, list) or not jobs:
+        return None, [], ["the unified Cook report lists no job"]
+    status = report.get("status")
+    passed, total = as_count(report.get("jobs_pass")), as_count(
+        report.get("jobs_total")
+    )
+    statuses = [job.get("status") if isinstance(job, dict) else None for job in jobs]
+    if status == "fail" or "fail" in statuses:
+        failures.append(
+            f"Cook's unified report: {status!r}, {passed!r}/{total!r} jobs passed"
+        )
+    elif status != "pass":
+        problems.append(f"the unified Cook report has status {status!r}")
+    if total != len(jobs):
+        problems.append(
+            f"the unified Cook report counts {total!r} jobs and lists {len(jobs)}"
+        )
+    if passed != statuses.count("pass"):
+        problems.append(
+            f"the unified Cook report counts {passed!r} passing jobs"
+            f" and lists {statuses.count('pass')}"
+        )
+    if status in ("pass", "fail") and (status == "pass") != (
+        statuses.count("pass") == len(jobs)
+    ):
+        problems.append("the unified Cook report status disagrees with its jobs")
+    commits = {"sha": report.get("sha")}
+    env = report.get("env")
+    if env is not None:
+        commits["env.cva6.sha"] = (
+            (env if isinstance(env, dict) else {}).get("cva6") or {}
+        ).get("sha")
+    for field, value in commits.items():
+        if dut_sha and value != dut_sha:
+            problems.append(
+                f"the unified Cook report {field} is {value!r}, not the tested {dut_sha}"
+            )
+    listed, wrong = merged_reports(jobs)
+    if wrong:
+        problems.append(f"the unified Cook report jobs: {'; '.join(wrong[:3])}")
+    present = {
+        path.relative_to(root).as_posix()
+        for path in (root / "build").glob("**/cook_report.yml")
+    }
+    unlisted, absent = sorted(present - set(listed)), sorted(set(listed) - present)
+    if unlisted:
+        problems.append(
+            f"{len(unlisted)} Cook report(s) missing from the unified report,"
+            f" such as {unlisted[0]}"
+        )
+    if absent:
+        problems.append(
+            f"the unified Cook report lists {len(absent)} report(s) not delivered,"
+            f" such as {absent[0]}"
+        )
+    disagree = sorted(
+        path
+        for path in set(listed) & present
+        if (read_yaml(root / path) or {}).get("status") != listed[path]
+    )
+    if disagree:
+        problems.append(
+            f"the unified Cook report disagrees with {len(disagree)} report(s)"
+            f" on their status, such as {disagree[0]}"
+        )
+    if problems:
+        return None, failures, problems
+    return {"passed": passed, "total": total}, failures, []
+
+
 def summarize(
     root, profile, *, regression_outcome, expect_target=None, expect_sha=None
 ):
@@ -317,9 +432,10 @@ def summarize(
         source["dut_sha"] = None
     elif expect_sha and source["dut_sha"] != expect_sha:
         reasons.append(f"tested {source['dut_sha']}, not the planned {expect_sha}")
-    for report in REPORTS:
-        if not non_empty(root / report):
-            reasons.append(f"no unified Cook report {report.as_posix()}")
+    if not non_empty(root / PIPELINE_HTML):
+        reasons.append(f"no unified Cook report {PIPELINE_HTML.as_posix()}")
+    cook_jobs, cook_failures, cook_problems = check_pipeline(root, source["dut_sha"])
+    reasons += cook_failures + cook_problems
     plan = planned_tests(profile)
     runner = read_yaml(root / "build" / "tier-regression" / profile / "cook_report.yml")
     if runner is None:
@@ -373,13 +489,6 @@ def summarize(
         "unproven": sum(case["verdict"] == "unproven" for case in cases),
     }
     counts["missing"] = counts["planned"] - counts["executed"]
-    pipeline = read_yaml(root / "artifacts" / "reports" / "pipeline_report.yml") or {}
-    cook_jobs = None
-    if as_count(pipeline.get("jobs_total")) is not None:
-        cook_jobs = {
-            "passed": as_count(pipeline.get("jobs_pass")),
-            "total": as_count(pipeline.get("jobs_total")),
-        }
 
     if counts["failed"]:
         reasons.append(f"{counts['failed']} test(s) failed")
@@ -389,7 +498,7 @@ def summarize(
         reasons.append(f"{counts['missing']} test(s) without a run report")
     if not reasons:
         verdict = "pass"
-    elif counts["failed"] or (runner or {}).get("status") == "fail":
+    elif counts["failed"] or cook_failures or (runner or {}).get("status") == "fail":
         verdict = "fail"
     else:
         verdict = "incomplete"
@@ -480,6 +589,17 @@ def validate(summary):
         raise ValueError("a pass verdict needs every planned test passed")
     if summary["verdict"] == "pass" and version >= 2 and sha is None:
         raise ValueError("a pass verdict needs the tested commit")
+    jobs = summary.get("cook_jobs")
+    if (
+        summary["verdict"] == "pass"
+        and version >= 3
+        and not (
+            isinstance(jobs, dict)
+            and as_count(jobs.get("total"))
+            and jobs.get("passed") == jobs.get("total")
+        )
+    ):
+        raise ValueError("a pass verdict needs a passing unified Cook report")
     return summary
 
 
