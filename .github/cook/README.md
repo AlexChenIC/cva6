@@ -40,9 +40,17 @@ test checks that the static Tier 1 matrix agrees with it.
   the simulation logs, and records the DUT commit, the submodule commits and
   the tool versions. It never reads author data. Each live Spike test is also
   checked against its native `testharness.log.yaml` (instructions, mismatches,
-  end cause), which must agree with Cook's tandem report. The unified pipeline
-  report (`artifacts/reports/pipeline_report.html` and `.yml`) must be there.
-  A test is `fail` on any failure signal, `unproven` when nothing failed but
+  end cause), which must agree with Cook's tandem report.
+- The unified pipeline report (`artifacts/reports/pipeline_report.html` and
+  `.yml`) is judged, not only found. Cook writes it pass exactly when every job
+  passed. Its `sha` (and `env.cva6.sha`) must be the tested commit, its counts
+  must match its jobs, every `build/**/cook_report.yml` must be listed in it
+  once (as a job or a child) and must agree with the status listed. A
+  consistent report that says `fail` fails the profile even if every test
+  looked clean; a missing, unreadable, contradictory or incomplete one makes
+  it incomplete, never green. Summaries from before this check (schema 1 and
+  2) are labelled as such.
+- A test is `fail` on any failure signal, `unproven` when nothing failed but
   its evidence is missing, unreadable or contradictory, and `missing` when it
   did not run; only `pass` counts as passed. With `--expect-sha` the checked
   out commit must be that one.
@@ -116,12 +124,12 @@ figures of every collected run after its artifacts expire.
 
 ```sh
 GITHUB_TOKEN=... python3 .github/cook/dashboard/dashboard.py collect \
-    --repository OWNER/REPO --history history.json \
+    --repository OWNER/REPO --history history.json --pending pending.json \
     --source tier1:.github/workflows/cook-tier-ci-regression.yml@main \
     --source tier2:.github/workflows/cook-tier2-regression.yml@main
 python3 .github/cook/dashboard/dashboard.py thales --output thales.json
-python3 .github/cook/dashboard/dashboard.py render \
-    --history history.json --thales thales.json --output site
+python3 .github/cook/dashboard/dashboard.py render --history history.json \
+    --thales thales.json --pending pending.json --output site
 ```
 
 - `collect` reads completed runs of the given workflow paths and branches,
@@ -131,19 +139,40 @@ python3 .github/cook/dashboard/dashboard.py render \
   5xx answers are retried; a run that still cannot be read is left for the next
   collection instead of being recorded as broken, and a workflow path that
   does not exist yet simply has no runs.
+- Evidence GitHub does not serve yet is read later, not recorded as missing.
+  When the step that uploads an artifact succeeded but the artifact is not
+  listed yet, or its download answers 404, within its retention (14 days for a
+  target bundle, 90 for `tier2-run-summary`), the run is left out and named in
+  `--pending` (a note on the page, never a record) and recorded once by a
+  later build. When the upload step failed, was skipped or did not run, the
+  artifact is missing and the run shows red or incomplete, as GitHub ended it.
+  An artifact listed as expired, answering 410, or absent after its retention
+  is recorded as `expired` and blocks nothing. A cancelled run is recorded as
+  cancelled. A 401 or 403 stops the build: a refused read is not evidence. A
+  source that cannot be listed fails `collect`, so the page is never silently
+  stale.
 - `thales` reads the latest pipeline of `main` from the public Thales dashboard
   data: per target, the UVM testlist results and the state of each tier test.
   Thales runs them with VCS on the UVM testbench without a live Spike
   comparison. If the data cannot be read the section says so; data older
   than 72 h is marked stale. No log, author or commit title is copied.
-- `render` writes `index.html`: three cards, **Tier 1**, **Tier 2** (its latest
-  nightly and latest manual run apart) and **Thales Reference** (whether its
-  data could be read apart from whether its pipeline passed); the coverage
-  matrix of each tier, test by target; the trends of the last 20 runs of the
-  full matrix (pass rate over the planned tests, runner minutes and wall clock
-  as separate lines, nightly and manual as separate series, nothing drawn
-  under two runs); and the run history. Each run has a page and a JSON record
-  under `runs/`. The site has no script, loads nothing from elsewhere and
+- `render` writes `index.html`, laid out like the earlier engineering board:
+  - three cards, **Tier 1**, **Tier 2** (the latest nightly; without one it
+    says so and names the latest manual run, never in its place) and **Thales
+    Reference** (whether its data could be read apart from whether its
+    pipeline passed), each with one badge and the targets that did not pass;
+  - the coverage matrix of each tier: targets by test group, each cell the
+    worst state of its tests with passed/planned and a link to the target,
+    and the per-test matrix below it;
+  - the trends of the last 20 full-matrix runs, one chart per tier: pass rate
+    (passed over planned tests, left axis) and wall clock (minutes, right
+    axis). Only a run that gave every planned test a verdict has a rate; a
+    cancelled or incomplete run is a grey mark that breaks the line, never 0%.
+    Nightly and manual Tier 2 runs are separate series behind a switch. Each
+    point links to its run; runner minutes are in the table below the chart;
+  - the run history, one line per run.
+
+  Each run has a page and a JSON record under `runs/`. The site has no script, loads nothing from elsewhere and
   escapes every value. A Thales test reported "not observed" was not seen in
   that reference pipeline for that target, which does not mean Thales never
   runs it.
@@ -159,7 +188,8 @@ The history can live in `data/history.json` on a branch:
   finished nightly, `expected-run`) must hold that run with the conclusion
   GitHub gave it, so a failed nightly is published as failed and an unreadable
   one stops the build for a later retry. Only a successful full-matrix run may
-  show as passing.
+  show as passing. A history with no run is refused: there is nothing to
+  publish.
 
 `cook-ci-dashboard.yml` runs these steps with read permissions and uploads the
 `cook-ci-site` artifact; it never deploys and never writes the branch. To
@@ -178,8 +208,9 @@ They cover the registry and the workflow matrices (including that the two
 tiers share their steps and evidence paths), the evidence gate on synthetic
 Cook reports and native tandem YAML (zero comparisons, mismatches, missing,
 malformed or contradictory evidence, cancelled steps, other targets, other
-commits), the collection (deduplication, attempts, every non-green state,
-retries), the history (first publication, failed reads, lost or changed
-records, the expected run) and the rendering (cards, matrix states, trends,
-escaping, links, nothing loaded from elsewhere).
+commits, the unified report), the collection (deduplication, attempts, every
+non-green state, retries, evidence not served yet, expiry), the history (first
+publication, failed reads, lost or changed records, the expected run, an empty
+history) and the rendering (cards, overview, trend gaps and series, escaping,
+links, nothing loaded from elsewhere).
 The Tier 2 plan job runs them before any simulation.
