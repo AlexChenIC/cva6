@@ -25,6 +25,15 @@ LEGACY_SHA = "e7c272c93dc0db08d030f1ebe7412af8d78dae6b"
 DEVELOPMENT_BRANCH = "jchen/master-candidate-openhw-tier-ci"
 DASHBOARD_SOURCE_SHA = "6464894fa0709630c09ea0414691358aec4fa9e7"
 DATASETS = ("legacy-data", "tier-data", "master-candidate-data")
+# Files every restored history must hold, as the published data branches do.
+# legacy_scope.json is not listed: `label` writes it again on every build.
+LEGACY_RUNS = ("runs_ci.json", "runs_openhw-apu-full.json", "runs_openhw-quick-regress.json")
+REQUIRED = {
+    "legacy-data": ("metadata.json", *LEGACY_RUNS),
+    "tier-data": ("metadata.json", *LEGACY_RUNS, "runs_tier1.json", "runs_tier2.json"),
+    "master-candidate-data": ("metadata.json", "runs_tier1.json", "runs_tier2.json",
+                              "thales_reference.json"),
+}
 
 
 def read_runs(path: Path) -> list[dict]:
@@ -90,6 +99,43 @@ def collect(args) -> None:
             command.extend(["--branch", args.branch, "--base-branch", args.base_branch])
         subprocess.run(command, check=True)
         merge_directory(scratch, history, args.branch, args.expected_sha)
+
+
+def verify_history(history_root: Path) -> list[str]:
+    """What keeps the restored histories from being published: a missing
+    required file, a file that is not valid, or a dataset without any run."""
+    problems = []
+    for dataset in DATASETS:
+        directory = history_root / dataset
+        missing = [name for name in REQUIRED[dataset] if not (directory / name).is_file()]
+        if missing:
+            problems.append(f"{dataset}: missing {', '.join(missing)}")
+            continue
+        try:
+            for name in ("metadata.json", "thales_reference.json"):
+                if (directory / name).is_file() and not isinstance(
+                    json.loads((directory / name).read_text(encoding="utf-8")), dict
+                ):
+                    raise ValueError(f"{name} is not a JSON object")
+            runs = sum(len(read_runs(path)) for path in sorted(directory.glob("runs_*.json")))
+        except (OSError, ValueError) as error:
+            problems.append(f"{dataset}: {error}")
+            continue
+        if not runs:
+            problems.append(f"{dataset}: no run in any runs_*.json")
+    return problems
+
+
+def verify(history_root: Path) -> None:
+    problems = verify_history(history_root)
+    for problem in problems:
+        print(f"::error::Restored dashboard data: {problem}")
+    if problems:
+        sys.exit(1)
+    for dataset in DATASETS:
+        counts = {path.name: len(read_runs(path))
+                  for path in sorted((history_root / dataset).glob("runs_*.json"))}
+        print(f"{dataset}: {counts}")
 
 
 def is_legacy_evidence(run: dict) -> bool:
@@ -223,11 +269,15 @@ def main() -> None:
     label.add_argument("--history-root", required=True)
     label.add_argument("--repo", required=True)
     label.add_argument("--development-sha", required=True)
+    checker = commands.add_parser("verify")
+    checker.add_argument("--history-root", required=True)
     args = parser.parse_args()
     if args.command == "collect":
         collect(args)
     elif args.command == "merge":
         merge_directory(Path(args.incoming_dir), Path(args.history_dir))
+    elif args.command == "verify":
+        verify(Path(args.history_root))
     elif args.command == "views":
         prepare_views(Path(args.history_root), Path(args.output_root))
     else:

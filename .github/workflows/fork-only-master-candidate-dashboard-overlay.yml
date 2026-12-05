@@ -64,9 +64,9 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@ea1b7e3fb62651d3475f29e3978c20bc6276913d
+    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
     with:
-      ref: ea1b7e3fb62651d3475f29e3978c20bc6276913d
+      ref: b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
       since: "2026-12-04"
       history-branch: gh-pages-cook-stage2-data
       expected-run: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && format('{0}.{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || '' }}
@@ -89,6 +89,8 @@ jobs:
       'e7c272c93dc0db08d030f1ebe7412af8d78dae6b'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      stage2-history-sha256: ${{ steps.stage2.outputs.history-sha256 }}
     steps:
       - name: Checkout fork
         uses: actions/checkout@v7
@@ -113,31 +115,24 @@ jobs:
           actual_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TIER_BRANCH" --jq '.object.sha')
           test "$actual_sha" = "$LEGACY_SHA"
 
+      # Every published history must be read before anything is collected,
+      # generated or deployed: a branch that cannot be fetched, has no data or
+      # holds a missing or invalid file stops the build, so an empty or partial
+      # history is never published or persisted. No branch is skipped.
       - name: Restore published dashboard data
         run: |
           set -euo pipefail
-          mkdir -p \
-            /tmp/legacy-data \
-            /tmp/tier-data \
-            /tmp/master-candidate-data \
-            /tmp/legacy-persisted \
-            /tmp/tier-persisted \
-            /tmp/master-candidate-persisted
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch origin gh-pages:refs/remotes/origin/gh-pages --depth=1
-            git archive origin/gh-pages data | tar -x -C /tmp/legacy-persisted
-            cp -r /tmp/legacy-persisted/data/. /tmp/legacy-data/
-          fi
-          if git ls-remote --exit-code --heads origin gh-pages-cva6-tier-dashboard-data >/dev/null 2>&1; then
-            git fetch origin gh-pages-cva6-tier-dashboard-data:refs/remotes/origin/gh-pages-cva6-tier-dashboard-data --depth=1
-            git archive origin/gh-pages-cva6-tier-dashboard-data data | tar -x -C /tmp/tier-persisted
-            cp -r /tmp/tier-persisted/data/. /tmp/tier-data/
-          fi
-          if git ls-remote --exit-code --heads origin gh-pages-master-candidate-dashboard-data >/dev/null 2>&1; then
-            git fetch origin gh-pages-master-candidate-dashboard-data:refs/remotes/origin/gh-pages-master-candidate-dashboard-data --depth=1
-            git archive origin/gh-pages-master-candidate-dashboard-data data | tar -x -C /tmp/master-candidate-persisted
-            cp -r /tmp/master-candidate-persisted/data/. /tmp/master-candidate-data/
-          fi
+          restore() {
+            local branch=$1 name=$2
+            mkdir -p "/tmp/$name-data" "/tmp/$name-persisted"
+            git fetch --no-tags --depth=1 origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+            git archive "refs/remotes/origin/$branch" data | tar -x -C "/tmp/$name-persisted"
+            cp -r "/tmp/$name-persisted/data/." "/tmp/$name-data/"
+          }
+          restore gh-pages legacy
+          restore gh-pages-cva6-tier-dashboard-data tier
+          restore gh-pages-master-candidate-dashboard-data master-candidate
+          python3 .github/scripts/dashboard_legacy_migration.py verify --history-root /tmp
 
       - name: Collect existing dashboard data
         if: env.STAGE2_EVENT != 'true'
@@ -190,12 +185,16 @@ jobs:
           path: /tmp/stage2-site
 
       - name: Add the Stage 2 site under /stage2/
+        id: stage2
         run: |
           set -euo pipefail
           test -f /tmp/stage2-site/index.html
           test -f /tmp/stage2-site/data/history.json
           test ! -e /tmp/dash-site/stage2
           cp -r /tmp/stage2-site /tmp/dash-site/stage2
+          # The history this Pages artifact shows, which persist-stage2-data
+          # must save before deploy runs.
+          echo "history-sha256=$(sha256sum /tmp/dash-site/stage2/data/history.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -219,9 +218,12 @@ jobs:
             /tmp/master-candidate-data/
           retention-days: 7
 
+  # Pages shows a build only after every history in it is saved: deploy waits
+  # for both persist jobs and runs only if they succeeded. If deploy fails
+  # after them, the next run finds the same histories and deploys again.
   deploy:
     if: github.repository == 'AlexChenIC/cva6'
-    needs: build
+    needs: [build, persist-data, persist-stage2-data]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -255,26 +257,18 @@ jobs:
       - name: Checkout fork
         uses: actions/checkout@v7
 
+      # The branch build restored; never created again from nothing, which
+      # would replace its history. A failed fetch stops the job and deploy.
       - name: Prepare data branch
         env:
           DATA_BRANCH: ${{ matrix.branch }}
-          DATA_LABEL: ${{ matrix.label }}
         run: |
           set -euo pipefail
           cp .github/scripts/dashboard_legacy_migration.py /tmp/dashboard_legacy_migration.py
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin "$DATA_BRANCH" >/dev/null 2>&1; then
-            git fetch origin "$DATA_BRANCH" --depth=1
-            git checkout -B "$DATA_BRANCH" "origin/$DATA_BRANCH"
-          else
-            git checkout --orphan "$DATA_BRANCH"
-            git rm -rf . >/dev/null 2>&1 || true
-            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-            printf '# %s Data\n' "$DATA_LABEL" > README.md
-            git add README.md
-            git commit -m "Initialize $DATA_LABEL data"
-          fi
+          git fetch --no-tags --depth=1 origin "+refs/heads/$DATA_BRANCH:refs/remotes/origin/$DATA_BRANCH"
+          git checkout -B "$DATA_BRANCH" "refs/remotes/origin/$DATA_BRANCH"
 
       - name: Download data snapshot
         uses: actions/download-artifact@v8
@@ -299,15 +293,17 @@ jobs:
             git push origin "HEAD:$DATA_BRANCH"
           fi
 
-  # Stage 2: keep the history between runs, on its own data branch. The new
-  # history is committed on top of the commit it was read at, after checking
-  # again that it keeps every earlier record, and pushed without force: if the
-  # branch moved or was created meanwhile, the push is refused and the next
-  # run starts from the newer history.
+  # Stage 2: keep the history between runs, on its own data branch, before
+  # deploy. The history of the Pages artifact (same sha256) is committed on
+  # top of the commit it was read at, after checking again that it keeps every
+  # earlier record, and pushed without force: if the branch moved or was
+  # created meanwhile, the push is refused, nothing is deployed and the next
+  # run starts from the newer history. With nothing to commit, the branch must
+  # still be at that commit.
   persist-stage2-data:
     name: Persist Stage 2 data
     if: github.repository == 'AlexChenIC/cva6'
-    needs: [stage2-site, deploy]
+    needs: [stage2-site, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -316,7 +312,7 @@ jobs:
       - name: Checkout the dashboard code
         uses: actions/checkout@v7
         with:
-          ref: ea1b7e3fb62651d3475f29e3978c20bc6276913d
+          ref: b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
           path: stage2-code
           persist-credentials: false
           sparse-checkout: |
@@ -341,11 +337,17 @@ jobs:
       - name: Commit the Stage 2 history
         env:
           BASE: ${{ needs.stage2-site.outputs.history-base }}
+          HISTORY_SHA256: ${{ needs.build.outputs.stage2-history-sha256 }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           site="$RUNNER_TEMP/stage2-site"
           code="$PWD/stage2-code"
+          actual=$(sha256sum "$site/data/history.json" | cut -d' ' -f1)
+          if [[ ! "$HISTORY_SHA256" =~ ^[0-9a-f]{64}$ || "$actual" != "$HISTORY_SHA256" ]]; then
+            echo "::error::The Stage 2 history is not the one of the Pages artifact: not persisting"
+            exit 1
+          fi
           cd stage2-data
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -371,6 +373,14 @@ jobs:
           cp "$site/data/history.json" data/
           git add data/
           if git diff --cached --quiet; then
+            if ! remote=$(git ls-remote --exit-code origin "refs/heads/$STAGE2_DATA_BRANCH" | cut -f1); then
+              echo "::error::Cannot read $STAGE2_DATA_BRANCH again: not deploying"
+              exit 1
+            fi
+            if [[ "$remote" != "$BASE" ]]; then
+              echo "::error::$STAGE2_DATA_BRANCH moved since it was read ($BASE -> $remote): not deploying an older history"
+              exit 1
+            fi
             echo "No Stage 2 data changes"
           else
             git commit -qm "Update Cook CI Stage 2 data [skip ci]"

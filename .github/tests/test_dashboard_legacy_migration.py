@@ -7,7 +7,9 @@ import copy
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +67,32 @@ def workflow(name):
     return yaml.load((ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader)
 
 
+LAUNCHER = ".github/workflows/fork-only-cook-stage2-nightly.yml"
+PUBLISHER = "fork-only-master-candidate-dashboard-overlay.yml"
+LEGACY_BRANCHES = {"gh-pages": "legacy-data", "gh-pages-cva6-tier-dashboard-data": "tier-data",
+                   "gh-pages-master-candidate-dashboard-data": "master-candidate-data"}
+
+
+def step(job, name):
+    return next(s for s in workflow(PUBLISHER)["jobs"][job]["steps"] if s.get("name") == name)
+
+
+def git(*args, cwd):
+    subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@localhost", *args],
+                   cwd=cwd, check=True, capture_output=True)
+
+
+def legacy_history(root, runs=None):
+    "Data directories shaped like the published data branches."
+    runs = runs if runs is not None else [run_record(1, migration.DEVELOPMENT_BRANCH)]
+    for dataset, names in migration.REQUIRED.items():
+        directory = root / dataset
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            body = runs if name.startswith("runs_") else {"repo": "AlexChenIC/cva6"}
+            (directory / name).write_text(json.dumps(body))
+
+
 class MigrationTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -108,19 +136,26 @@ class MigrationTest(unittest.TestCase):
     def test_dashboard_event_gate_rejects_new_source_and_moved_legacy(self):
         wf = workflow("fork-only-master-candidate-dashboard-overlay.yml")
         trigger = wf["on"]["workflow_run"]
-        self.assertEqual(trigger["branches"], [migration.LEGACY_BRANCH])
-        self.assertEqual(set(trigger["workflows"]), {"openhw-cva6-ci-tier1", "openhw-cva6-ci-tier2"})
+        # The frozen legacy branch, and master for the Stage 2 nightly launcher.
+        self.assertEqual(trigger["branches"], [migration.LEGACY_BRANCH, "master"])
+        self.assertEqual(set(trigger["workflows"]),
+                         {"openhw-cva6-ci-tier1", "openhw-cva6-ci-tier2", "fork-only-cook-stage2-nightly"})
         self.assertEqual(wf["env"]["DASHBOARD_SOURCE_SHA"], migration.DASHBOARD_SOURCE_SHA)
-        expression = wf["jobs"]["build"]["if"].replace("&&", "and").replace("||", "or")
-        def accepted(branch, sha, event="workflow_run"):
-            github = SimpleNamespace(repository="AlexChenIC/cva6", event_name=event,
-                                     event=SimpleNamespace(workflow_run=SimpleNamespace(head_branch=branch, head_sha=sha)))
-            return eval(expression, {"__builtins__": {}}, {"github": github})
-        self.assertTrue(accepted(migration.LEGACY_BRANCH, migration.LEGACY_SHA))
-        self.assertFalse(accepted(migration.DEVELOPMENT_BRANCH, migration.LEGACY_SHA))
-        self.assertFalse(accepted(migration.DEVELOPMENT_BRANCH, NEW_SHA))
-        self.assertFalse(accepted(migration.LEGACY_BRANCH, NEW_SHA))
-        self.assertTrue(accepted("master", NEW_SHA, "schedule"))
+        for job in ("stage2-site", "build"):
+            expression = wf["jobs"][job]["if"].replace("&&", "and").replace("||", "or")
+            def accepted(branch, sha, event="workflow_run", path=".github/workflows/openhw-cva6-ci-tier2.yml"):
+                run = SimpleNamespace(head_branch=branch, head_sha=sha, path=path)
+                github = SimpleNamespace(repository="AlexChenIC/cva6", event_name=event,
+                                         event=SimpleNamespace(workflow_run=run))
+                return eval(expression, {"__builtins__": {}}, {"github": github})
+            with self.subTest(job=job):
+                self.assertTrue(accepted(migration.LEGACY_BRANCH, migration.LEGACY_SHA))
+                self.assertFalse(accepted(migration.DEVELOPMENT_BRANCH, migration.LEGACY_SHA))
+                self.assertFalse(accepted(migration.DEVELOPMENT_BRANCH, NEW_SHA))
+                self.assertFalse(accepted(migration.LEGACY_BRANCH, NEW_SHA))
+                self.assertFalse(accepted("master", NEW_SHA))
+                self.assertTrue(accepted("master", NEW_SHA, path=LAUNCHER))
+                self.assertTrue(accepted("master", NEW_SHA, "schedule"))
         self.assertEqual(wf["concurrency"]["cancel-in-progress"], "false")
 
     def test_real_pinned_collector_preserves_history_beyond_50_records(self):
@@ -242,6 +277,181 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("base-rv32-p", (site / "index.html").read_text())
         self.assertEqual(migration.read_runs(history / "master-candidate-data/runs_tier2.json"), [failure, old_pass])
+
+
+class RestoreTest(unittest.TestCase):
+    "No published history may be skipped, emptied or created again from nothing."
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+
+    def test_verify_accepts_the_published_shape(self):
+        legacy_history(self.directory)
+        self.assertEqual(migration.verify_history(self.directory), [])
+
+    def test_verify_refuses_what_cannot_be_published(self):
+        cases = {
+            "missing": lambda d: (d / "tier-data/runs_tier2.json").unlink(),
+            "corrupt": lambda d: (d / "legacy-data/runs_ci.json").write_text("[{"),
+            "duplicate": lambda d: (d / "legacy-data/runs_ci.json").write_text(
+                json.dumps([run_record(1, "master")] * 2)),
+            "metadata": lambda d: (d / "master-candidate-data/metadata.json").write_text("[]"),
+            "thales": lambda d: (d / "master-candidate-data/thales_reference.json").write_text("{"),
+        }
+        for name, damage in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                legacy_history(Path(root))
+                damage(Path(root))
+                self.assertEqual(len(migration.verify_history(Path(root))), 1)
+        with tempfile.TemporaryDirectory() as root:
+            legacy_history(Path(root), runs=[])
+            self.assertEqual(len(migration.verify_history(Path(root))), 3)
+        result = subprocess.run([sys.executable, str(SCRIPT), "verify", "--history-root",
+                                 str(self.directory)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("::error::Restored dashboard data: legacy-data: missing", result.stdout)
+
+    def fork(self, skip=(), damage=None):
+        "A bare origin with the three data branches and a checkout of its master."
+        origin, seed, checkout = (self.directory / n for n in ("origin.git", "seed", "checkout"))
+        git("init", "-q", "--bare", "-b", "master", str(origin), cwd=self.directory)
+        git("init", "-q", "-b", "master", str(seed), cwd=self.directory)
+        (seed / "README.md").write_text("master\n")
+        git("add", ".", cwd=seed)
+        git("commit", "-qm", "master", cwd=seed)
+        git("push", "-q", str(origin), "master", cwd=seed)
+        legacy_history(self.directory / "histories")
+        for branch, dataset in LEGACY_BRANCHES.items():
+            if branch in skip:
+                continue
+            git("checkout", "-q", "--orphan", branch, cwd=seed)
+            git("rm", "-rqf", ".", cwd=seed)
+            shutil.copytree(self.directory / "histories" / dataset, seed / "data")
+            if damage:
+                damage(branch, seed / "data")
+            git("add", ".", cwd=seed)
+            git("commit", "-qm", branch, cwd=seed)
+            git("push", "-q", str(origin), branch, cwd=seed)
+        git("clone", "-q", "--depth", "1", f"file://{origin}", str(checkout), cwd=self.directory)
+        return checkout
+
+    def run_step(self, job, name, checkout, env=None):
+        script = re.sub(r"/tmp\b", f"{self.directory}/tmp", step(job, name)["run"])
+        script = script.replace("python3 .github/scripts/dashboard_legacy_migration.py",
+                                f'"{sys.executable}" "{SCRIPT}"')
+        (self.directory / "tmp").mkdir(exist_ok=True)
+        return subprocess.run(["bash", "-e", "-c", script], cwd=checkout, capture_output=True, text=True,
+                              env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", **(env or {})})
+
+    def test_restore_reads_every_branch_or_stops(self):
+        result = self.run_step("build", "Restore published dashboard data", self.fork())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(migration.verify_history(self.directory / "tmp"), [])
+
+    def test_restore_stops_on_an_absent_branch(self):
+        checkout = self.fork(skip={"gh-pages-cva6-tier-dashboard-data"})
+        result = self.run_step("build", "Restore published dashboard data", checkout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.directory / "tmp/tier-data/runs_tier1.json").exists())
+
+    def test_restore_stops_on_an_unreachable_origin(self):
+        checkout = self.fork()
+        git("remote", "set-url", "origin", str(self.directory / "gone.git"), cwd=checkout)
+        result = self.run_step("build", "Restore published dashboard data", checkout)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_restore_stops_on_a_missing_or_corrupt_file(self):
+        def missing(branch, data):
+            if branch == "gh-pages-master-candidate-dashboard-data":
+                (data / "thales_reference.json").unlink()
+
+        def corrupt(branch, data):
+            if branch == "gh-pages":
+                (data / "runs_ci.json").write_text("not json")
+
+        for damage in (missing, corrupt):
+            with self.subTest(damage.__name__):
+                shutil.rmtree(self.directory)
+                self.directory.mkdir()
+                result = self.run_step("build", "Restore published dashboard data", self.fork(damage=damage))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("::error::Restored dashboard data", result.stdout)
+
+    def test_persist_never_creates_a_legacy_branch_again(self):
+        checkout = self.fork(skip={"gh-pages"})
+        (checkout / ".github/scripts").mkdir(parents=True)
+        shutil.copy(SCRIPT, checkout / ".github/scripts")
+        result = self.run_step("persist-data", "Prepare data branch", checkout,
+                               {"DATA_BRANCH": "gh-pages", "DATA_LABEL": "Legacy dashboard"})
+        self.assertNotEqual(result.returncode, 0)
+        head = subprocess.run(["git", "symbolic-ref", "HEAD"], cwd=checkout, capture_output=True, text=True)
+        self.assertEqual(head.stdout.strip(), "refs/heads/master")
+
+
+class PublicationOrderTest(unittest.TestCase):
+    "Pages goes live only after every history it shows is saved."
+
+    def setUp(self):
+        self.jobs = workflow(PUBLISHER)["jobs"]
+
+    def needs(self, job):
+        value = self.jobs[job].get("needs", [])
+        return [value] if isinstance(value, str) else list(value)
+
+    def ancestors(self, job):
+        found, todo = set(), self.needs(job)
+        while todo:
+            parent = todo.pop()
+            if parent not in found:
+                found.add(parent)
+                todo += self.needs(parent)
+        return found
+
+    def test_deploy_waits_for_both_persist_jobs(self):
+        self.assertTrue({"build", "persist-data", "persist-stage2-data"} <= self.ancestors("deploy"))
+        for job in ("persist-data", "persist-stage2-data"):
+            self.assertNotIn("deploy", self.ancestors(job))
+        self.assertIn("stage2-site", self.ancestors("persist-stage2-data"))
+        for name, job in self.jobs.items():
+            self.assertNotIn("always()", job.get("if", ""), name)
+            self.assertNotIn("failure()", job.get("if", ""), name)
+            self.assertNotIn("continue-on-error", job, name)
+            for each in job.get("steps", []):
+                self.assertNotIn("continue-on-error", each, f"{name}: {each.get('name')}")
+
+    def test_no_legacy_history_is_skipped_or_started_again(self):
+        restore = step("build", "Restore published dashboard data")["run"]
+        self.assertNotIn("ls-remote", restore)
+        self.assertNotIn("if ", restore)
+        self.assertIn("verify --history-root /tmp", restore)
+        for branch in LEGACY_BRANCHES:
+            self.assertIn(f"restore {branch} ", restore)
+        for each in self.jobs["persist-data"]["steps"]:
+            self.assertNotIn("--orphan", each.get("run", ""))
+            self.assertNotIn("ls-remote", each.get("run", ""))
+
+    def test_stage2_persists_the_deployed_history(self):
+        add = step("build", "Add the Stage 2 site under /stage2/")
+        self.assertEqual(self.jobs["build"]["outputs"]["stage2-history-sha256"],
+                         "${{ steps.%s.outputs.history-sha256 }}" % add["id"])
+        commit = step("persist-stage2-data", "Commit the Stage 2 history")
+        self.assertEqual(commit["env"]["HISTORY_SHA256"], "${{ needs.build.outputs.stage2-history-sha256 }}")
+        self.assertIn('"$actual" != "$HISTORY_SHA256"', commit["run"])
+        self.assertIn('"$remote" != "$BASE"', commit["run"])
+        self.assertNotIn("--force", commit["run"])
+        self.assertNotIn("+HEAD", commit["run"])
+
+    def test_stage2_code_is_one_full_commit(self):
+        pins = [self.jobs["stage2-site"]["uses"].rsplit("@", 1)[1],
+                self.jobs["stage2-site"]["with"]["ref"],
+                next(s for s in self.jobs["persist-stage2-data"]["steps"]
+                     if s.get("with", {}).get("path") == "stage2-code")["with"]["ref"]]
+        launcher = workflow("fork-only-cook-stage2-nightly.yml")["jobs"]["tier2"]
+        pins += [launcher["uses"].rsplit("@", 1)[1], launcher["with"]["ref"]]
+        self.assertEqual(len(set(pins)), 1, pins)
+        self.assertRegex(pins[0], r"^[0-9a-f]{40}$")
 
 
 if __name__ == "__main__":
