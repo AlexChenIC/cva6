@@ -20,7 +20,10 @@ the collected history before it publishes it:
     python3 .github/cook/dashboard/dashboard.py check-history \\
         --repository OWNER/REPO --previous seed/history.json \\
         --new history.json [--expect-run RUN_ID.ATTEMPT --expect-conclusion C]
-seed and check-history exit non-zero when nothing may be published.
+seed and check-history exit non-zero when nothing may be published, and so
+does collect when a source cannot be listed or a read is refused. Runs whose
+evidence GitHub does not serve yet are left for a later collection; with
+--pending, collect names them and render shows them as a note.
 """
 
 import argparse
@@ -76,6 +79,57 @@ def read_reference(path):
         return thales.unavailable(f"reference file unusable: {error}")
 
 
+def read_pending(path):
+    "Runs left for later by collect, for a note on the page; [] when none."
+    if path is None or not path.is_file():
+        return []
+    try:
+        runs = json.loads(path.read_text(encoding="utf-8")).get("runs")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [run for run in runs or [] if isinstance(run, dict)]
+
+
+def collect_runs(args):
+    "The collect command: add runs to the history, or exit non-zero."
+    for spec in args.source:
+        collect.parse_source(spec)
+    history = collect.load_history(args.history, args.repository, args.source)
+    gh = collect.GitHub(os.environ.get("GITHUB_TOKEN", ""))
+    try:
+        found = collect.collect(
+            gh,
+            args.repository,
+            args.source,
+            history,
+            since=args.since,
+            max_runs=args.max_runs,
+        )
+    except collect.AccessError as error:
+        print(f"::error::Not publishing: {error}")
+        return 1
+    if found["unlisted"]:
+        # A page without the latest runs of a source would look current.
+        print(
+            "::error::Not publishing: the runs of "
+            + ", ".join(found["unlisted"])
+            + " could not be listed"
+        )
+        return 1
+    args.history.parent.mkdir(parents=True, exist_ok=True)
+    args.history.write_text(json.dumps(history, indent=1) + "\n", encoding="utf-8")
+    if args.pending:
+        args.pending.parent.mkdir(parents=True, exist_ok=True)
+        args.pending.write_text(
+            json.dumps({"runs": found["deferred"]}, indent=1) + "\n",
+            encoding="utf-8",
+        )
+    print(f"{found['added']} new run(s), {len(history['runs'])} in the history")
+    for run in found["deferred"]:
+        print(f"{run['key']} left for later: {run['reason']}")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +144,9 @@ def main(argv=None):
     gather.add_argument("--history", type=Path, required=True)
     gather.add_argument("--since", help="ignore runs created before this date")
     gather.add_argument("--max-runs", type=int, default=30)
+    gather.add_argument(
+        "--pending", type=Path, help="write the runs left for later to this file"
+    )
     ref = sub.add_parser("thales", help="read the Thales reference")
     ref.add_argument("--output", type=Path, required=True)
     ref.add_argument("--base", default=thales.DEFAULT_BASE)
@@ -99,6 +156,9 @@ def main(argv=None):
     site.add_argument("--thales", type=Path, required=True)
     site.add_argument("--output", type=Path, required=True)
     site.add_argument("--logo", type=Path, default=LOGO)
+    site.add_argument(
+        "--pending", type=Path, help="runs left for later, written by collect"
+    )
     old = sub.add_parser("seed", help="read the history a branch holds")
     old.add_argument("--repository", required=True)
     old.add_argument("--branch", required=True)
@@ -152,29 +212,21 @@ def main(argv=None):
         return 0
 
     if args.command == "collect":
-        for spec in args.source:
-            collect.parse_source(spec)
-        history = collect.load_history(args.history, args.repository, args.source)
-        gh = collect.GitHub(os.environ.get("GITHUB_TOKEN", ""))
-        added = collect.collect(
-            gh,
-            args.repository,
-            args.source,
-            history,
-            since=args.since,
-            max_runs=args.max_runs,
-        )
-        args.history.parent.mkdir(parents=True, exist_ok=True)
-        args.history.write_text(json.dumps(history, indent=1) + "\n", encoding="utf-8")
-        print(f"{added} new run(s), {len(history['runs'])} in the history")
-    elif args.command == "thales":
+        return collect_runs(args)
+    if args.command == "thales":
         data = reference_or_unavailable(selected_tests(), args.base, args.branch)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
         print(f"Thales reference: {data['status']} {' '.join(data['reasons'])}")
     else:
         history = json.loads(args.history.read_text(encoding="utf-8"))
-        render.render(history, read_reference(args.thales), args.output, logo=args.logo)
+        render.render(
+            history,
+            read_reference(args.thales),
+            args.output,
+            logo=args.logo,
+            pending=read_pending(args.pending),
+        )
         print(f"Site written to {args.output}")
     return 0
 

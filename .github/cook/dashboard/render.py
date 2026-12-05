@@ -407,7 +407,7 @@ def trends(tier, label, runs):
     }
 
 
-def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS):
+def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
     "Values the templates show."
     now = generated_at or datetime.now(timezone.utc)
     runs = [shown(r) for r in history.get("runs", []) if isinstance(r, dict)]
@@ -444,12 +444,14 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS):
             "latest": tier1[0] if tier1 else None,
             "history": tier1[:limit],
             "notes": notes["tier1"],
+            "pending": [p for p in pending if p.get("tier") == "tier1"],
         },
         "tier2": {
             "nightly": nightly,
             "manual": manual,
             "history": tier2[:limit],
             "notes": notes["tier2"],
+            "pending": [p for p in pending if p.get("tier") == "tier2"],
             "exclusions": TIER2_EXCLUSIONS,
         },
         "matrices": [
@@ -487,11 +489,14 @@ def environment():
     return env
 
 
-def render(history, thales, output, *, generated_at=None, logo=None):
+def render(
+    history, thales, output, *, generated_at=None, logo=None, pending=()
+):  # pylint: disable=too-many-arguments
     """Write the site to `output`: index, run pages and the data they show.
     `logo`, the OpenHW logo of the repository, is copied to the name the
-    pages use; without it the header shows its alternative text."""
-    data = view(history, thales, generated_at=generated_at)
+    pages use; without it the header shows its alternative text. `pending`
+    are runs whose evidence could not be read yet: a note, never a record."""
+    data = view(history, thales, generated_at=generated_at, pending=pending)
     env = environment()
     output = Path(output)
     for folder in ("runs", "data", "assets"):

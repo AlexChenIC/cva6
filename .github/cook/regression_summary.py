@@ -695,11 +695,14 @@ def run_status(conclusion, statuses, problems=()):
     if not statuses:
         # No matrix job ran: whatever the run concluded, nothing was proven.
         return "fail" if conclusion in ("success", "failure") else conclusion
+    if conclusion in ("failure", "timed_out", "startup_failure"):
+        # GitHub's red stays red, whatever evidence the run could not leave.
+        return "fail"
     if conclusion != "success":
         problems = [*problems, f"run concluded {conclusion}"]
     status = combine(statuses, problems)
-    if status == "incomplete" and conclusion in ("failure", "cancelled", "skipped"):
-        return "fail" if conclusion == "failure" else conclusion
+    if status == "incomplete" and conclusion in ("cancelled", "skipped"):
+        return conclusion
     return status
 
 

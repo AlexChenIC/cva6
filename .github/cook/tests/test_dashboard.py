@@ -17,9 +17,12 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.parse
 import zipfile
+
+import yaml
 
 COOK = Path(__file__).resolve().parents[1]
 ROOT = COOK.parents[1]
@@ -107,7 +110,7 @@ def run_summary(verdict="pass", sha=SHA):
     }
 
 
-class FakeGitHub:
+class FakeGitHub:  # pylint: disable=too-many-instance-attributes
     "Serves runs, jobs and artifacts from memory; counts downloads."
 
     def __init__(self):
@@ -115,6 +118,9 @@ class FakeGitHub:
         self.downloads = 0
         self.flaky_downloads = 0  # downloads that fail as transient first
         self.missing = set()  # workflow file names that do not exist
+        self.unlisted = set()  # runs whose artifacts GitHub does not list yet
+        self.refuse = {}  # artifact id -> HTTP status of its download
+        self.flaky_listing = 0  # run listings that fail as transient first
 
     def add_run(
         self,
@@ -160,6 +166,14 @@ class FakeGitHub:
                     "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}/job/1",
                     "started_at": "2026-12-04T10:00:00Z",
                     "completed_at": "2026-12-04T10:30:00Z",
+                    # As the jobs API reports the step: it fails when there
+                    # is nothing to upload.
+                    "steps": [
+                        {
+                            "name": collect.UPLOAD_STEPS["bundle"],
+                            "conclusion": "failure" if data is None else "success",
+                        }
+                    ],
                 }
             )
             if data is not None:
@@ -186,6 +200,19 @@ class FakeGitHub:
             aid = run_id * 10 + 9
             artifacts.append({"id": aid, "name": "tier2-run-summary", "expired": False})
             self.blobs[aid] = archive(aggregate, "tier2-run-summary.json")
+        if tier == "tier2":
+            jobs.append(
+                {
+                    "name": "tier2 / Tier 2 evidence",
+                    "conclusion": "success",
+                    "steps": [
+                        {
+                            "name": collect.UPLOAD_STEPS["run-summary"],
+                            "conclusion": "skipped" if aggregate is None else "success",
+                        }
+                    ],
+                }
+            )
         self.jobs[(run_id, attempt)] = jobs
         self.artifacts[run_id] = artifacts
 
@@ -194,6 +221,9 @@ class FakeGitHub:
             name = path.split("/workflows/")[1].split("/")[0]
             if name in self.missing:
                 raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+            if self.flaky_listing:
+                self.flaky_listing -= 1
+                raise collect.TransientError("HTTP Error 502: Bad Gateway")
             runs = [
                 r for p, rs in self.runs.items() if Path(p).name == name for r in rs
             ]
@@ -204,7 +234,10 @@ class FakeGitHub:
             parts = path.split("/")
             return {"jobs": self.jobs[(int(parts[-4]), int(parts[-2]))]}
         if path.endswith("/artifacts"):
-            return {"artifacts": self.artifacts[int(path.split("/")[-2])]}
+            run_id = int(path.split("/")[-2])
+            if run_id in self.unlisted:
+                return {"total_count": 0, "artifacts": []}
+            return {"artifacts": self.artifacts[run_id]}
         raise AssertionError(path)
 
     def download(self, path, _limit):
@@ -212,7 +245,11 @@ class FakeGitHub:
         if self.flaky_downloads:
             self.flaky_downloads -= 1
             raise collect.TransientError("RemoteDisconnected")
-        blob = self.blobs[int(path.split("/")[-2])]
+        aid = int(path.split("/")[-2])
+        if aid in self.refuse:
+            code = self.refuse[aid]
+            raise urllib.error.HTTPError(path, code, "refused", None, None)
+        blob = self.blobs[aid]
         if isinstance(blob, bytes):
             return blob
         return archive(blob)
@@ -234,9 +271,9 @@ class CollectTest(unittest.TestCase):
     def tearDown(self):
         os.chdir(self._cwd)
 
-    def history(self, gh, *sources):
+    def history(self, gh, *sources, now=None):
         history = collect.empty_history(REPO, sources)
-        collect.collect(gh, REPO, sources, history)
+        collect.collect(gh, REPO, sources, history, now=now or NOW)
         return history
 
     def test_passing_run(self):
@@ -256,7 +293,9 @@ class CollectTest(unittest.TestCase):
         history = self.history(gh, source)
         before = json.dumps(history)
         downloads = gh.downloads
-        self.assertEqual(collect.collect(gh, REPO, [source], history), 0)
+        self.assertEqual(
+            collect.collect(gh, REPO, [source], history, now=NOW)["added"], 0
+        )
         self.assertEqual(json.dumps(history), before)
         self.assertEqual(gh.downloads, downloads)
 
@@ -323,7 +362,11 @@ class CollectTest(unittest.TestCase):
     def test_run_without_matrix_is_not_a_pass(self):
         gh = FakeGitHub()
         gh.add_run(100, TIER2, tier="tier2", conclusion="success", results={})
-        run = self.history(gh, f"tier2:{TIER2}@main")["runs"][0]
+        # A successful run whose matrix jobs are not listed is read again
+        # while its artifacts are kept; after that it is recorded as it is.
+        self.assertEqual(self.history(gh, f"tier2:{TIER2}@main")["runs"], [])
+        later = NOW + timedelta(days=collect.RETENTION_DAYS["bundle"])
+        run = self.history(gh, f"tier2:{TIER2}@main", now=later)["runs"][0]
         self.assertEqual(run["status"], "fail")
         self.assertEqual(run["results"], [])
 
@@ -343,7 +386,7 @@ class CollectTest(unittest.TestCase):
 
     def test_tier2_needs_its_run_summary(self):
         cases = {
-            "no run summary": (None, "incomplete", "no tier2-run-summary artifact"),
+            "no run summary": (None, "incomplete", "no artifact tier2-run-summary"),
             "failed run summary": (
                 run_summary("fail"),
                 "incomplete",
@@ -404,10 +447,14 @@ class CollectTest(unittest.TestCase):
         source = f"tier1:{TIER1}@main"
         history = collect.empty_history(REPO, [source])
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(collect.collect(gh, REPO, [source], history), 0)
+            found = collect.collect(gh, REPO, [source], history, now=NOW)
+        self.assertEqual(found["added"], 0)
+        self.assertEqual([r["key"] for r in found["deferred"]], [f"{REPO}#100.1"])
         self.assertIn("left for later", err.getvalue())
         self.assertEqual(history["runs"], [])
-        self.assertEqual(collect.collect(gh, REPO, [source], history), 1)
+        self.assertEqual(
+            collect.collect(gh, REPO, [source], history, now=NOW)["added"], 1
+        )
         self.assertEqual(history["runs"][0]["status"], "pass")
 
     def test_missing_workflow_has_no_runs(self):
@@ -417,7 +464,8 @@ class CollectTest(unittest.TestCase):
         sources = ["tier2:.github/workflows/nightly.yml@main", f"tier1:{TIER1}@main"]
         history = collect.empty_history(REPO, sources)
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(collect.collect(gh, REPO, sources, history), 1)
+            found = collect.collect(gh, REPO, sources, history, now=NOW)
+        self.assertEqual(found, {"added": 1, "deferred": [], "unlisted": []})
         self.assertIn("no workflow .github/workflows/nightly.yml", err.getvalue())
 
     def test_bad_sources_and_histories_are_rejected(self):
@@ -442,6 +490,212 @@ class CollectTest(unittest.TestCase):
             self.assertEqual(
                 collect.load_history(Path(tmp) / "none", REPO, [])["runs"], []
             )
+
+
+class EvidenceDelayTest(unittest.TestCase):
+    """Evidence GitHub does not serve yet is read again later, never frozen
+    as missing; evidence that was never uploaded or is gone is recorded so."""
+
+    SOURCE = f"tier2:{TIER2}@main"
+
+    def setUp(self):
+        self._cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+
+    def nightly(self, gh, conclusion="success", results=None, run_id=100):
+        gh.add_run(
+            run_id,
+            TIER2,
+            tier="tier2",
+            event="schedule",
+            conclusion=conclusion,
+            results=results or passing("tier2", run_id=run_id),
+        )
+
+    def collect(self, gh, history, now=NOW):
+        return collect.collect(gh, REPO, [self.SOURCE], history, now=now)
+
+    def test_unlisted_artifacts_are_read_later_and_once(self):
+        gh = FakeGitHub()
+        self.nightly(gh)
+        gh.unlisted.add(100)
+        history = collect.empty_history(REPO, [self.SOURCE])
+        first = self.collect(gh, history)
+        self.assertEqual(first["added"], 0)
+        self.assertEqual(
+            [(r["key"], r["trigger"], r["conclusion"]) for r in first["deferred"]],
+            [(f"{REPO}#100.1", "nightly", "success")],
+        )
+        self.assertIn("uploaded but is not listed yet", first["deferred"][0]["reason"])
+        self.assertEqual(history["runs"], [])
+        gh.unlisted.clear()
+        self.assertEqual(self.collect(gh, history)["added"], 1)
+        self.assertEqual(history["runs"][0]["status"], "pass")
+        before = json.dumps(history)
+        self.assertEqual(
+            self.collect(gh, history), {"added": 0, "deferred": [], "unlisted": []}
+        )
+        self.assertEqual(json.dumps(history), before)
+
+    def test_missing_run_summary_is_read_later(self):
+        gh = FakeGitHub()
+        self.nightly(gh)
+        gh.artifacts[100] = [
+            a for a in gh.artifacts[100] if a["name"] != "tier2-run-summary"
+        ]
+        history = collect.empty_history(REPO, [self.SOURCE])
+        self.assertEqual(len(self.collect(gh, history)["deferred"]), 1)
+        later = NOW + timedelta(days=collect.RETENTION_DAYS["run-summary"])
+        self.assertEqual(self.collect(gh, history, later)["added"], 1)
+        run = history["runs"][0]
+        self.assertEqual(run["status"], "incomplete")
+        self.assertIn("after its 90-day retention", run["problems"][0])
+
+    def test_listed_artifact_not_served_yet_is_read_later(self):
+        gh = FakeGitHub()
+        self.nightly(gh)
+        gh.refuse[1000] = 404
+        history = collect.empty_history(REPO, [self.SOURCE])
+        self.assertEqual(len(self.collect(gh, history)["deferred"]), 1)
+        del gh.refuse[1000]
+        self.assertEqual(self.collect(gh, history)["added"], 1)
+        self.assertEqual(history["runs"][0]["status"], "pass")
+
+    def test_gone_after_retention_is_expired_not_blocking(self):
+        later = NOW + timedelta(days=collect.RETENTION_DAYS["bundle"])
+        for label, change, now in (
+            ("listed as expired", lambda gh: None, NOW),
+            ("410", lambda gh: gh.refuse.update({1000: 410}), NOW),
+            ("404 after retention", lambda gh: gh.refuse.update({1000: 404}), later),
+            (
+                "unlisted after retention",
+                lambda gh: gh.artifacts[100].pop(0),
+                later,
+            ),
+        ):
+            with self.subTest(label):
+                gh = FakeGitHub()
+                results = passing("tier2")
+                if label == "listed as expired":
+                    results["fpga_linux_cv32a6"] = ("success", "expired")
+                self.nightly(gh, results=results)
+                change(gh)
+                history = collect.empty_history(REPO, [self.SOURCE])
+                found = self.collect(gh, history, now)
+                self.assertEqual((found["added"], found["deferred"]), (1, []))
+                result = history["runs"][0]["results"][0]
+                self.assertEqual(result["status"], "expired")
+                self.assertNotEqual(history["runs"][0]["status"], "pass")
+
+    def test_refused_read_stops_the_collection(self):
+        for code in (401, 403):
+            with self.subTest(code=code):
+                gh = FakeGitHub()
+                self.nightly(gh)
+                gh.refuse[1001] = code
+                history = collect.empty_history(REPO, [self.SOURCE])
+                with self.assertRaises(collect.AccessError):
+                    self.collect(gh, history)
+                self.assertEqual(history["runs"], [])
+
+    def test_unlisted_source_is_reported(self):
+        gh = FakeGitHub()
+        self.nightly(gh)
+        gh.flaky_listing = 1
+        history = collect.empty_history(REPO, [self.SOURCE])
+        found = self.collect(gh, history)
+        self.assertEqual(found["unlisted"], [self.SOURCE])
+        self.assertEqual(history["runs"], [])
+
+    def test_red_run_stopped_early_stays_red_without_invented_counts(self):
+        gh = FakeGitHub()
+        results = passing("tier2")
+        results["summit_titlis"] = ("failure", None)  # no upload: job stopped
+        self.nightly(gh, conclusion="failure", results=results)
+        gh.unlisted.discard(100)
+        history = collect.empty_history(REPO, [self.SOURCE])
+        self.assertEqual(self.collect(gh, history)["added"], 1)
+        run = history["runs"][0]
+        self.assertEqual(run["status"], "fail")
+        summit = next(r for r in run["results"] if r["target"] == "summit_titlis")
+        self.assertEqual(summit["status"], "missing")
+        self.assertIn("upload step failure", summit["reasons"][0])
+        self.assertIsNone(summit["passed"])
+        self.assertIsNone(summit["planned"])
+
+    def test_cancelled_run_is_recorded_as_cancelled(self):
+        gh = FakeGitHub()
+        results = {
+            target: ("cancelled", summary(target, "tier2")) for target in TARGETS
+        }
+        self.nightly(gh, conclusion="cancelled", results=results)
+        gh.unlisted.add(100)  # uploaded, not listed: a cancelled job is not read
+        history = collect.empty_history(REPO, [self.SOURCE])
+        self.assertEqual(self.collect(gh, history)["added"], 1)
+        self.assertEqual(history["runs"][0]["status"], "cancelled")
+
+    def test_cli_does_not_write_when_a_source_cannot_be_listed(self):
+        gh = FakeGitHub()
+        self.nightly(gh)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "history.json"
+            pending = Path(tmp) / "pending.json"
+            args = ["collect", "--repository", REPO, "--source", self.SOURCE]
+            args += ["--history", str(out), "--pending", str(pending)]
+            with mock.patch.object(
+                collect, "GitHub", return_value=gh
+            ), contextlib.redirect_stdout(io.StringIO()) as text:
+                gh.flaky_listing = 1
+                self.assertEqual(dashboard.main(args), 1)
+                self.assertFalse(out.exists())
+                gh.refuse[1001] = 403
+                self.assertEqual(dashboard.main(args), 1)
+                self.assertFalse(out.exists())
+                del gh.refuse[1001]
+                gh.unlisted.add(100)
+                self.assertEqual(dashboard.main(args), 0)
+            self.assertIn("could not be listed", text.getvalue())
+            self.assertEqual(json.loads(out.read_text())["runs"], [])
+            self.assertEqual(
+                [r["key"] for r in json.loads(pending.read_text())["runs"]],
+                [f"{REPO}#100.1"],
+            )
+
+    def test_upload_steps_and_retention_are_the_workflows(self):
+        for path in (TIER1, TIER2):
+            jobs = yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))["jobs"]
+            steps = {
+                step.get("name"): step
+                for job in jobs.values()
+                for step in job.get("steps", [])
+            }
+            bundle = steps[collect.UPLOAD_STEPS["bundle"]]
+            self.assertEqual(
+                int(bundle["with"]["retention-days"]),
+                collect.RETENTION_DAYS["bundle"],
+            )
+        jobs = yaml.safe_load((ROOT / TIER2).read_text(encoding="utf-8"))["jobs"]
+        self.assertTrue(collect.EVIDENCE_JOB.search(jobs["aggregate"]["name"]))
+        upload = next(
+            step
+            for step in jobs["aggregate"]["steps"]
+            if step.get("name") == collect.UPLOAD_STEPS["run-summary"]
+        )
+        self.assertEqual(
+            int(upload["with"]["retention-days"]),
+            collect.RETENTION_DAYS["run-summary"],
+        )
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+        action = yaml.safe_load(
+            (COOK / "upload-evidence" / "action.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            action["runs"]["steps"][0]["with"]["if-no-files-found"], "error"
+        )
 
 
 def thales_data(age_hours=10, sha=SHA, rows=None):
@@ -679,6 +933,15 @@ class CheckHistoryTest(unittest.TestCase):
         new["runs"].append({"key": f"{REPO}#200.1", "run_id": 200, "attempt": 1})
         self.assertIsNone(self.check(new))
         self.assertIsNone(self.check(new, previous={"runs": []}))
+
+    def test_empty_history_is_not_published(self):
+        empty = collect.empty_history(REPO, [])
+        for previous in (None, {"runs": []}):
+            with self.subTest(previous=previous):
+                with self.assertRaisesRegex(collect.HistoryError, "nothing to publish"):
+                    collect.check_history(previous, empty, REPO)
+        manual_only = copy.deepcopy(stored())
+        self.assertIsNone(collect.check_history(None, manual_only, REPO))
 
     def test_lost_changed_or_duplicate_records_are_refused(self):
         lost = copy.deepcopy(stored())

@@ -16,8 +16,15 @@ its aggregate job, and the commit that verdict names.
 
 Network failures that may pass (timeouts, resets, 429 and 5xx answers) are
 retried; a run that still cannot be read is left out of the history, not
-recorded as invalid, so that the next collection reads it. A workflow path
-that does not exist yet has no runs.
+recorded as invalid, so that the next collection reads it. So is a run whose
+evidence GitHub does not serve yet: an artifact its job uploaded (the upload
+step succeeded, and it fails when there is nothing to upload) but that is not
+listed or not downloadable, while its retention has not passed. Records are
+never rewritten, so recording such a run as missing would be final. After
+the retention, the artifact is recorded as expired. An artifact whose upload
+step failed or never ran is missing, and a refused read (401, 403) stops the
+collection. A workflow path that does not exist yet has no runs; a source
+whose runs cannot be listed stops the collection.
 
 A publisher that keeps the history on a branch reads it with seed(): only a
 branch that does not exist, in a repository that can be read, starts a new
@@ -26,7 +33,7 @@ then proves that the new history keeps every earlier record unchanged and,
 for a publication triggered by a run, that it holds that run.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import io
 import ipaddress
@@ -62,10 +69,22 @@ MAX_HISTORY_BYTES = 64 * 1024 * 1024
 HISTORY_PATH = "data/history.json"
 CONCLUSIONS = ("success", "failure", "cancelled", "skipped", "timed_out")
 CONCLUSIONS += ("action_required", "neutral", "stale", "startup_failure")
+# The steps that upload the evidence, as the tier workflows name them, and how
+# long their artifacts are kept (retention-days).
+UPLOAD_STEPS = {
+    "bundle": "Upload available evidence, including failures",
+    "run-summary": "Upload the run summary",
+}
+RETENTION_DAYS = {"bundle": 14, "run-summary": 90}
+EVIDENCE_JOB = re.compile(r"(?:^|/ )Tier 2 evidence$")
 
 
 class TransientError(Exception):
     "A read that may succeed later: its run is left for the next collection."
+
+
+class AccessError(Exception):
+    "The token may not read what it must: nothing may be published."
 
 
 class HistoryError(Exception):
@@ -217,6 +236,59 @@ def seconds_between(start, end):
     return max(0, int((finish - begin).total_seconds()))
 
 
+def moment(value):
+    "A GitHub time stamp as an aware datetime, or None."
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def upload_step(job, kind):
+    "Conclusion of the step of `job` that uploads `kind` evidence, or None."
+    for step in (job or {}).get("steps") or []:
+        if isinstance(step, dict) and step.get("name") == UPLOAD_STEPS[kind]:
+            return step.get("conclusion") or step.get("status")
+    return None
+
+
+def retained(run, kind, now):
+    "Whether an artifact of `run` may still be served."
+    ended = moment(run.get("updated_at") or run.get("created_at"))
+    return ended is not None and now - ended < timedelta(days=RETENTION_DAYS[kind])
+
+
+def absent(run, job, kind, name, now):
+    """(problem, reason) of an artifact the run does not list, or
+    TransientError while an artifact that was uploaded may still appear."""
+    step = upload_step(job, kind)
+    stopped = ("cancelled", "skipped")  # their status needs no evidence
+    if (
+        step == "success"
+        and (job or {}).get("conclusion") not in stopped
+        and run.get("conclusion") not in stopped
+    ):
+        if retained(run, kind, now):
+            raise TransientError(f"{name} was uploaded but is not listed yet")
+        return "expired", (
+            f"{name} not listed after its {RETENTION_DAYS[kind]}-day retention"
+        )
+    return "missing", f"no artifact {name} (upload step {step or 'not run'})"
+
+
+def refused(error, run, kind, name, now):
+    """(problem, reason) of a listed artifact whose download was answered
+    with an HTTP error; AccessError or TransientError when that is not final."""
+    if error.code in (401, 403):
+        raise AccessError(f"cannot read {name}: HTTP {error.code}")
+    if error.code == 410 or (error.code == 404 and not retained(run, kind, now)):
+        return "expired", f"{name} expired: HTTP {error.code}"
+    if error.code == 404:
+        raise TransientError(f"{name} is listed but not served yet (HTTP 404)")
+    return "invalid", f"unreadable evidence: HTTP {error.code}"
+
+
 def light_case(case, basis):
     "The fields of a test the dashboard shows."
     keys = ("suite", "test", "verdict", "compared", "mismatches", "reasons")
@@ -228,9 +300,40 @@ def light_case(case, basis):
     return light
 
 
-def profile_result(gh, repo, run, attempt, tier, job, artifact):
+def read_bundle(
+    gh, repo, run, scope, artifact, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """(summary, problem, reason) of a listed evidence artifact of `scope`,
+    (tier, target): the summary it holds, or why it cannot be used."""
+    tier, core = scope
+    name = f"{tier}-regression-{core}"
+    try:
+        data = gh.download(
+            f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip",
+            MAX_ARTIFACT_BYTES,
+        )
+    except urllib.error.HTTPError as error:
+        return (None, *refused(error, run, "bundle", name, now))
+    try:
+        summary = summary_from_zip(data)
+        source = summary.get("source") or {}
+        if summary["target"] != core or summary["tier"] != tier:
+            raise ValueError("summary of another target or tier")
+        if source.get("run_id") not in (None, run["id"]):
+            raise ValueError("summary of another run")
+        if source.get("run_attempt") not in (None, run.get("run_attempt") or 1):
+            raise ValueError("summary of another attempt")
+    except (OSError, ValueError, zipfile.BadZipFile) as err:
+        return None, "invalid", f"unreadable evidence: {err}"
+    return summary, None, None
+
+
+def profile_result(
+    gh, repo, run, tier, job, artifact, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     "One matrix job of a run, with the evidence its artifact holds."
     core = JOB_NAME.search(job["name"]).group("core")
+    name = f"{tier}-regression-{core}"
     result = {
         "target": core,
         "mode": JOB_NAME.search(job["name"]).group("mode"),
@@ -250,8 +353,8 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
     }
     summary, problem = None, None
     if artifact is None:
-        problem = "missing"
-        result["reasons"].append("no artifact")
+        problem, reason = absent(run, job, "bundle", name, now)
+        result["reasons"].append(reason)
     elif artifact.get("expired"):
         problem = "expired"
         result["reasons"].append("artifact expired before collection")
@@ -263,23 +366,11 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
             "size": artifact.get("size_in_bytes"),
             "url": f"{run['html_url']}/artifacts/{artifact['id']}",
         }
-        try:
-            data = gh.download(
-                f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip",
-                MAX_ARTIFACT_BYTES,
-            )
-            summary = summary_from_zip(data)
-            source = summary.get("source") or {}
-            if summary["target"] != core or summary["tier"] != tier:
-                raise ValueError("summary of another target or tier")
-            if source.get("run_id") not in (None, run["id"]):
-                raise ValueError("summary of another run")
-            if source.get("run_attempt") not in (None, attempt):
-                raise ValueError("summary of another attempt")
-        except (OSError, ValueError, zipfile.BadZipFile) as err:
-            problem = "invalid"
-            summary = None
-            result["reasons"].append(f"unreadable evidence: {err}")
+        summary, problem, reason = read_bundle(
+            gh, repo, run, (tier, core), artifact, now
+        )
+        if reason:
+            result["reasons"].append(reason)
     if summary:
         counts, totals = summary["counts"], summary.get("totals") or {}
         result.update(
@@ -317,18 +408,28 @@ def profile_result(gh, repo, run, attempt, tier, job, artifact):
     return result
 
 
-def run_summary(gh, repo, run, tier, artifacts):
+def run_summary(
+    gh, repo, run, tier, artifacts, jobs, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     "The run-level verdict a tier's aggregate job left, or the reason it is unusable."
     if tier not in RUN_SUMMARY:
         return None, None
     name, path = RUN_SUMMARY[tier]
     artifact = artifacts.get(name)
-    if artifact is None or artifact.get("expired"):
-        return None, f"no {name} artifact"
+    if artifact is None:
+        job = next(
+            (j for j in jobs if EVIDENCE_JOB.search(str(j.get("name", "")))), None
+        )
+        return None, absent(run, job, "run-summary", name, now)[1]
+    if artifact.get("expired"):
+        return None, f"{name} expired before collection"
     try:
         data = gh.download(
             f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip", MAX_ARTIFACT_BYTES
         )
+    except urllib.error.HTTPError as error:
+        return None, refused(error, run, "run-summary", name, now)[1]
+    try:
         result = rs.validate_run(json_from_zip(data, path))
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         return None, f"unreadable {name}: {error}"
@@ -341,8 +442,12 @@ def run_summary(gh, repo, run, tier, artifacts):
     }, None
 
 
-def collect_run(gh, repo, run, tier, workflow):
-    "History record of the latest attempt of a completed run."
+def collect_run(
+    gh, repo, run, tier, workflow, now=None
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """History record of the latest attempt of a completed run; TransientError
+    while its evidence cannot be read yet."""
+    now = now or datetime.now(timezone.utc)
     attempt = run.get("run_attempt") or 1
     jobs = gh.get(
         f"/repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs",
@@ -360,7 +465,13 @@ def collect_run(gh, repo, run, tier, workflow):
         if not match:
             continue
         artifact = artifacts.get(f"{tier}-regression-{match.group('core')}")
-        results.append(profile_result(gh, repo, run, attempt, tier, job, artifact))
+        results.append(profile_result(gh, repo, run, tier, job, artifact, now))
+    if (
+        not results
+        and run.get("conclusion") == "success"
+        and retained(run, "bundle", now)
+    ):
+        raise TransientError("a successful run without matrix jobs listed yet")
     shas = {r.get("dut_sha") for r in results if r.get("dut_sha")}
     targets = {r["target"] for r in results}
     planned = [
@@ -370,7 +481,7 @@ def collect_run(gh, repo, run, tier, workflow):
     problems = []
     if len(shas) > 1:
         problems.append("targets tested different commits")
-    aggregate, problem = run_summary(gh, repo, run, tier, artifacts)
+    aggregate, problem = run_summary(gh, repo, run, tier, artifacts, jobs, now)
     if problem:
         problems.append(problem)
     elif aggregate:
@@ -429,10 +540,16 @@ def parse_source(spec):
     return tier, path, branch or None
 
 
-def collect(gh, repo, sources, history, since=None, max_runs=30):
-    "Add the completed runs of `sources` missing from `history`."
+def collect(
+    gh, repo, sources, history, since=None, max_runs=30, now=None
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """Add the completed runs of `sources` missing from `history`.
+
+    Returns {"added": count, "deferred": runs left for later, with why,
+    "unlisted": sources whose runs could not be listed}.
+    """
     known = {record["key"] for record in history["runs"]}
-    added = 0
+    added, deferred, unlisted = 0, [], []
     for spec in sources:
         tier, path, branch = parse_source(spec)
         params = {"status": "completed", "per_page": max_runs}
@@ -449,7 +566,8 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
             print(f"warning: no workflow {path} in {repo} yet", file=sys.stderr)
             continue
         except TransientError as error:
-            print(f"warning: runs of {path} not listed: {error}", file=sys.stderr)
+            print(f"::error::runs of {path} not listed: {error}", file=sys.stderr)
+            unlisted.append(spec)
             continue
         for run in runs.get("workflow_runs", []):
             if run.get("path", path).split("@")[0] != path:
@@ -460,9 +578,22 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
             if key in known:
                 continue
             try:
-                record = collect_run(gh, repo, run, tier, path)
+                record = collect_run(gh, repo, run, tier, path, now)
             except TransientError as error:
                 print(f"warning: run {key} left for later: {error}", file=sys.stderr)
+                deferred.append(
+                    {
+                        "key": key,
+                        "tier": tier,
+                        "run_id": run["id"],
+                        "attempt": run.get("run_attempt") or 1,
+                        "trigger": trigger(run.get("event")),
+                        "conclusion": run.get("conclusion"),
+                        "created_at": run.get("created_at"),
+                        "url": run.get("html_url"),
+                        "reason": str(error),
+                    }
+                )
                 continue
             history["runs"].append(record)
             known.add(key)
@@ -474,7 +605,7 @@ def collect(gh, repo, sources, history, since=None, max_runs=30):
         # Only when runs were added: collecting the same runs again leaves the
         # history as it was, byte for byte, so that nothing is committed.
         history["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return added
+    return {"added": added, "deferred": deferred, "unlisted": unlisted}
 
 
 def empty_history(repo, sources):
@@ -579,8 +710,9 @@ def seed(gh, repo, branch, path=HISTORY_PATH):
 def check_history(previous, new, repo, expect_run=None, expect_conclusion=None):
     """Raise HistoryError unless `new` may replace `previous`.
 
-    Every earlier record must still be there, unchanged: a record is never
-    removed or rewritten to resolve a duplicate. For a publication triggered by
+    The new history holds at least one run, and every earlier record is still
+    there, unchanged: a record is never removed or rewritten to resolve a
+    duplicate. For a publication triggered by
     a run, `expect_run` ("RUN_ID.ATTEMPT") must be in the new history with the
     conclusion GitHub gave it (`expect_conclusion`), and only a successful run
     of the full matrix may be shown as passing. Returns the expected record.
@@ -589,6 +721,8 @@ def check_history(previous, new, repo, expect_run=None, expect_conclusion=None):
         new = parse_history(json.dumps(new), repo, [])
     except ValueError as error:
         raise HistoryError(f"new history is not valid: {error}") from error
+    if not new["runs"]:
+        raise HistoryError("the history holds no run: nothing to publish")
     records = {record["key"]: record for record in new["runs"]}
     for record in (previous or {}).get("runs", []):
         key = record.get("key")

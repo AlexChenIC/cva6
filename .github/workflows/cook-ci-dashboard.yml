@@ -146,8 +146,12 @@ jobs:
           if [[ -n "$SINCE" ]]; then
             args+=(--since "$SINCE")
           fi
+          # Fails when a source cannot be listed or a read is refused. Runs
+          # whose evidence is not served yet are left for a later build and
+          # named in pending.json; they are never recorded as missing.
           python3 .github/cook/dashboard/dashboard.py collect \
-            --repository "$REPOSITORY" --history "$history" "${args[@]}"
+            --repository "$REPOSITORY" --history "$history" "${args[@]}" \
+            --pending dashboard-data/pending.json
       - name: Check the history to publish
         env:
           REPOSITORY: ${{ github.repository }}
@@ -169,7 +173,8 @@ jobs:
         run: |
           python3 .github/cook/dashboard/dashboard.py render \
             --history dashboard-data/history.json \
-            --thales dashboard-data/thales.json --output site
+            --thales dashboard-data/thales.json \
+            --pending dashboard-data/pending.json --output site
           printf 'Runs in the history: %s\n' \
             "$(python3 -c 'import json; print(len(json.load(open("site/data/history.json"))["runs"]))')" \
             >> "$GITHUB_STEP_SUMMARY"
