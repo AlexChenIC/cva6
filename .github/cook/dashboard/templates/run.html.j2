@@ -1,6 +1,6 @@
 {% extends "base.html.j2" %}
 {% from "macros.html.j2" import badge, evidence, results_table %}
-{% block title %}{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Cook CI{% endblock %}
+{% block title %}{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Github Action Tier CI Dashboard{% endblock %}
 {% block home %}../index.html{% endblock %}
 {% block assets %}../{% endblock %}
 {% block body %}

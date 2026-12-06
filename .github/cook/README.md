@@ -163,7 +163,8 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
   Thales runs them with VCS on the UVM testbench without a live Spike
   comparison. If the data cannot be read the section says so; data older
   than 72 h is marked stale. No log, author or commit title is copied.
-- `render` writes `index.html`, laid out like the earlier engineering board:
+- `render` writes `index.html`, titled "CVA6 Github Action Tier CI Dashboard"
+  and laid out like the earlier engineering board:
   - three cards, **Tier 1**, **Tier 2** (the latest nightly; without one it
     says so and names the latest manual run, never in its place) and **Thales
     Reference** (whether its data could be read apart from whether its

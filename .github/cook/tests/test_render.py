@@ -602,9 +602,25 @@ class SiteTest(RenderCase):
             self.assertNotIn("javascript:", page)
             self.assertNotIn("<script", page)
 
+    def test_one_title_on_every_page(self):
+        "The home page, its header and footer and the browser title agree."
+        name = "CVA6 Github Action Tier CI Dashboard"
+        out = self.site()
+        index = (out / "index.html").read_text()
+        self.assertIn(f"<title>{name}</title>", index)
+        for page in [index] + [p.read_text() for p in (out / "runs").glob("*.html")]:
+            header = self.between(page, '<header class="navbar">', "</header>")
+            footer = self.between(page, "<footer>", "</footer>")
+            self.assertIn(f"<span>{name}</span>", header)
+            self.assertIn(f"<span>{name} · built by", footer)
+            self.assertNotIn("Cook CI", page)
+        # A run page keeps its run number in the browser title.
+        run = (out / "runs" / "200-1.html").read_text()
+        self.assertIn(f"<title>Tier 2 run 200.1 · {name}</title>", run)
+        self.assertIn("<h2>Tier 2 run 200, attempt 1</h2>", run)
+
     def test_modes_and_states_are_shown_as_text(self):
         run = self.page("runs/200-1.html")
-        self.assertIn("<title>Tier 2 run 200.1 · CVA6 Cook CI</title>", run)
         self.assertIn("tandem N/A (self-check)", run)
         self.assertIn("1/1 tests passed (1 executed, 0 failed)", run)
         self.assertIn("instructions compared with Spike", run)

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content=".github/cook/dashboard">
-<title>{% block title %}CVA6 Cook CI{% endblock %}</title>
+<title>{% block title %}CVA6 Github Action Tier CI Dashboard{% endblock %}</title>
 <style>
 /* The type, spacing and colours of the earlier CVA6 tier dashboard (Bootstrap
    5.3 values, measured on it), in plain CSS: no script, no framework, no web
@@ -185,13 +185,13 @@ footer a, footer code { color: #f8f9fa; }
 <header class="navbar">
   <a class="brand" href="{% block home %}index.html{% endblock %}">
     <img src="{% block assets %}{% endblock %}assets/openhw-landscape.svg" alt="OpenHW Foundation" height="32">
-    <span>CVA6 Cook CI Dashboard</span>
+    <span>CVA6 Github Action Tier CI Dashboard</span>
   </a>
   <span class="meta">Generated: {{ generated_at | when }}</span>
 </header>
 {% block body %}{% endblock %}
 <footer>
-  <span>CVA6 Cook CI Dashboard · built by <code>.github/cook/dashboard</code></span>
+  <span>CVA6 Github Action Tier CI Dashboard · built by <code>.github/cook/dashboard</code></span>
   <span>GitHub results and the Thales reference are shown side by side, never combined.</span>
 </footer>
 </body>
