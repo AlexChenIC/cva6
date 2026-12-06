@@ -581,6 +581,58 @@ class UnifiedReportTest(RepoRootTest):
                 ws.merge_pipeline(**change)
                 self.assert_verdict(ws, "incomplete", "not the tested")
 
+    # env values of any type, and the reason each one gives.
+    MALFORMED_ENV = (
+        ("f" * 40, "env is not a mapping (str)"),
+        (["x"], "env is not a mapping (list)"),
+        (7, "env is not a mapping (int)"),
+        ({"cva6": "f" * 40}, "env.cva6 is not a mapping (str)"),
+        ({"cva6": ["x"]}, "env.cva6 is not a mapping (list)"),
+        ({"cva6": 7}, "env.cva6 is not a mapping (int)"),
+        ({"cva6": True}, "env.cva6 is not a mapping (bool)"),
+        ({"cva6": None}, "env.cva6.sha is None, not the tested"),
+        ({"branch": "topic"}, "env.cva6.sha is None, not the tested"),
+        ({"cva6": {"sha": 7}}, "env.cva6.sha is 7, not the tested"),
+        ({"cva6": {"sha": ["x"]}}, "env.cva6.sha is ['x'], not the tested"),
+    )
+
+    def test_malformed_env_is_incomplete_with_its_reason(self):
+        "A type error in the report is a reason, never a crash or a pass."
+        for env, reason in self.MALFORMED_ENV:
+            with self.subTest(env=env):
+                ws = self.workspace()
+                ws.merge_pipeline(env=env)
+                self.assert_verdict(ws, "incomplete", reason)
+
+    def test_malformed_env_keeps_a_reported_failure(self):
+        for env, reason in self.MALFORMED_ENV:
+            with self.subTest(env=env):
+                ws = self.workspace()
+                jobs = ws.pipeline()["jobs"]
+                ws.merge_pipeline(
+                    env=env, status="fail", jobs_pass=0, label=f"0/{len(jobs)} PASS"
+                )
+                summary = self.assert_verdict(ws, "fail", reason)
+                self.assertTrue(
+                    any(
+                        "Cook's unified report: 'fail'" in r for r in summary["reasons"]
+                    )
+                )
+
+    def test_any_type_in_a_report_field_is_judged(self):
+        "Each field of a passing report set to any other type: never a pass."
+        for field in ("sha", "status", "jobs_pass", "jobs_total", "jobs", "env"):
+            for value in ("x", ["x"], {"x": 1}, 7, True, None):
+                with self.subTest(field=field, value=value):
+                    ws = self.workspace()
+                    ws.merge_pipeline(**{field: value})
+                    summary = ws.summarize()
+                    # Without env the report names its commit in sha only.
+                    expected = (
+                        "pass" if (field, value) == ("env", None) else "incomplete"
+                    )
+                    self.assertEqual(summary["verdict"], expected, summary["reasons"])
+
     def test_inconsistent_counts_are_incomplete(self):
         for change, reason in (
             ({"jobs_total": 99}, "counts 99 jobs"),

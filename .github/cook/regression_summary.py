@@ -371,9 +371,20 @@ def check_pipeline(root, dut_sha):
     commits = {"sha": report.get("sha")}
     env = report.get("env")
     if env is not None:
-        commits["env.cva6.sha"] = (
-            (env if isinstance(env, dict) else {}).get("cva6") or {}
-        ).get("sha")
+        # Any type may be read from the YAML: a mapping is required to name a
+        # commit, and anything else proves nothing.
+        cva6 = env.get("cva6") if isinstance(env, dict) else None
+        if not isinstance(env, dict):
+            problems.append(
+                f"the unified Cook report env is not a mapping ({type(env).__name__})"
+            )
+        elif cva6 is not None and not isinstance(cva6, dict):
+            problems.append(
+                "the unified Cook report env.cva6 is not a mapping"
+                f" ({type(cva6).__name__})"
+            )
+        else:
+            commits["env.cva6.sha"] = (cva6 or {}).get("sha")
     for field, value in commits.items():
         if dut_sha and value != dut_sha:
             problems.append(
