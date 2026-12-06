@@ -64,9 +64,9 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
+    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@411b53695b664cd9fed71027a0378c44daee1121
     with:
-      ref: b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
+      ref: 411b53695b664cd9fed71027a0378c44daee1121
       since: "2026-12-04"
       history-branch: gh-pages-cook-stage2-data
       expected-run: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && format('{0}.{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || '' }}
@@ -312,7 +312,7 @@ jobs:
       - name: Checkout the dashboard code
         uses: actions/checkout@v7
         with:
-          ref: b31f33fe6c2a0404f1bf0eedd514e56e549dd99b
+          ref: 411b53695b664cd9fed71027a0378c44daee1121
           path: stage2-code
           persist-credentials: false
           sparse-checkout: |
