@@ -426,6 +426,14 @@ def run_summary(
         job = next(
             (j for j in jobs if EVIDENCE_JOB.search(str(j.get("name", "")))), None
         )
+        if (
+            job is None
+            and run.get("conclusion") == "success"
+            and retained(run, "bundle", now)
+        ):
+            # A successful run ran its summary job: neither that job nor its
+            # artifact is listed yet, like matrix jobs listed late.
+            raise TransientError(f"the run summary job and {name} are not listed yet")
         return None, absent(run, job, "run-summary", name, now)[1]
     if artifact.get("expired"):
         return None, f"{name} expired before collection"

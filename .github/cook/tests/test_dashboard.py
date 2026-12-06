@@ -130,7 +130,10 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
         self.unlisted = set()  # runs whose artifacts GitHub does not list yet
         self.refuse = {}  # artifact id -> HTTP status of its download
         self.flaky_listing = 0  # run listings that fail as transient first
-        self.hidden_jobs = {}  # run id -> targets whose matrix jobs are not listed yet
+        # run id -> targets whose matrix jobs, or ends of job names (such as
+        # "Tier 2 evidence"), that the jobs API does not list yet
+        self.hidden_jobs = {}
+        self.hidden_artifacts = {}  # run id -> artifact names not listed yet
 
     def add_run(
         self,
@@ -258,14 +261,22 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
                 "jobs": [
                     job
                     for job in self.jobs[(int(parts[-4]), int(parts[-2]))]
-                    if not any(f"{target} / " in job["name"] for target in hidden)
+                    if not any(
+                        f"{target} / " in job["name"] or job["name"].endswith(target)
+                        for target in hidden
+                    )
                 ]
             }
         if path.endswith("/artifacts"):
             run_id = int(path.split("/")[-2])
             if run_id in self.unlisted:
                 return {"total_count": 0, "artifacts": []}
-            return {"artifacts": self.artifacts[run_id]}
+            hidden = self.hidden_artifacts.get(run_id, ())
+            return {
+                "artifacts": [
+                    a for a in self.artifacts[run_id] if a["name"] not in hidden
+                ]
+            }
         raise AssertionError(path)
 
     def download(self, path, _limit):

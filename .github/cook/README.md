@@ -154,8 +154,10 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
 - A run is checked against its plan: the fixed matrix of Tier 1, or the
   profiles its aggregate job planned for Tier 2 (from `tier2-run-summary`), so
   a manual run of two profiles is a complete subset. While some planned matrix
-  jobs are listed and others are not yet, the run is left for later in the
-  same way; it is never kept as a partial matrix. After the 14-day retention,
+  jobs are listed and others are not yet, or a successful Tier 2 run lists
+  neither its summary job nor `tier2-run-summary` yet, the run is left for
+  later in the same way; it is never kept as a partial or incomplete run. A
+  failed run is recorded as failed at once. After the 14-day retention,
   a planned target whose job was never listed is recorded as missing. A job
   outside the plan, or a run summary that names no plan, is never a pass.
 - `thales` reads the latest pipeline of `main` from the public Thales dashboard
