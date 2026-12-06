@@ -169,9 +169,10 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
     says so and names the latest manual run, never in its place) and **Thales
     Reference** (whether its data could be read apart from whether its
     pipeline passed), each with one badge and the targets that did not pass;
-  - the coverage matrix of each tier: targets by test group, each cell the
-    worst state of its tests with passed/planned and a link to the target,
-    and the per-test matrix below it;
+  - the coverage matrix of each tier: targets by the test groups the run
+    selected, each cell the worst state of its tests with passed/planned and
+    a link to the target, and the per-test matrix below it; the legend of
+    each table lists the states its cells show;
   - the trends of the last 20 full-matrix runs, one chart per tier: pass rate
     (passed over planned tests, left axis) and wall clock (minutes, right
     axis). Only a run that gave every planned test a verdict has a rate; a

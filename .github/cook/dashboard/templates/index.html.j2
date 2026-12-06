@@ -82,7 +82,7 @@
         {% endif %}
       </p>
       <div class="legend"><span>Legend:</span>
-        {% for state in ("pass", "fail", "unproven", "missing", "unselected") %}<span><span class="cell {{ state }}">{{ cells[state][0] }}</span>{{ cells[state][1] }}</span>{% endfor %}
+        {% for state in o.legend %}<span><span class="cell {{ state }}">{{ cells[state][0] }}</span>{{ cells[state][1] }}</span>{% endfor %}
       </div>
       <div class="scroll"><table class="overview">
         <thead><tr><th>Target</th>{% for s in o.suites %}<th class="col">{{ s }}</th>{% endfor %}<th class="col">Result</th></tr></thead>

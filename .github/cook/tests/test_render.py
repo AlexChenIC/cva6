@@ -511,6 +511,129 @@ class OverviewAndTrendTest(RenderCase):
         self.assertNotIn("400-1", page)
 
 
+class LegendTest(RenderCase):
+    """Each table of the coverage matrix explains the states it shows, and
+    only those; the states keep their meaning."""
+
+    def samples(self):
+        "All green, a failure, missing evidence and no history at all."
+        green = list(self.history["runs"])
+        failed = self.record(200)
+        failed["results"][0]["cases"][0].update(verdict="fail", reasons=["boom"])
+        failed["results"][0].update(status="fail", passed=0, failed=1)
+        failed["status"] = "fail"
+        missing = self.record(200)
+        _, titlis, rv64 = missing["results"]
+        titlis.update(status="incomplete", passed=0, unproven=1)
+        titlis["cases"][0].update(verdict="unproven")
+        rv64.update(status="missing", cases=None, planned=None, passed=None)
+        missing["status"] = "missing"
+        return {
+            "all green": green,
+            "failure": [failed],
+            "missing evidence": [missing],
+            "empty history": [],
+        }
+
+    def tables(self, page):
+        "(tier, table, legend states, cell states) of the coverage matrix."
+        for tier, end in (("tier1", "panel panel-tier2"), ("tier2", "</section>")):
+            panel = self.between(page, f"panel panel-{tier}", end)
+            details = self.between(panel, '<details class="more">', "</details>")
+            yield (
+                tier,
+                "overview",
+                re.findall(
+                    r'class="cell (\w+)"',
+                    self.between(panel, "<span>Legend:</span>", "</div>"),
+                ),
+                re.findall(
+                    r'class="mcell (\w+)"',
+                    self.between(panel, '<table class="overview">', "</table>"),
+                ),
+            )
+            yield (
+                tier,
+                "per test",
+                re.findall(
+                    r'class="cell (\w+)"',
+                    self.between(details, '<div class="legend">', "</div>"),
+                ),
+                re.findall(
+                    r'class="cell (\w+)"',
+                    self.between(details, '<table class="matrix">', "</table>"),
+                ),
+            )
+
+    def legends(self, runs):
+        self.with_runs(*runs)
+        page = self.page()
+        found = {}
+        for tier, table, legend, cells in self.tables(page):
+            with self.subTest(tier=tier, table=table):
+                self.assertEqual(
+                    legend, [s for s in render.CELLS if s in set(cells)], cells
+                )
+                for state in legend:  # each state keeps its meaning
+                    self.assertIn(f"</span>{render.CELLS[state][1]}</span>", page)
+            found[(tier, table)] = legend
+        return found
+
+    def test_each_legend_is_the_states_its_table_shows(self):
+        for label, runs in self.samples().items():
+            with self.subTest(sample=label):
+                self.legends(runs)
+
+    def test_samples(self):
+        samples = self.samples()
+        green = self.legends(samples["all green"])
+        self.assertEqual(green[("tier1", "overview")], ["pass"])
+        self.assertEqual(green[("tier2", "overview")], ["pass"])
+        for legend in green.values():
+            self.assertFalse({"fail", "unproven", "missing"} & set(legend))
+        self.assertIn("excluded", green[("tier2", "per test")])
+        failure = self.legends(samples["failure"])
+        self.assertEqual(failure[("tier2", "overview")], ["pass", "fail"])
+        self.assertIn("fail", failure[("tier2", "per test")])
+        missing = self.legends(samples["missing evidence"])
+        self.assertEqual(
+            missing[("tier2", "overview")],
+            ["pass", "unproven", "missing", "unselected"],
+        )
+        empty = self.legends(samples["empty history"])
+        self.assertEqual(empty[("tier1", "overview")], ["missing", "unselected"])
+        self.assertTrue(
+            {"missing", "excluded", "na"} <= set(empty[("tier2", "per test")])
+        )
+        self.assertNotIn("excluded", empty[("tier1", "per test")])
+
+    def test_every_group_shown_has_a_selected_test_and_the_counts_hold(self):
+        for label, runs in self.samples().items():
+            with self.subTest(sample=label):
+                self.with_runs(*runs)
+                for m in render.view(self.history, self.thales, generated_at=NOW)[
+                    "matrices"
+                ]:
+                    o = m["overview"]
+                    for column, suite in enumerate(o["suites"]):
+                        self.assertTrue(
+                            any(
+                                row["cells"][column]["state"] != "unselected"
+                                for row in o["rows"]
+                            ),
+                            suite,
+                        )
+                    counted = render.card(m["run"]) if m["run"] else None
+                    self.assertEqual(
+                        (o["passed"], o["planned"]),
+                        (
+                            (counted["passed"], counted["planned"])
+                            if counted
+                            else (0, 0)
+                        ),
+                    )
+
+
 class SiteTest(RenderCase):
     "Run pages, data files and what the pages may load."
 

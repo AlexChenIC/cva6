@@ -301,15 +301,22 @@ def matrix(tier, label, run, columns):
                 )
             lines.append({"test": name, "cells": line})
         body.append({"suite": suite, "rows": lines})
-    legend = [state for state in CELLS if tier == "tier2" or state != "excluded"]
     return {
         "tier": tier,
         "label": label,
         "run": run,
         "columns": heads,
         "groups": body,
-        "legend": legend,
+        "legend": legend(
+            cell for group in body for line in group["rows"] for cell in line["cells"]
+        ),
     }
+
+
+def legend(cells):
+    "The states of the cells a table shows, in the order of CELLS."
+    shown_states = {cell["state"] for cell in cells}
+    return [state for state in CELLS if state in shown_states]
 
 
 def trend_point(record, planned_by_target):
@@ -598,6 +605,8 @@ def overview(tier, run, columns):
                 "cells": cells,
             }
         )
+    # A test group is shown when a target selects a test of it in this run.
+    suites = [s for s in suites if any(s in row["cells"] for row in rows)]
     for row in rows:
         row["cells"] = [
             row["cells"].get(suite)
@@ -614,6 +623,7 @@ def overview(tier, run, columns):
     return {
         "suites": suites,
         "rows": rows,
+        "legend": legend(cell for row in rows for cell in row["cells"]),
         "passed": counted["passed"],
         "planned": counted["planned"],
     }
