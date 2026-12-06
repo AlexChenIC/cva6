@@ -35,7 +35,7 @@ jobs:
     if: github.repository == 'AlexChenIC/cva6'
     permissions:
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@411b53695b664cd9fed71027a0378c44daee1121
+    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@420ea9c7ec6df56a70c34bf677420be74ad9ad5f
     with:
-      ref: 411b53695b664cd9fed71027a0378c44daee1121
+      ref: 420ea9c7ec6df56a70c34bf677420be74ad9ad5f
       trigger: ${{ github.event_name == 'schedule' && 'nightly' || 'manual' }}
