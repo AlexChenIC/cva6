@@ -96,15 +96,24 @@ def archive(data, name="ci-results/regression-summary.json"):
     return out.getvalue()
 
 
-def run_summary(verdict="pass", sha=SHA):
-    "tier2-run-summary.json of an aggregate job."
+def run_summary(verdict="pass", sha=SHA, targets=tuple(TARGETS)):
+    "tier2-run-summary.json of an aggregate job that planned `targets`."
     return {
         "schema": RUN_SCHEMA,
         "schema_version": 2,
         "execute_result": "success" if verdict == "pass" else "failure",
         "planned_sha": SHA,
         "dut_sha": sha if verdict == "pass" else None,
-        "profiles": [],
+        "profiles": [
+            {
+                "profile": f"tier2-{TARGETS[target][0]}",
+                "target": target,
+                "mode": TARGETS[target][1],
+                "artifact": f"tier2-regression-{target}",
+                "status": verdict,
+            }
+            for target in targets
+        ],
         "verdict": verdict,
         "reasons": [] if verdict == "pass" else ["tier2-rv64: fail"],
     }
@@ -121,6 +130,7 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
         self.unlisted = set()  # runs whose artifacts GitHub does not list yet
         self.refuse = {}  # artifact id -> HTTP status of its download
         self.flaky_listing = 0  # run listings that fail as transient first
+        self.hidden_jobs = {}  # run id -> targets whose matrix jobs are not listed yet
 
     def add_run(
         self,
@@ -196,7 +206,10 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
                     c == "success" and isinstance(d, dict) and d["verdict"] == "pass"
                     for c, d in (results or {}).values()
                 )
-                aggregate = run_summary("pass" if green else "fail")
+                # The plan of the run: the targets it has results for.
+                aggregate = run_summary(
+                    "pass" if green else "fail", targets=tuple(results or {})
+                )
             aid = run_id * 10 + 9
             artifacts.append({"id": aid, "name": "tier2-run-summary", "expired": False})
             self.blobs[aid] = archive(aggregate, "tier2-run-summary.json")
@@ -216,6 +229,14 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
         self.jobs[(run_id, attempt)] = jobs
         self.artifacts[run_id] = artifacts
 
+    def touch(self):
+        """Runs that ended an hour ago: for the command line, which judges
+        retention against the clock of the machine."""
+        ended = datetime.now(timezone.utc) - timedelta(hours=1)
+        for runs in self.runs.values():
+            for run in runs:
+                run["updated_at"] = ended.isoformat(timespec="seconds")
+
     def get(self, path, **params):
         if path.endswith("/runs") and "/workflows/" in path:
             name = path.split("/workflows/")[1].split("/")[0]
@@ -232,7 +253,14 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
             return {"workflow_runs": runs}
         if "/attempts/" in path:
             parts = path.split("/")
-            return {"jobs": self.jobs[(int(parts[-4]), int(parts[-2]))]}
+            hidden = self.hidden_jobs.get(int(parts[-4]), ())
+            return {
+                "jobs": [
+                    job
+                    for job in self.jobs[(int(parts[-4]), int(parts[-2]))]
+                    if not any(f"{target} / " in job["name"] for target in hidden)
+                ]
+            }
         if path.endswith("/artifacts"):
             run_id = int(path.split("/")[-2])
             if run_id in self.unlisted:
@@ -371,18 +399,22 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(run["results"], [])
 
     def test_subset_and_nightly(self):
+        "A run that chose two profiles is a subset; one that lists two of three is not."
         gh = FakeGitHub()
+        gh.add_run(100, TIER2, tier="tier2", event="schedule", results=passing("tier2"))
+        gh.hidden_jobs[100] = {"summit_titlis"}
         gh.add_run(
-            100,
+            101,
             TIER2,
             tier="tier2",
-            event="schedule",
-            results=passing("tier2", skip=("summit_titlis",)),
+            results=passing("tier2", run_id=101, skip=("summit_titlis",)),
         )
-        run = self.history(gh, f"tier2:{TIER2}@main")["runs"][0]
-        self.assertEqual(run["trigger"], "nightly")
-        self.assertEqual(run["matrix"], "subset")
-        self.assertEqual(run["status"], "pass")
+        with contextlib.redirect_stderr(io.StringIO()):
+            runs = self.history(gh, f"tier2:{TIER2}@main")["runs"]
+        self.assertEqual(
+            [(r["run_id"], r["trigger"], r["matrix"], r["status"]) for r in runs],
+            [(101, "manual", "subset", "pass")],
+        )
 
     def test_tier2_needs_its_run_summary(self):
         cases = {
@@ -641,6 +673,7 @@ class EvidenceDelayTest(unittest.TestCase):
     def test_cli_does_not_write_when_a_source_cannot_be_listed(self):
         gh = FakeGitHub()
         self.nightly(gh)
+        gh.touch()
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "history.json"
             pending = Path(tmp) / "pending.json"

@@ -99,8 +99,8 @@ gaps, and the TestHarness answers fewer addresses than the UVM memory model.
 ## Running Tier 2
 
 - Manually: run `cook-tier2-regression` with no input for all profiles, or with
-  `profiles` (comma-separated) to localize a problem. A partial run is shown as
-  a subset on the dashboard.
+  `profiles` (comma-separated) to localize a problem. Such a run is shown as a
+  subset on the dashboard, and it passes when the profiles it chose pass.
 - Nightly: add a schedule to `cook-tier2-regression.yml` on the default branch,
 
   ```yaml
@@ -151,6 +151,13 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
   cancelled. A 401 or 403 stops the build: a refused read is not evidence. A
   source that cannot be listed fails `collect`, so the page is never silently
   stale.
+- A run is checked against its plan: the fixed matrix of Tier 1, or the
+  profiles its aggregate job planned for Tier 2 (from `tier2-run-summary`), so
+  a manual run of two profiles is a complete subset. While some planned matrix
+  jobs are listed and others are not yet, the run is left for later in the
+  same way; it is never kept as a partial matrix. After the 14-day retention,
+  a planned target whose job was never listed is recorded as missing. A job
+  outside the plan, or a run summary that names no plan, is never a pass.
 - `thales` reads the latest pipeline of `main` from the public Thales dashboard
   data: per target, the UVM testlist results and the state of each tier test.
   Thales runs them with VCS on the UVM testbench without a live Spike

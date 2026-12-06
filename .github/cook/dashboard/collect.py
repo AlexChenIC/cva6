@@ -26,6 +26,12 @@ step failed or never ran is missing, and a refused read (401, 403) stops the
 collection. A workflow path that does not exist yet has no runs; a source
 whose runs cannot be listed stops the collection.
 
+A run is checked against its plan: the fixed matrix of Tier 1, or the
+profiles the aggregate job of a Tier 2 run planned (a manual run may choose
+some of them). While some planned matrix jobs of a run are listed and others
+are not yet, the run is left for later, as above, so that it is never kept
+as a partial matrix; after the retention, the jobs never listed are missing.
+
 A publisher that keeps the history on a branch reads it with seed(): only a
 branch that does not exist, in a repository that can be read, starts a new
 history; any other failure to read it stops the publication. check_history()
@@ -433,13 +439,67 @@ def run_summary(
         result = rs.validate_run(json_from_zip(data, path))
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         return None, f"unreadable {name}: {error}"
+    profiles = result.get("profiles")
+    targets = (
+        [entry["target"] for entry in profiles]
+        if isinstance(profiles, list)
+        and profiles
+        and all(
+            isinstance(entry, dict) and isinstance(entry.get("target"), str)
+            for entry in profiles
+        )
+        else None
+    )
     return {
         "verdict": result["verdict"],
         "dut_sha": result.get("dut_sha"),
         "planned_sha": result.get("planned_sha"),
+        # The targets the plan of the run gave its matrix, as aggregate saw it.
+        "targets": targets,
         "reasons": [str(reason) for reason in result.get("reasons", [])][:20],
         "url": f"{run['html_url']}/artifacts/{artifact['id']}",
     }, None
+
+
+def unlisted_result(target, tier):
+    "A planned target whose matrix job was never listed: no evidence."
+    profiles = REGRESSION_CONFIG["profiles"]
+    profile = next(
+        (
+            p
+            for p in REGRESSION_CONFIG["tiers"][tier]
+            if profiles[p]["target"] == target
+        ),
+        None,
+    )
+    tandem = profile is not None and profiles[profile]["tandem_enabled"]
+    # The fields of profile_result(), without a job, an artifact or evidence.
+    return {
+        "target": target,
+        "mode": "live Spike" if tandem else "self-check",
+        "status": "missing",
+        "reasons": ["planned, but no matrix job of this target was listed"],
+        **dict.fromkeys(
+            ("job", "job_conclusion", "job_url", "seconds", "artifact")
+            + ("profile", "planned", "executed", "passed", "failed", "missing")
+            + ("unproven", "tandem", "compared", "mismatches", "cook_jobs")
+            + ("dut_sha", "tools", "suites", "cases", "evidence_version")
+        ),
+    }
+
+
+def matrix_plan(tier, planned, aggregate, problems):
+    """Targets the matrix of a run had to run: Tier 1's fixed matrix, or the
+    targets the aggregate job of a Tier 2 run planned, which a manual run may
+    choose. None when that plan cannot be read, and such a run never passes."""
+    if tier not in RUN_SUMMARY:
+        return list(planned)
+    if aggregate is None:
+        return None  # the run summary is missing or unreadable: a problem already
+    if not aggregate.get("targets"):
+        problems.append("the run summary names no planned target")
+        return None
+    return list(aggregate["targets"])
 
 
 def collect_run(
@@ -489,6 +549,24 @@ def collect_run(
             problems.append(f"run summary {aggregate['verdict']}")
         elif shas != {aggregate["dut_sha"]}:
             problems.append("run summary names another commit than the targets")
+    plan = matrix_plan(tier, planned, aggregate, problems)
+    if plan is not None:
+        unseen = [target for target in plan if target not in targets]
+        extra = sorted(targets - set(plan))
+        if extra:
+            problems.append(f"matrix job(s) outside the plan: {', '.join(extra)}")
+        if results and unseen and run.get("conclusion") not in ("cancelled", "skipped"):
+            # Its other jobs are listed: these jobs exist but are not listed
+            # yet, and recording the run now would keep it partial for good.
+            if retained(run, "bundle", now):
+                raise TransientError(
+                    f"planned matrix job(s) not listed yet: {', '.join(unseen)}"
+                )
+            problems.append(
+                f"no matrix job listed for planned target(s) {', '.join(unseen)}"
+            )
+            results += [unlisted_result(target, tier) for target in unseen]
+            targets |= set(unseen)
     dut_sha = next(iter(shas)) if len(shas) == 1 else None
     if aggregate and aggregate["dut_sha"] and aggregate["dut_sha"] != dut_sha:
         dut_sha = None
@@ -499,7 +577,12 @@ def collect_run(
         "status": status,
         "problems": problems,
         "aggregate": aggregate,
-        "matrix": "full" if targets >= set(planned) else "subset",
+        "matrix": (
+            "full"
+            if set(plan if plan is not None else targets) >= set(planned)
+            else "subset"
+        ),
+        "planned_targets": plan,
         "key": f"{repo}#{run['id']}.{attempt}",
         "repository": repo,
         "workflow": workflow,
