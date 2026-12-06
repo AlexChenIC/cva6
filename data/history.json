@@ -11,8 +11,691 @@
   ],
   "note": "Completed GitHub Actions runs of these workflow paths; one record per run attempt, from its regression-summary.json."
  },
- "updated_at": "2026-12-06T19:53:41+00:00",
+ "updated_at": "2026-12-06T20:58:11+00:00",
  "runs": [
+  {
+   "status": "pass",
+   "problems": [],
+   "aggregate": {
+    "verdict": "pass",
+    "dut_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+    "planned_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+    "targets": [
+     "fpga_linux_cv32a6",
+     "summit_titlis",
+     "profile_rva20s64"
+    ],
+    "reasons": [],
+    "url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/artifacts/16008922653"
+   },
+   "matrix": "full",
+   "planned_targets": [
+    "fpga_linux_cv32a6",
+    "summit_titlis",
+    "profile_rva20s64"
+   ],
+   "key": "AlexChenIC/cva6#47695343297.1",
+   "repository": "AlexChenIC/cva6",
+   "workflow": ".github/workflows/fork-only-cook-stage2-nightly.yml",
+   "workflow_name": "fork-only-cook-stage2-nightly",
+   "run_id": 47695343297,
+   "attempt": 1,
+   "url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297",
+   "event": "workflow_dispatch",
+   "trigger": "manual",
+   "tier": "tier2",
+   "branch": "master",
+   "head_sha": "09274cb346ae0f27cf0105e6b006836ac91fabfa",
+   "dut_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+   "created_at": "2026-12-06T20:04:44Z",
+   "updated_at": "2026-12-06T20:57:56Z",
+   "conclusion": "success",
+   "runner_seconds": 8384,
+   "results": [
+    {
+     "target": "fpga_linux_cv32a6",
+     "mode": "live Spike",
+     "job": "tier2 / fpga_linux_cv32a6 / live Spike",
+     "job_conclusion": "success",
+     "job_url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/job/146227202845",
+     "seconds": 3128,
+     "artifact": {
+      "name": "tier2-regression-fpga_linux_cv32a6",
+      "id": 16008543904,
+      "digest": "sha256:6d38f4c2c98d3901fbce6ed2c244551f0e7c4ac00def1bb7d6469e570256a1c4",
+      "size": 373849,
+      "url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/artifacts/16008543904"
+     },
+     "status": "pass",
+     "reasons": [],
+     "profile": "tier2-rv32-scalar",
+     "planned": 12,
+     "executed": 12,
+     "passed": 12,
+     "failed": 0,
+     "missing": 0,
+     "unproven": 0,
+     "tandem": true,
+     "compared": 10760,
+     "mismatches": 0,
+     "cook_jobs": {
+      "passed": 25,
+      "total": 25
+     },
+     "dut_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+     "tools": {
+      "gcc": "riscv32-unknown-elf-gcc ('riscv32-embecosm-ubuntu2204-gcc13.2.0') 13.2.0",
+      "verilator": "Verilator 5.050 2026-07-01 rev v5.050",
+      "validation_mode": "live-tandem",
+      "reference_model": "vendor-spike"
+     },
+     "suites": [
+      {
+       "name": "basic",
+       "source": "verif/tests/base_rv32_p.yaml",
+       "basis": "thales-observed",
+       "planned": 5,
+       "batch": "5/5 PASS"
+      },
+      {
+       "name": "integer-extra",
+       "source": "verif/tests/testlist_riscv-tests-cv32a60x-p.yaml",
+       "basis": "project-added",
+       "planned": 3,
+       "batch": "3/3 PASS"
+      },
+      {
+       "name": "endianness",
+       "source": "verif/tests/base_le.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "load-store",
+       "source": "verif/tests/base_rv32_p.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "atomics",
+       "source": "verif/tests/base_rv32_amo_p.yaml",
+       "basis": "thales-observed",
+       "planned": 2,
+       "batch": "2/2 PASS"
+      }
+     ],
+     "cases": [
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-add_0",
+       "verdict": "pass",
+       "compared": 502,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 28,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-lw_0",
+       "verdict": "pass",
+       "compared": 304,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 21,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-sw_0",
+       "verdict": "pass",
+       "compared": 527,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 30,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-beq_0",
+       "verdict": "pass",
+       "compared": 328,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 22,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-jal_0",
+       "verdict": "pass",
+       "compared": 92,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 14,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-sub_0",
+       "verdict": "pass",
+       "compared": 494,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 27,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-xor_0",
+       "verdict": "pass",
+       "compared": 524,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 30,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-sll_0",
+       "verdict": "pass",
+       "compared": 530,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 30,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "endianness",
+       "test": "mbe_ro_zero_0",
+       "verdict": "pass",
+       "compared": 547,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 31,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "load-store",
+       "test": "false_4k_alias_0",
+       "verdict": "pass",
+       "compared": 525,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 29,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "atomics",
+       "test": "rv32ua-p-amomax_w_0",
+       "verdict": "pass",
+       "compared": 102,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 15,
+       "march": "rv32imac_zicsr_zifencei"
+      },
+      {
+       "suite": "atomics",
+       "test": "rv32ua-p-lrsc_0",
+       "verdict": "pass",
+       "compared": 6285,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 245,
+       "march": "rv32imac_zicsr_zifencei"
+      }
+     ],
+     "evidence_version": 3
+    },
+    {
+     "target": "summit_titlis",
+     "mode": "live Spike",
+     "job": "tier2 / summit_titlis / live Spike",
+     "job_conclusion": "success",
+     "job_url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/job/146227202864",
+     "seconds": 2778,
+     "artifact": {
+      "name": "tier2-regression-summit_titlis",
+      "id": 16008514433,
+      "digest": "sha256:fe33fd1d315db37f470a67448f5bfefcfdefc1be540fc6b0e84aec5a976c8dbc",
+      "size": 348907,
+      "url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/artifacts/16008514433"
+     },
+     "status": "pass",
+     "reasons": [],
+     "profile": "tier2-rv32-superscalar",
+     "planned": 11,
+     "executed": 11,
+     "passed": 11,
+     "failed": 0,
+     "missing": 0,
+     "unproven": 0,
+     "tandem": true,
+     "compared": 4488,
+     "mismatches": 0,
+     "cook_jobs": {
+      "passed": 24,
+      "total": 24
+     },
+     "dut_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+     "tools": {
+      "gcc": "riscv32-unknown-elf-gcc ('riscv32-embecosm-ubuntu2204-gcc13.2.0') 13.2.0",
+      "verilator": "Verilator 5.050 2026-07-01 rev v5.050",
+      "validation_mode": "live-tandem",
+      "reference_model": "vendor-spike"
+     },
+     "suites": [
+      {
+       "name": "basic",
+       "source": "verif/tests/base_rv32_p.yaml",
+       "basis": "thales-observed",
+       "planned": 5,
+       "batch": "5/5 PASS"
+      },
+      {
+       "name": "integer-extra",
+       "source": "verif/tests/testlist_riscv-tests-cv32a60x-p.yaml",
+       "basis": "project-added",
+       "planned": 3,
+       "batch": "3/3 PASS"
+      },
+      {
+       "name": "endianness",
+       "source": "verif/tests/base_le.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "load-store",
+       "source": "verif/tests/base_rv32_p.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "misaligned-fetch",
+       "source": "verif/tests/base_rv32_ma_fetch.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      }
+     ],
+     "cases": [
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-add_0",
+       "verdict": "pass",
+       "compared": 500,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 28,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-lw_0",
+       "verdict": "pass",
+       "compared": 302,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 21,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-sw_0",
+       "verdict": "pass",
+       "compared": 525,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 28,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-beq_0",
+       "verdict": "pass",
+       "compared": 326,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 22,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "rv32ui-p-jal_0",
+       "verdict": "pass",
+       "compared": 90,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 13,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-sub_0",
+       "verdict": "pass",
+       "compared": 492,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 27,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-xor_0",
+       "verdict": "pass",
+       "compared": 522,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 28,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "integer-extra",
+       "test": "rv32ui-p-sll_0",
+       "verdict": "pass",
+       "compared": 528,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "project-added",
+       "end": "SUCCESS",
+       "seconds": 29,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "endianness",
+       "test": "mbe_ro_zero_0",
+       "verdict": "pass",
+       "compared": 547,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 29,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "load-store",
+       "test": "false_4k_alias_0",
+       "verdict": "pass",
+       "compared": 525,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 28,
+       "march": "rv32imc_zicsr_zifencei"
+      },
+      {
+       "suite": "misaligned-fetch",
+       "test": "rv32mi-p-ma_fetch_0",
+       "verdict": "pass",
+       "compared": 131,
+       "mismatches": 0,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "SUCCESS",
+       "seconds": 14,
+       "march": "rv32imc_zicsr_zifencei"
+      }
+     ],
+     "evidence_version": 3
+    },
+    {
+     "target": "profile_rva20s64",
+     "mode": "self-check",
+     "job": "tier2 / profile_rva20s64 / self-check",
+     "job_conclusion": "success",
+     "job_url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/job/146227202769",
+     "seconds": 2478,
+     "artifact": {
+      "name": "tier2-regression-profile_rva20s64",
+      "id": 16008633106,
+      "digest": "sha256:a3ace4626ae4c16ad47af0b62f25d17f7753279bb8d43e85bbc36ce70a2ca5d9",
+      "size": 274075,
+      "url": "https://github.com/AlexChenIC/cva6/actions/runs/47695343297/artifacts/16008633106"
+     },
+     "status": "pass",
+     "reasons": [],
+     "profile": "tier2-rv64",
+     "planned": 11,
+     "executed": 11,
+     "passed": 11,
+     "failed": 0,
+     "missing": 0,
+     "unproven": 0,
+     "tandem": false,
+     "compared": null,
+     "mismatches": null,
+     "cook_jobs": {
+      "passed": 24,
+      "total": 24
+     },
+     "dut_sha": "420ea9c7ec6df56a70c34bf677420be74ad9ad5f",
+     "tools": {
+      "gcc": "riscv32-unknown-elf-gcc ('riscv32-embecosm-ubuntu2204-gcc13.2.0') 13.2.0",
+      "verilator": "Verilator 5.050 2026-07-01 rev v5.050",
+      "validation_mode": "rtl-only",
+      "reference_model": null
+     },
+     "suites": [
+      {
+       "name": "basic",
+       "source": "verif/tests/base_rv64_p.yaml",
+       "basis": "thales-observed",
+       "planned": 2,
+       "batch": "2/2 PASS"
+      },
+      {
+       "name": "base-extra",
+       "source": "verif/tests/base_rv64_p.yaml",
+       "basis": "thales-observed",
+       "planned": 5,
+       "batch": "5/5 PASS"
+      },
+      {
+       "name": "misaligned-fetch",
+       "source": "verif/tests/base_rv64_ma_fetch.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "endianness",
+       "source": "verif/tests/base_le.yaml",
+       "basis": "thales-observed",
+       "planned": 1,
+       "batch": "1/1 PASS"
+      },
+      {
+       "name": "atomics",
+       "source": "verif/tests/base_rv64_amo_p.yaml",
+       "basis": "thales-observed",
+       "planned": 2,
+       "batch": "2/2 PASS"
+      }
+     ],
+     "cases": [
+      {
+       "suite": "basic",
+       "test": "alu_chain_test_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "basic",
+       "test": "fence_i_smc_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "base-extra",
+       "test": "rv64ui-p-add_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 11,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "base-extra",
+       "test": "rv64ui-p-lw_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "base-extra",
+       "test": "rv64ui-p-sw_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "base-extra",
+       "test": "rv64ui-p-beq_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "base-extra",
+       "test": "rv64ui-p-jal_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "misaligned-fetch",
+       "test": "rv64mi-p-ma_fetch_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "endianness",
+       "test": "mbe_ro_zero_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 11,
+       "march": "rv64imc_zicsr_zifencei"
+      },
+      {
+       "suite": "atomics",
+       "test": "rv64ua-p-amomax_d_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 10,
+       "march": "rv64imac_zicsr_zifencei"
+      },
+      {
+       "suite": "atomics",
+       "test": "rv64ua-p-lrsc_0",
+       "verdict": "pass",
+       "compared": null,
+       "mismatches": null,
+       "reasons": [],
+       "basis": "thales-observed",
+       "end": "tohost",
+       "seconds": 14,
+       "march": "rv64imac_zicsr_zifencei"
+      }
+     ],
+     "evidence_version": 3
+    }
+   ]
+  },
   {
    "status": "pass",
    "problems": [],
