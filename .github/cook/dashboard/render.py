@@ -8,6 +8,11 @@ trends and the run history. Statuses are the ones the history holds, judged
 by regression_summary.py: the site adds no judgement of its own, and GitHub
 results and the Thales reference are never combined.
 
+The native Hello smokes of a Tier 2 run (the original hello-world on a
+target's TestHarness, RTL only, never a Spike comparison) are shown in their
+own table: pass rates, trends, the coverage matrix and the test counts of the
+cards are about the regressions only.
+
 The site has no script and loads nothing from elsewhere. Every value from the
 history or the reference is escaped, and only https links are emitted.
 """
@@ -26,7 +31,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
-from prepare_testlists import REGRESSION_CONFIG, TIER2_EXCLUSIONS
+from prepare_testlists import (
+    NATIVE_HELLO,
+    NATIVE_HELLO_MODE,
+    REGRESSION_CONFIG,
+    TIER2_EXCLUSIONS,
+)
 from regression_summary import planned_tests
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -180,6 +190,11 @@ def shown(record):
     record = copy.deepcopy(record)
     record.setdefault("problems", [])
     record.setdefault("aggregate", None)
+    record.setdefault("hello", None)
+    # Native Hello smokes apart: `results` are the regressions, as before.
+    results = record.get("results") or []
+    record["hello_results"] = [r for r in results if r.get("mode") == NATIVE_HELLO_MODE]
+    record["results"] = [r for r in results if r.get("mode") != NATIVE_HELLO_MODE]
     for result in record.get("results") or []:
         result.setdefault("unproven", 0 if result.get("planned") is not None else None)
         result.setdefault("evidence_version", 1 if result.get("cases") else None)
@@ -629,6 +644,81 @@ def overview(tier, run, columns):
     }
 
 
+def hello_counts(run):
+    """The native Hello smokes of a run: how many of its planned targets
+    passed, of how many, and whether the plan was all of them."""
+    hello = run.get("hello") or {}
+    results = run.get("hello_results") or []
+    if not hello and not results:
+        return None
+    planned = hello.get("planned")
+    return {
+        "passed": sum(r.get("status") == "pass" for r in results),
+        "planned": len(planned) if isinstance(planned, list) else len(results),
+        "scope": hello.get("scope") or "subset",
+        "of": hello.get("of") or len(NATIVE_HELLO),
+        "runner_seconds": hello.get("runner_seconds"),
+        "bad": [
+            {
+                "target": r.get("target"),
+                "status": r.get("status"),
+                "reason": next(iter(r.get("reasons") or []), None),
+            }
+            for r in results
+            if r.get("status") != "pass"
+        ],
+    }
+
+
+def hello_table(run):
+    """The 24 native Hello targets in batch order, with the result of `run`
+    for those it planned; the others are shown as not selected."""
+    if run is None:
+        return None
+    results = {r.get("target"): r for r in run.get("hello_results") or []}
+    planned = (run.get("hello") or {}).get("planned")
+    planned = set(planned) if isinstance(planned, list) else set(results)
+    rows = [
+        (
+            hello_row(results[target])
+            if target in results
+            else {
+                "target": target,
+                "spec": spec,
+                "selected": target in planned,
+                "result": None,
+                "hello": hello_facts(None),
+            }
+        )
+        for target, spec in NATIVE_HELLO.items()
+    ]
+    return {"run": run, "rows": rows, "counts": hello_counts(run)}
+
+
+# What the collector keeps of a native Hello case (collect.light_hello).
+HELLO_FIELDS = ("batch", "compiler", "march", "mabi", "elf_class", "elf_rvc")
+HELLO_FIELDS += ("elf_float_abi", "elf_sha256", "testharness_sha256", "cycles")
+
+
+def hello_facts(result):
+    "The native Hello facts of a result, every field present."
+    case = next(iter((result or {}).get("cases") or []), None) or {}
+    found = case.get("hello") if isinstance(case.get("hello"), dict) else {}
+    return {field: found.get(field) for field in HELLO_FIELDS}
+
+
+def hello_row(result):
+    "A native Hello result as a row of the hello table."
+    target = result.get("target")
+    return {
+        "target": target,
+        "spec": NATIVE_HELLO.get(target) or {"batch": "-", "march": "-", "mabi": "-"},
+        "selected": True,
+        "result": result,
+        "hello": hello_facts(result),
+    }
+
+
 def card(run):
     """What a summary card shows of a run: its test totals, and the targets
     that did not pass with their first reason."""
@@ -638,6 +728,7 @@ def card(run):
     counted = [r for r in results if isinstance(r.get("planned"), int)]
     return {
         "run": run,
+        "hello": hello_counts(run),
         "planned": sum(r["planned"] for r in counted),
         "passed": sum(r.get("passed") or 0 for r in counted),
         "executed": sum(r.get("executed") or 0 for r in counted),
@@ -683,6 +774,11 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
     source2 = latest(tier2, trigger="nightly", matrix="full") or latest(
         tier2, trigger="manual", matrix="full"
     )
+    # The latest native Hello smokes: of a nightly run, else of a manual one.
+    with_hello = [r for r in tier2 if r.get("hello_results")]
+    hello_source = latest(with_hello, trigger="nightly") or (
+        with_hello[0] if with_hello else None
+    )
     selected = [
         s
         for ref in (thales.get("targets") or {}).values()
@@ -717,6 +813,7 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
             "history": tier2[:limit],
             "pending": [p for p in pending if p.get("tier") == "tier2"],
             "exclusions": TIER2_EXCLUSIONS,
+            "hello": hello_table(hello_source),
         },
         "matrices": [
             dict(
@@ -766,6 +863,7 @@ def environment():
         wall_seconds=wall_seconds,
         trigger=lambda value: TRIGGERS.get(value, value or "unknown"),
         totals=card,
+        hello_row=hello_row,
         breakable=breakable,
     )
     env.tests["good"] = lambda status: status in GOOD

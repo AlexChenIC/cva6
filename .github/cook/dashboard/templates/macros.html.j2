@@ -20,9 +20,39 @@ no readable evidence
 <div class="facts">
   <div><strong>Run:</strong> <a href="{{ run | permalink }}.html">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}</div>
   <div><strong>Tests:</strong> {{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
-  <div><strong>Commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · {{ run.branch or "-" }}</div>
+  <div><strong>Commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · {{ run.branch or "-" }}</div>{{ hello_line(c) }}
 </div>
 {{ not_passing(c) }}
+{% endmacro %}
+
+{# The native Hello smokes of a run, counted apart from its tests. #}
+{% macro hello_line(c) %}
+{% if c.hello %}<div><strong>Native Hello:</strong> {{ c.hello.passed }}/{{ c.hello.planned }} passed · {% if c.hello.scope == "all" %}all {{ c.hello.of }} AXI targets{% else %}subset, {{ c.hello.planned }} of {{ c.hello.of }} AXI targets{% endif %} · RTL only, no Spike</div>{% endif %}
+{% endmacro %}
+
+{# Native Hello smokes: the original hello-world on each target's Verilator
+   TestHarness, RTL only. Never a Spike comparison, never a tandem result. #}
+{% macro hello_table(run, rows, base="") %}
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Batch</th><th>Target</th><th>ISA (march / mabi)</th><th>ELF</th><th>Status</th><th class="num">Cycles</th><th>Job</th><th>Evidence</th><th>Why not PASS</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  {% set r = row.result %}
+  {% set h = row.hello %}
+  <tr>
+    <td>{{ row.spec.batch }}</td>
+    <td>{% if r %}<a href="{{ base }}{{ run | permalink }}.html#{{ ('hello-' ~ row.target) | anchor }}">{{ row.target | breakable }}</a>{% else %}{{ row.target | breakable }}{% endif %}</td>
+    <td><code>{{ row.spec.march }}</code> / {{ row.spec.mabi }}</td>
+    <td>{% if h.elf_class %}ELF{{ h.elf_class }}{{ " C" if h.elf_rvc else "" }} {{ h.elf_float_abi }}{% else %}-{% endif %}</td>
+    <td>{% if r %}{{ badge(r.status) }}{% elif row.selected %}{{ badge("missing") }}{% else %}<span class="small">not selected</span>{% endif %}</td>
+    <td class="num">{{ h.cycles | number if h.cycles is not none else "-" }}</td>
+    <td>{% if r and r.job_url %}<a href="{{ r.job_url | https }}">{{ r.seconds | duration }}</a>{% else %}-{% endif %}</td>
+    <td>{% if r and r.artifact %}<a href="{{ r.artifact.url | https }}">{{ r.artifact.name }}</a>{% else %}-{% endif %}</td>
+    <td class="why">{{ (r.reasons if r else []) | join("; ") or "-" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
 {% endmacro %}
 
 {% macro not_passing(c) %}
@@ -59,7 +89,7 @@ no readable evidence
     <td class="why">{{ result.reasons | join("; ") or "-" }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="12">This run has no matrix job.</td></tr>
+  <tr><td colspan="12">{% if run.hello_results %}No regression in this run: native Hello smokes only.{% else %}This run has no matrix job.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

@@ -32,6 +32,13 @@ some of them). While some planned matrix jobs of a run are listed and others
 are not yet, the run is left for later, as above, so that it is never kept
 as a partial matrix; after the retention, the jobs never listed are missing.
 
+A Tier 2 run may also run native Hello smokes (job `TARGET / native Hello`,
+artifact tier2-hello-TARGET): the original hello-world on a target's
+TestHarness, RTL only. They are kept apart from the regressions, by target
+and mode, so that the native Hello of a target never stands for its
+regression; `matrix` (full or subset) is about the regressions only, and the
+record's `hello` names the native Hello targets the run planned.
+
 A publisher that keeps the history on a branch reads it with seed(): only a
 branch that does not exist, in a repository that can be read, starts a new
 history; any other failure to read it stops the publication. check_history()
@@ -56,7 +63,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
-from prepare_testlists import REGRESSION_CONFIG
+from prepare_testlists import (
+    NATIVE_HELLO,
+    NATIVE_HELLO_KIND,
+    NATIVE_HELLO_MODE,
+    REGRESSION_CONFIG,
+)
 import regression_summary as rs
 from regression_summary import SUMMARY_PATH, validate
 
@@ -65,7 +77,7 @@ API = "https://api.github.com"
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 MAX_SUMMARY_BYTES = 2 * 1024 * 1024
 JOB_NAME = re.compile(
-    r"(?:^|/ )(?P<core>[a-z0-9_]+) / (?P<mode>live Spike|self-check)$"
+    r"(?:^|/ )(?P<core>[a-z0-9_]+) / (?P<mode>live Spike|self-check|native Hello)$"
 )
 TIERS = ("tier1", "tier2")
 TRIGGERS = {"schedule": "nightly", "workflow_dispatch": "manual"}
@@ -295,6 +307,28 @@ def refused(error, run, kind, name, now):
     return "invalid", f"unreadable evidence: HTTP {error.code}"
 
 
+def artifact_of(tier, core, mode):
+    "Name of the evidence artifact of the matrix job `core / mode`."
+    return f"{tier}-{'hello' if mode == NATIVE_HELLO_MODE else 'regression'}-{core}"
+
+
+def light_hello(hello):
+    "What a native Hello case compiled, built and ran, as the dashboard shows it."
+    compiled, elf = hello.get("compile") or {}, hello.get("elf") or {}
+    return {
+        "batch": hello.get("batch"),
+        "compiler": compiled.get("compiler"),
+        "march": compiled.get("march"),
+        "mabi": compiled.get("mabi"),
+        "elf_class": elf.get("class"),
+        "elf_rvc": elf.get("rvc"),
+        "elf_float_abi": elf.get("float_abi"),
+        "elf_sha256": elf.get("sha256"),
+        "testharness_sha256": hello.get("testharness_sha256"),
+        "cycles": (hello.get("run") or {}).get("cycles"),
+    }
+
+
 def light_case(case, basis):
     "The fields of a test the dashboard shows."
     keys = ("suite", "test", "verdict", "compared", "mismatches", "reasons")
@@ -303,6 +337,8 @@ def light_case(case, basis):
     light["end"] = case.get("end") or ("tohost" if case.get("tohost") else None)
     light["seconds"] = case.get("seconds")
     light["march"] = case.get("march")
+    if isinstance(case.get("hello"), dict):
+        light["hello"] = light_hello(case["hello"])
     return light
 
 
@@ -310,9 +346,10 @@ def read_bundle(
     gh, repo, run, scope, artifact, now
 ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     """(summary, problem, reason) of a listed evidence artifact of `scope`,
-    (tier, target): the summary it holds, or why it cannot be used."""
-    tier, core = scope
-    name = f"{tier}-regression-{core}"
+    (tier, target, mode): the summary it holds, or why it cannot be used."""
+    tier, core, mode = scope
+    name = artifact_of(tier, core, mode)
+    kind = NATIVE_HELLO_KIND if mode == NATIVE_HELLO_MODE else "regression"
     try:
         data = gh.download(
             f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip",
@@ -325,6 +362,8 @@ def read_bundle(
         source = summary.get("source") or {}
         if summary["target"] != core or summary["tier"] != tier:
             raise ValueError("summary of another target or tier")
+        if rs.summary_kind(summary) != kind:
+            raise ValueError(f"summary of a {rs.summary_kind(summary)} profile")
         if source.get("run_id") not in (None, run["id"]):
             raise ValueError("summary of another run")
         if source.get("run_attempt") not in (None, run.get("run_attempt") or 1):
@@ -338,11 +377,11 @@ def profile_result(
     gh, repo, run, tier, job, artifact, now
 ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     "One matrix job of a run, with the evidence its artifact holds."
-    core = JOB_NAME.search(job["name"]).group("core")
-    name = f"{tier}-regression-{core}"
+    core, mode = JOB_NAME.search(job["name"]).group("core", "mode")
+    name = artifact_of(tier, core, mode)
     result = {
         "target": core,
-        "mode": JOB_NAME.search(job["name"]).group("mode"),
+        "mode": mode,
         "job": job["name"],
         "job_conclusion": job.get("conclusion"),
         "job_url": job.get("html_url"),
@@ -373,7 +412,7 @@ def profile_result(
             "url": f"{run['html_url']}/artifacts/{artifact['id']}",
         }
         summary, problem, reason = read_bundle(
-            gh, repo, run, (tier, core), artifact, now
+            gh, repo, run, (tier, core, mode), artifact, now
         )
         if reason:
             result["reasons"].append(reason)
@@ -448,28 +487,36 @@ def run_summary(
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         return None, f"unreadable {name}: {error}"
     profiles = result.get("profiles")
-    targets = (
-        [entry["target"] for entry in profiles]
-        if isinstance(profiles, list)
+    readable = (
+        isinstance(profiles, list)
         and profiles
         and all(
             isinstance(entry, dict) and isinstance(entry.get("target"), str)
             for entry in profiles
         )
-        else None
     )
+    # Summaries before the native Hello name no kind: all regressions.
+    targets = hello = None
+    if readable:
+        targets = [
+            e["target"]
+            for e in profiles
+            if e.get("kind", "regression") != NATIVE_HELLO_KIND
+        ]
+        hello = [e["target"] for e in profiles if e.get("kind") == NATIVE_HELLO_KIND]
     return {
         "verdict": result["verdict"],
         "dut_sha": result.get("dut_sha"),
         "planned_sha": result.get("planned_sha"),
         # The targets the plan of the run gave its matrix, as aggregate saw it.
         "targets": targets,
+        **({"hello_targets": hello} if hello else {}),
         "reasons": [str(reason) for reason in result.get("reasons", [])][:20],
         "url": f"{run['html_url']}/artifacts/{artifact['id']}",
     }, None
 
 
-def unlisted_result(target, tier):
+def unlisted_result(target, tier, hello=False):
     "A planned target whose matrix job was never listed: no evidence."
     profiles = REGRESSION_CONFIG["profiles"]
     profile = next(
@@ -481,10 +528,11 @@ def unlisted_result(target, tier):
         None,
     )
     tandem = profile is not None and profiles[profile]["tandem_enabled"]
+    mode = "live Spike" if tandem else "self-check"
     # The fields of profile_result(), without a job, an artifact or evidence.
     return {
         "target": target,
-        "mode": "live Spike" if tandem else "self-check",
+        "mode": NATIVE_HELLO_MODE if hello else mode,
         "status": "missing",
         "reasons": ["planned, but no matrix job of this target was listed"],
         **dict.fromkeys(
@@ -504,10 +552,11 @@ def matrix_plan(tier, planned, aggregate, problems):
         return list(planned)
     if aggregate is None:
         return None  # the run summary is missing or unreadable: a problem already
-    if not aggregate.get("targets"):
+    if not aggregate.get("targets") and not aggregate.get("hello_targets"):
         problems.append("the run summary names no planned target")
         return None
-    return list(aggregate["targets"])
+    # A run of native Hello smokes alone plans no regression.
+    return list(aggregate.get("targets") or [])
 
 
 def collect_run(
@@ -532,7 +581,7 @@ def collect_run(
         match = JOB_NAME.search(job.get("name", ""))
         if not match:
             continue
-        artifact = artifacts.get(f"{tier}-regression-{match.group('core')}")
+        artifact = artifacts.get(artifact_of(tier, *match.group("core", "mode")))
         results.append(profile_result(gh, repo, run, tier, job, artifact, now))
     if (
         not results
@@ -541,7 +590,9 @@ def collect_run(
     ):
         raise TransientError("a successful run without matrix jobs listed yet")
     shas = {r.get("dut_sha") for r in results if r.get("dut_sha")}
-    targets = {r["target"] for r in results}
+    # Regressions and native Hello smokes, each by target.
+    targets = {r["target"] for r in results if r["mode"] != NATIVE_HELLO_MODE}
+    hello_seen = {r["target"] for r in results if r["mode"] == NATIVE_HELLO_MODE}
     planned = [
         REGRESSION_CONFIG["profiles"][p]["target"]
         for p in REGRESSION_CONFIG["tiers"][tier]
@@ -549,6 +600,8 @@ def collect_run(
     problems = []
     if len(shas) > 1:
         problems.append("targets tested different commits")
+    if len(results) != len({(r["target"], r["mode"]) for r in results}):
+        problems.append("duplicate matrix jobs")
     aggregate, problem = run_summary(gh, repo, run, tier, artifacts, jobs, now)
     if problem:
         problems.append(problem)
@@ -558,23 +611,35 @@ def collect_run(
         elif shas != {aggregate["dut_sha"]}:
             problems.append("run summary names another commit than the targets")
     plan = matrix_plan(tier, planned, aggregate, problems)
+    hello_plan = None
     if plan is not None:
-        unseen = [target for target in plan if target not in targets]
-        extra = sorted(targets - set(plan))
-        if extra:
-            problems.append(f"matrix job(s) outside the plan: {', '.join(extra)}")
-        if results and unseen and run.get("conclusion") not in ("cancelled", "skipped"):
-            # Its other jobs are listed: these jobs exist but are not listed
-            # yet, and recording the run now would keep it partial for good.
-            if retained(run, "bundle", now):
-                raise TransientError(
-                    f"planned matrix job(s) not listed yet: {', '.join(unseen)}"
+        hello_plan = list((aggregate or {}).get("hello_targets") or [])
+        for hello, wanted, seen in (
+            (False, plan, targets),
+            (True, hello_plan, hello_seen),
+        ):
+            what = "native Hello job" if hello else "matrix job"
+            unseen = [target for target in wanted if target not in seen]
+            extra = sorted(seen - set(wanted))
+            if extra:
+                problems.append(f"{what}(s) outside the plan: {', '.join(extra)}")
+            if (
+                results
+                and unseen
+                and run.get("conclusion") not in ("cancelled", "skipped")
+            ):
+                # Its other jobs are listed: these jobs exist but are not
+                # listed yet, and recording the run now would keep it partial
+                # for good.
+                if retained(run, "bundle", now):
+                    raise TransientError(
+                        f"planned {what}(s) not listed yet: {', '.join(unseen)}"
+                    )
+                problems.append(
+                    f"no {what} listed for planned target(s) {', '.join(unseen)}"
                 )
-            problems.append(
-                f"no matrix job listed for planned target(s) {', '.join(unseen)}"
-            )
-            results += [unlisted_result(target, tier) for target in unseen]
-            targets |= set(unseen)
+                results += [unlisted_result(t, tier, hello) for t in unseen]
+                seen |= set(unseen)
     dut_sha = next(iter(shas)) if len(shas) == 1 else None
     if aggregate and aggregate["dut_sha"] and aggregate["dut_sha"] != dut_sha:
         dut_sha = None
@@ -591,6 +656,7 @@ def collect_run(
             else "subset"
         ),
         "planned_targets": plan,
+        **hello_record(results, hello_plan, hello_seen),
         "key": f"{repo}#{run['id']}.{attempt}",
         "repository": repo,
         "workflow": workflow,
@@ -608,13 +674,37 @@ def collect_run(
         "updated_at": run.get("updated_at"),
         "conclusion": run.get("conclusion"),
         "runner_seconds": sum(r["seconds"] or 0 for r in results) or None,
-        "results": sorted(
-            results,
-            key=lambda r: (
-                planned.index(r["target"]) if r["target"] in planned else len(planned),
-                r["target"],
-            ),
-        ),
+        "results": sorted(results, key=lambda r: result_order(r, planned)),
+    }
+
+
+def result_order(result, planned):
+    "Regressions in the order of the tier, then native Hello in batch order."
+    if result["mode"] == NATIVE_HELLO_MODE:
+        order = list(NATIVE_HELLO)
+        index = order.index(result["target"]) if result["target"] in order else 99
+        return (1, index, result["target"])
+    index = (
+        planned.index(result["target"]) if result["target"] in planned else len(planned)
+    )
+    return (0, index, result["target"])
+
+
+def hello_record(results, plan, seen):
+    """The `hello` field of a run that planned or ran native Hello smokes:
+    the targets it planned (None when its plan is unreadable), whether that
+    is all of them, and their runner time. Nothing for any other run."""
+    if not plan and not seen:
+        return {}
+    hello = [r for r in results if r["mode"] == NATIVE_HELLO_MODE]
+    return {
+        "hello": {
+            "planned": plan,
+            "scope": "all" if plan and set(plan) >= set(NATIVE_HELLO) else "subset",
+            "of": len(NATIVE_HELLO),
+            "passed": sum(r["status"] == "pass" for r in hello),
+            "runner_seconds": sum(r["seconds"] or 0 for r in hello) or None,
+        }
     }
 
 

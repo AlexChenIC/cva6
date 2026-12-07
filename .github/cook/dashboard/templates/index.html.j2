@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "macros.html.j2" import badge, run_name, run_facts, not_passing, pending_note, results_table, trend_chart %}
+{% from "macros.html.j2" import badge, run_name, run_facts, not_passing, pending_note, results_table, trend_chart, hello_line, hello_table %}
 {% block body %}
 <main class="page">
 
@@ -26,11 +26,11 @@
         {% if c %}
         {{ run_facts(c) }}
         {% if tier2.stale %}<div class="note">{{ tier2.stale }}</div>{% endif %}
-        {% if m %}<div class="facts">Newer manual run: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} · {{ m.run.created_at | when }}</div>{% endif %}
+        {% if m %}<div class="facts">Newer manual run: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} · {{ m.run.created_at | when }}{{ hello_line(m) }}</div>{% endif %}
         {% elif m %}
         <div class="facts">
           <div>No nightly yet; latest manual: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} tests · {{ m.run.created_at | when }}</div>
-          <div><strong>Commit:</strong> {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if m.run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ m.run | wall_seconds | minutes }}</div>
+          <div><strong>Commit:</strong> {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if m.run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ m.run | wall_seconds | minutes }}</div>{{ hello_line(m) }}
         </div>
         {{ not_passing(m) }}
         {% else %}
@@ -119,6 +119,17 @@
   {% endfor %}
 </section>
 
+{% set nh = tier2.hello %}
+{% if nh %}
+<section class="block" aria-label="Native Hello smoke" id="native-hello">
+  <div class="head-row"><h2>Native Hello Smoke</h2>{{ badge(nh.run.status) }}</div>
+  <div class="card"><div class="card-body">
+    <p class="small">The original hello-world on the Verilator TestHarness of each AXI target, RTL only, compiled with xPack GCC 15.2.0 for the target's own march/mabi: it ran on that configuration and ended through tohost. Not a Spike comparison, and not a check of the target's extensions. Counted apart from the regression tests.</p>
+    <p class="small">Run <a href="{{ nh.run | permalink }}.html">{{ run_name(nh.run) }}</a> · {{ nh.run.trigger | trigger }}{% if nh.run.trigger != "nightly" %} (no nightly with native Hello yet){% endif %} · {{ nh.run.created_at | when }} · {{ nh.counts.passed }}/{{ nh.counts.planned }} passed{% if nh.counts.scope != "all" %} · subset, {{ nh.counts.planned }} of {{ nh.counts.of }}{% endif %} · tested commit {% if nh.run.dut_sha %}<a href="{{ nh.run | commit_url | https }}"><code>{{ nh.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if nh.counts.runner_seconds %} · {{ nh.counts.runner_seconds | minutes }} runner{% endif %}</p>
+    {{ hello_table(nh.run, nh.rows) }}
+  </div></div>
+</section>
+{% endif %}
 <section class="block" aria-label="Recent trends">
   <h2>Recent Trends</h2>
   <div class="trend-grid">
@@ -179,7 +190,7 @@
         <span>#{{ run.run_id }}.{{ run.attempt }}</span>
         <span>{{ run.trigger | trigger }}{% if run.matrix == "subset" %} (subset){% endif %}</span>
         <code>{{ run.dut_sha | short }}</code>
-        <span>{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}</span>
+        <span>{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.hello %} · Hello {{ c.hello.passed }}/{{ c.hello.planned }}{% endif %}</span>
         <span>{{ run | wall_seconds | minutes }}</span>
         <span class="when">{{ run.created_at | when }}</span>
       </summary>
@@ -193,6 +204,7 @@
         </p>
         {% for problem in run.problems or [] %}<div class="note">{{ problem }}</div>{% endfor %}
         {{ results_table(run) }}
+        {% if run.hello_results %}<p class="small"><strong>Native Hello smokes</strong> (RTL only, no Spike):</p>{{ hello_table(run, run.hello_results | map("hello_row") | list) }}{% endif %}
       </div>
     </details>
     {% else %}

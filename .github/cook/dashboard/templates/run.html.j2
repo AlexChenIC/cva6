@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "macros.html.j2" import badge, evidence, results_table %}
+{% from "macros.html.j2" import badge, evidence, results_table, hello_table %}
 {% block title %}{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Github Action Tier CI Dashboard{% endblock %}
 {% block home %}../index.html{% endblock %}
 {% block assets %}../{% endblock %}
@@ -32,6 +32,15 @@
   <h2>Targets</h2>
   <div class="card"><div class="card-body">{{ results_table(run, "../") }}</div></div>
 </section>
+{% if run.hello_results or run.hello %}
+<section class="block" id="native-hello">
+  <h2>Native Hello smoke</h2>
+  <div class="card"><div class="card-body">
+    <p class="small">The original hello-world on each target's Verilator TestHarness, RTL only: no Spike comparison, not a tandem run. {% if run.hello and run.hello.scope == "all" %}All {{ run.hello.of }} AXI targets were planned.{% else %}Subset: {{ (run.hello.planned or []) | length if run.hello else run.hello_results | length }} of {{ run.hello.of if run.hello else 24 }} AXI targets planned.{% endif %}{% if run.hello and run.hello.runner_seconds %} {{ run.hello.runner_seconds | minutes }} of runner time.{% endif %}</p>
+    {{ hello_table(run, run.hello_results | map("hello_row") | list, "../") }}
+  </div></div>
+</section>
+{% endif %}
 
 {% for result in run.results %}
 <section class="block" id="{{ result.target | anchor }}">
@@ -61,7 +70,33 @@
   </div></div>
 </section>
 {% else %}
+{% if not run.hello_results %}
 <section class="block"><div class="note">This run has no matrix job.</div></section>
+{% endif %}
+{% endfor %}
+{% for result in run.hello_results %}
+{% set h = (result | hello_row).hello %}
+<section class="block" id="{{ ('hello-' ~ result.target) | anchor }}">
+  <div class="head-row"><h2>{{ result.target }} · native Hello</h2>{{ badge(result.status) }}</div>
+  <div class="card"><div class="card-body">
+    <p>{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }} passed · RTL only, no Spike comparison{% else %}no readable evidence{% endif %}</p>
+    <div class="scroll"><table>
+      <tbody>
+        <tr><th>Batch</th><td>{{ h.batch or "-" }}</td></tr>
+        <tr><th>Compiled</th><td>{{ h.compiler or "-" }} · <code>{{ h.march or "-" }}</code> / {{ h.mabi or "-" }}</td></tr>
+        <tr><th>ELF</th><td>{% if h.elf_class %}ELF{{ h.elf_class }}{{ ", C" if h.elf_rvc else ", no C" }}, {{ h.elf_float_abi }} float ABI · <code>{{ h.elf_sha256 }}</code>{% else %}-{% endif %}</td></tr>
+        <tr><th>TestHarness model</th><td>{% if h.testharness_sha256 %}<code>{{ h.testharness_sha256 }}</code>{% else %}-{% endif %}</td></tr>
+        <tr><th>End</th><td>{% if h.cycles %}tohost success after {{ h.cycles | number }} cycles{% else %}-{% endif %}</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small">
+      job {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
+      {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook reports, logs, the ELF){% if result.artifact.digest %} · <code>{{ result.artifact.digest }}</code>{% endif %}{% endif %}
+      {% if result.tools %} · Verilator: {{ result.tools.verilator or "unknown" }}{% endif %}
+    </p>
+    {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}
+  </div></div>
+</section>
 {% endfor %}
 </main>
 {% endblock %}
