@@ -224,11 +224,163 @@ def _extend(profile, *extra):
     return {**profile, "environment": "upstream-testlists", "suites": suites}
 
 
+# Native Hello smoke: the original hello-world program of
+# flows/patterns/hello_world.py, compiled for each target with the target's own
+# march/mabi (config/target/TARGET/isa.yml) and run once on the target's
+# Verilator TestHarness, RTL only. It is the job pair `sw-compile:TARGET` and
+# `verilator-testharness-run:TARGET` of flows/macros/full_regression.py. The
+# program ends through tohost; no Spike compares it, and it promises no text.
+#
+# The targets are those on which the Thales pipeline below ran it and passed:
+# recipe verilator-testharness-run, test hello-world, status pass. The batches
+# are the order in which this CI adopted them, not a tiering of Thales.
+NATIVE_HELLO_KIND = "native-hello"
+NATIVE_HELLO_MODE = "native Hello"
+NATIVE_HELLO_TEST = "hello-world"
+NATIVE_HELLO_SOURCE = {
+    "pipeline": 66508,
+    "data": "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data/p/66508.json.gz",
+    "data_sha256": "48e3a8886ea9f70d559d76f190d0da526044390da081e3dfe42802a8927a1e4a",
+    "cva6": "c6ef9a6b53272c1e708ef2ba85229a57eb4a4f4f",
+    "selection": "recipe verilator-testharness-run, test hello-world, status pass",
+    # SHA-256 of the sorted target names, one per line, each ending with LF.
+    "targets_sha256": "d2c2023e3d3d7f98c942ef382ff7a6c2aac9922755942eb09e0d3ff7f6a952a8",
+    "report": "build/{target}/simulation/sim_rtl_verilator_testharness"
+    "/hello-world/cook_report.yml",
+    "compiler": "riscv-none-elf-gcc (GCC) 15.2.0",
+}
+HELLO_BATCHES = ("A0", "A1", "A2", "A3", "A4")
+
+
+def _hello(batch, march, mabi, xlen, rvh):
+    "A target of the native Hello smoke, as the Thales pipeline compiled it."
+    return {"batch": batch, "march": march, "mabi": mabi, "xlen": xlen, "rvh": rvh}
+
+
+# march and mabi of each target's hello-world compilation in the Thales
+# pipeline, and the XLEN and RVH of its configuration there.
+NATIVE_HELLO = {
+    # A0: the three targets of Tier 1 and Tier 2.
+    "fpga_linux_cv32a6": _hello(
+        "A0", "rv32imac_zicsr_zbkb_zifencei", "ilp32", 32, False
+    ),
+    "summit_titlis": _hello(
+        "A0", "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb", "ilp32", 32, False
+    ),
+    "profile_rva20s64": _hello(
+        "A0", "rv64imafdc_zicsr_zifencei_zcb", "lp64d", 64, False
+    ),
+    # A1: FPGA RV64 and the performance and architecture profiles.
+    "fpga_linux_cv64a6": _hello(
+        "A1", "rv64gc_zba_zbb_zbs_zbc_zbkb", "lp64d", 64, False
+    ),
+    "profile_perf32_axi": _hello(
+        "A1", "rv32imafc_zicsr_zifencei_zba_zbb_zbs_zbc", "ilp32f", 32, False
+    ),
+    "profile_perf64_axi": _hello(
+        "A1", "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "lp64d", 64, False
+    ),
+    "profile_rva22s64": _hello(
+        "A1", "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "lp64d", 64, False
+    ),
+    # A2: the other RV32 summits.
+    "summit_eiger": _hello(
+        "A2", "rv32im_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "ilp32", 32, False
+    ),
+    "summit_pilatus": _hello(
+        "A2", "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt", "ilp32f", 32, False
+    ),
+    "summit_pizpalue": _hello(
+        "A2",
+        "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt",
+        "ilp32f",
+        32,
+        False,
+    ),
+    "summit_saentis": _hello(
+        "A2", "rv32imf_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "ilp32f", 32, False
+    ),
+    "summit_galenstock": _hello(
+        "A2", "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt", "ilp32", 32, False
+    ),
+    "summit_toedi": _hello("A2", "rv32imc_zicsr_zifencei_zcb_zcmt", "ilp32", 32, False),
+    # A3: the RV64 summits without H.
+    "summit_nadelhorn": _hello(
+        "A3",
+        "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmp_zcmt",
+        "lp64",
+        64,
+        False,
+    ),
+    "summit_grandcombin": _hello("A3", "rv64imfd_zicsr_zifencei", "lp64d", 64, False),
+    "summit_finsteraarhorn": _hello(
+        "A3", "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "lp64", 64, False
+    ),
+    "summit_monterosa": _hello("A3", "rv64imfd_zicsr_zifencei", "lp64d", 64, False),
+    "summit_lyskamm": _hello(
+        "A3",
+        "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt",
+        "lp64",
+        64,
+        False,
+    ),
+    # A4: the targets with H. A pass says the program ran on them, not that
+    # H, the MMU or PMP were verified.
+    "profile_rva23s64": _hello(
+        "A4", "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "lp64d", 64, True
+    ),
+    "summit_dentblanche": _hello("A4", "rv64imah_zicsr_zifencei", "lp64", 64, True),
+    "summit_dom": _hello("A4", "rv64imafdch_zicsr_zifencei_zcb", "lp64d", 64, True),
+    "summit_grandesjorasses": _hello(
+        "A4", "rv64imafdh_zicsr_zifencei", "lp64d", 64, True
+    ),
+    "summit_matterhorn": _hello(
+        "A4", "rv64imach_zicsr_zifencei_zcb_zcmp", "lp64", 64, True
+    ),
+    "summit_weisshorn": _hello(
+        "A4", "rv64imach_zicsr_zifencei_zcb_zcmp", "lp64", 64, True
+    ),
+}
+
+
+def hello_profile(target):
+    "Name of the native Hello profile of `target`."
+    return f"hello-{target}"
+
+
+def _native_hello_profile(target):
+    return {
+        "kind": NATIVE_HELLO_KIND,
+        "tandem_enabled": False,
+        "target": target,
+        # From config/target/TARGET/isa.yml, as the Thales pipeline compiled it.
+        "march": NATIVE_HELLO[target]["march"],
+        "mabi": NATIVE_HELLO[target]["mabi"],
+        # $CONFIG_DIR/compiler.yml: the toolchain of a target without its own
+        # my_TARGET_toolchain entry, as in full_regression.py.
+        "toolchain": "default_toolchain",
+        "environment": "upstream-hello-world-pattern",
+        "suites": {
+            NATIVE_HELLO_KIND: {
+                "source": "flows/patterns/hello_world.py",
+                "tests": [NATIVE_HELLO_TEST],
+                "enabled": 1,
+                "basis": "thales-observed",
+            },
+        },
+    }
+
+
 REGRESSION_CONFIG = {
     "schema_version": 2,
     "tiers": {
         "tier1": ["rv32-scalar", "rv32-superscalar", "rv64"],
         "tier2": ["tier2-rv32-scalar", "tier2-rv32-superscalar", "tier2-rv64"],
+    },
+    # Profiles a tier runs only when they are asked for, apart from the
+    # tier's own: they never change what "all profiles" of the tier means.
+    "smoke": {
+        "tier2": [hello_profile(target) for target in NATIVE_HELLO],
     },
     "profiles": {
         "rv32-scalar": _RV32_PROFILE,
@@ -243,22 +395,67 @@ REGRESSION_CONFIG = {
             _RV32_SUPERSCALAR_ONLY_SUITES,
         ),
         "tier2-rv64": _extend(_RV64_PROFILE, _RV64_EXTRA_SUITES),
+        **{
+            hello_profile(target): _native_hello_profile(target)
+            for target in NATIVE_HELLO
+        },
     },
 }
+
+
+def kind(profile):
+    "Kind of a profile: `regression` (testlists) or `native-hello`."
+    return REGRESSION_CONFIG["profiles"][profile].get("kind", "regression")
 
 
 def mode(profile):
     "Validation mode of a profile, as the workflows and reports name it."
     config = REGRESSION_CONFIG["profiles"][profile]
+    if config.get("kind") == NATIVE_HELLO_KIND:
+        return NATIVE_HELLO_MODE
     return "live Spike" if config["tandem_enabled"] else "self-check"
 
 
 def tier_of(profile):
     "The tier that runs `profile`."
-    for tier, profiles in REGRESSION_CONFIG["tiers"].items():
-        if profile in profiles:
-            return tier
+    for group in ("tiers", "smoke"):
+        for tier, profiles in REGRESSION_CONFIG[group].items():
+            if profile in profiles:
+                return tier
     raise ValueError(f"Profile in no tier: {profile}")
+
+
+def artifact_name(tier, profile):
+    "Name of the evidence artifact of `profile` in `tier`, unique in a run."
+    target = REGRESSION_CONFIG["profiles"][profile]["target"]
+    if kind(profile) == NATIVE_HELLO_KIND:
+        return f"{tier}-hello-{target}"
+    # One regression profile per target in a tier: named like Tier 1's.
+    return f"{tier}-regression-{target}"
+
+
+def hello_targets(selected):
+    """Targets of the native Hello smoke that `selected` names, in registry
+    order: empty or `none` for none, `all`, batch names (A0..A4) or target
+    names, comma-separated."""
+    wanted = [item.strip() for item in (selected or "").split(",") if item.strip()]
+    if wanted in ([], ["none"]):
+        return []
+    if "none" in wanted:
+        raise ValueError("`none` cannot be combined with other native Hello items")
+    chosen = set()
+    for item in wanted:
+        if item == "all":
+            chosen.update(NATIVE_HELLO)
+        elif item in HELLO_BATCHES:
+            chosen.update(
+                t for t, spec in NATIVE_HELLO.items() if spec["batch"] == item
+            )
+        elif item in NATIVE_HELLO:
+            chosen.add(item)
+        else:
+            raise ValueError(f"Not a native Hello batch or target: {item}")
+    return [target for target in NATIVE_HELLO if target in chosen]
 
 
 def names(data):
@@ -283,7 +480,10 @@ def names(data):
 
 
 def materialize(profile, output):
+    "Write the testlists of a regression profile; return (config, lists)."
     config = copy.deepcopy(REGRESSION_CONFIG["profiles"][profile])
+    if config.get("kind") == NATIVE_HELLO_KIND:
+        raise ValueError(f"{profile} builds its program with a pattern, not testlists")
     output.mkdir(parents=True, exist_ok=True)
     lists, seen = {}, set()
     for suite, spec in config["suites"].items():
@@ -324,28 +524,46 @@ def materialize(profile, output):
 def check_config():
     "Raise on an inconsistent REGRESSION_CONFIG."
     profiles = REGRESSION_CONFIG["profiles"]
-    listed = [p for tier in REGRESSION_CONFIG["tiers"].values() for p in tier]
+    listed = [
+        p
+        for group in ("tiers", "smoke")
+        for tier in REGRESSION_CONFIG[group].values()
+        for p in tier
+    ]
     if sorted(listed) != sorted(profiles) or len(set(listed)) != len(listed):
         raise ValueError("Every profile must belong to exactly one tier")
+    if not set(REGRESSION_CONFIG["smoke"]) <= set(REGRESSION_CONFIG["tiers"]):
+        raise ValueError("Smoke profiles of an unknown tier")
     for profile, config in profiles.items():
         for suite, spec in config["suites"].items():
             if spec.get("basis") not in BASES:
                 raise ValueError(f"{profile}/{suite}: unknown basis")
             if len(spec["tests"]) != spec["enabled"]:
                 raise ValueError(f"{profile}/{suite}: enabled differs from tests")
-    for tier, members in REGRESSION_CONFIG["tiers"].items():
-        targets = [profiles[p]["target"] for p in members]
-        if len(set(targets)) != len(targets):
-            raise ValueError(f"{tier}: one profile per target, artifacts by target")
+    for group in ("tiers", "smoke"):
+        for tier, members in REGRESSION_CONFIG[group].items():
+            # Artifacts are named by kind and target: one of each per tier.
+            keys = [(kind(p), profiles[p]["target"]) for p in members]
+            if len(set(keys)) != len(keys):
+                raise ValueError(f"{tier}: one profile per target and kind")
+    for target, spec in NATIVE_HELLO.items():
+        if spec["batch"] not in HELLO_BATCHES or spec["xlen"] not in (32, 64):
+            raise ValueError(f"{target}: unknown batch or XLEN")
+        if not spec["march"].startswith(f"rv{spec['xlen']}"):
+            raise ValueError(f"{target}: march of another XLEN")
 
 
-def matrix(tier, selected=""):
-    "GitHub Actions matrix of a tier, optionally restricted to some profiles."
+def matrix(tier, selected="", hello=""):
+    """GitHub Actions matrix of a tier, optionally restricted to some profiles
+    (`none` for none), plus the native Hello smoke of the targets `hello`
+    names (see hello_targets)."""
     check_config()
     if tier not in REGRESSION_CONFIG["tiers"]:
         raise ValueError(f"Unknown tier: {tier}")
     members = REGRESSION_CONFIG["tiers"][tier]
     wanted = [p.strip() for p in selected.split(",") if p.strip()]
+    if wanted == ["none"]:
+        wanted, members = [], []
     unknown = [p for p in wanted if p not in members]
     if unknown:
         raise ValueError(f"Not {tier} profiles: {', '.join(unknown)}")
@@ -357,10 +575,26 @@ def matrix(tier, selected=""):
                 "profile": profile,
                 "core": target,
                 "mode": mode(profile),
-                # One profile per target in a tier: named like Tier 1's.
-                "artifact": f"{tier}-regression-{target}",
+                "artifact": artifact_name(tier, profile),
             }
         )
+    smoke = REGRESSION_CONFIG["smoke"].get(tier, [])
+    for target in hello_targets(hello):
+        profile = hello_profile(target)
+        if profile not in smoke:
+            raise ValueError(f"{tier} runs no native Hello smoke")
+        include.append(
+            {
+                "profile": profile,
+                "core": target,
+                "mode": mode(profile),
+                "kind": NATIVE_HELLO_KIND,
+                "batch": NATIVE_HELLO[target]["batch"],
+                "artifact": artifact_name(tier, profile),
+            }
+        )
+    if not include:
+        raise ValueError("Empty plan: no profile and no native Hello target")
     return {"include": include}
 
 
@@ -369,13 +603,34 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("matrix", help="print the matrix of a tier as JSON")
     plan.add_argument("--tier", required=True)
-    plan.add_argument("--profiles", default="", help="comma-separated subset")
+    plan.add_argument(
+        "--profiles", default="", help="comma-separated subset, `none` for none"
+    )
+    plan.add_argument(
+        "--hello", default="", help="native Hello: A0..A4, all or targets"
+    )
     describe = commands.add_parser("describe", help="print a profile as JSON")
     describe.add_argument("--profile", required=True)
+    preview = commands.add_parser(
+        "hello-plan", help="print the native Hello targets a selection names"
+    )
+    preview.add_argument("--select", required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "matrix":
-            print(json.dumps(matrix(args.tier, args.profiles), separators=(",", ":")))
+            print(
+                json.dumps(
+                    matrix(args.tier, args.profiles, args.hello),
+                    separators=(",", ":"),
+                )
+            )
+        elif args.command == "hello-plan":
+            for target in hello_targets(args.select):
+                spec = NATIVE_HELLO[target]
+                print(
+                    f"{spec['batch']} {target} rv{spec['xlen']}"
+                    f" {'RVH' if spec['rvh'] else '-'} {spec['march']} {spec['mabi']}"
+                )
         else:
             config = REGRESSION_CONFIG["profiles"].get(args.profile)
             if config is None:

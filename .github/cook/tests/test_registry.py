@@ -21,9 +21,11 @@ sys.path.insert(0, str(COOK))
 
 # pylint: disable=wrong-import-position
 from prepare_testlists import (
+    NATIVE_HELLO_KIND,
     REGRESSION_CONFIG,
     TIER2_EXCLUSIONS,
     check_config,
+    kind,
     main,
     materialize,
     matrix,
@@ -137,7 +139,13 @@ class RegistryTest(unittest.TestCase):
         profiles = REGRESSION_CONFIG["profiles"].values()
         read = {".github/cook", "docs/_static/openhw-landscape.svg"}
         read |= {f"config/target/{p['target']}/isa.yml" for p in profiles}
-        read |= {s["source"] for p in profiles for s in p["suites"].values()}
+        # The testlists it plans from; the native Hello plans from the registry.
+        read |= {
+            s["source"]
+            for p in profiles
+            if p.get("kind") != NATIVE_HELLO_KIND
+            for s in p["suites"].values()
+        }
         for path in sorted(read):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).exists())
@@ -231,6 +239,11 @@ class RegistryTest(unittest.TestCase):
     def test_every_profile_materializes(self):
         for profile in REGRESSION_CONFIG["profiles"]:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as out:
+                if kind(profile) == NATIVE_HELLO_KIND:
+                    # Built by the hello-world pattern, never from a testlist.
+                    with self.assertRaises(ValueError):
+                        materialize(profile, Path(out))
+                    continue
                 _, lists = materialize(profile, Path(out))
                 self.assertEqual(
                     set(lists), set(REGRESSION_CONFIG["profiles"][profile]["suites"])
