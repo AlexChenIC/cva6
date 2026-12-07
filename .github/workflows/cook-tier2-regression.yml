@@ -27,16 +27,20 @@
 #   Only when asked (input hello: batches A0..A4, all or target names), the
 #   native Hello smoke of REGRESSION_CONFIG.smoke.tier2: the original
 #   hello-world on the Verilator TestHarness of each of 24 AXI targets, RTL
-#   only, as the Thales pipeline 66508 ran it. It is compiled with xPack GCC
-#   15.2.0 (pinned below); the regressions keep their own toolchain.
+#   only, as the Thales pipeline 66508 ran it. It is compiled with GCC 15.2.0
+#   built once from pinned release sources (.github/cook/build-gcc15.sh, then
+#   cached); the regressions keep their own toolchain.
 #
 # RESULTS:
 #   tier2-regression-<target> -> Same evidence as the Tier 1 artifacts, with
 #     ci-results/regression-summary.json, the verdict of the evidence gate.
 #   tier2-hello-<target> -> The same for the native Hello of the target, with
 #     its ELF; never mixed with the regression of the same target.
-#   native-hello-compile-probe -> hello-world compiled and linked for every
-#     native Hello target: whether the toolchain builds them, not a run.
+#   native-hello-compile-probe -> hello-world compiled and linked for the
+#     planned native Hello targets, or all 24 (input hello_compile_check):
+#     whether the toolchain builds them, not a run.
+#   native-hello-gcc15-build -> Logs and record of a GCC 15.2.0 build, when the
+#     run built it rather than restoring it from the cache.
 #   tier2-run-summary -> Planned matrix against the summaries actually present,
 #     each of the commit the plan froze; the run's one machine-readable verdict.
 # ================================================================================
@@ -55,6 +59,10 @@ on:
         description: Native Hello smoke - A0..A4, all or targets (comma-separated), empty for none
         type: string
         default: ""
+      hello_compile_check:
+        description: Native Hello targets the compile check builds - planned or all
+        type: string
+        default: planned
   workflow_call:
     inputs:
       ref:
@@ -69,6 +77,10 @@ on:
         description: Native Hello smoke - A0..A4, all or targets (comma-separated), empty for none
         type: string
         default: ""
+      hello_compile_check:
+        description: Native Hello targets the compile check builds - planned or all
+        type: string
+        default: planned
       trigger:
         description: Label recorded in the evidence, for example nightly
         type: string
@@ -82,12 +94,6 @@ env:
   NUM_JOBS: "2"
   NO_COLOR: "1"
   TERM: dumb
-  # The compiler of the native Hello smoke: xPack GNU RISC-V Embedded GCC
-  # 15.2.0-1, the archive and digest of its release (.github/cook/native_hello.py).
-  XPACK_ARCHIVE: xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz
-  XPACK_URL: https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v15.2.0-1/xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz
-  XPACK_SHA256: aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758
-  XPACK_CACHE_KEY: cook-xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64-aaaa8060c914851a
 jobs:
   plan:
     name: Plan Tier 2
@@ -97,6 +103,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
       hello: ${{ steps.plan.outputs.hello }}
+      probe: ${{ steps.plan.outputs.probe }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,16 +121,24 @@ jobs:
         env:
           PROFILES: ${{ inputs.profiles }}
           HELLO: ${{ inputs.hello }}
+          COMPILE_CHECK: ${{ inputs.hello_compile_check || 'planned' }}
         run: |
           set -euo pipefail
           # Every matrix job tests this commit, even if the ref moves meanwhile.
           sha=$(git rev-parse HEAD)
           matrix=$(python3 .github/cook/prepare_testlists.py matrix --tier tier2 --profiles "$PROFILES" --hello "$HELLO")
           hello=$(python3 -c 'import json, sys; print(str(any(e.get("kind") == "native-hello" for e in json.loads(sys.argv[1])["include"])).lower())' "$matrix")
+          # The targets of the native Hello compile check: the planned ones, or all.
+          case "$COMPILE_CHECK" in
+            planned) probe=$(python3 -c 'import json, sys; print(",".join(e["core"] for e in json.loads(sys.argv[1])["include"] if e.get("kind") == "native-hello"))' "$matrix") ;;
+            all) probe=all ;;
+            *) echo "::error::hello_compile_check must be planned or all, not '$COMPILE_CHECK'"; exit 1 ;;
+          esac
           {
             echo "sha=$sha"
             echo "matrix=$matrix"
             echo "hello=$hello"
+            echo "probe=$probe"
           } >> "$GITHUB_OUTPUT"
           printf 'DUT SHA: `%s`\n\nMatrix: `%s`\n' "$sha" "$matrix" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$hello" == true ]]; then
@@ -134,13 +149,16 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  xpack:
-    name: xPack GCC 15.2.0 for native Hello
+  toolchain:
+    name: GCC 15.2.0 for native Hello
     needs: plan
     if: needs.plan.outputs.hello == 'true'
     runs-on: ubuntu-24.04
-    # A cold Verilator build in the shared tool setup takes about 31 min.
-    timeout-minutes: 60
+    # A cold build of the toolchain (binutils, GCC, newlib for 13 multilibs)
+    # takes about an hour; it is cached under its key and built once.
+    timeout-minutes: 180
+    outputs:
+      key: ${{ steps.spec.outputs.key }}
     steps:
       # The same source and tools as the matrix jobs: Cook needs the patched
       # submodules for any command.
@@ -151,44 +169,54 @@ jobs:
           persist-credentials: false
       - name: Prepare source, Cook and tools
         uses: ./.github/cook/prepare-job
+      - name: Spec and cache key of the GCC 15.2.0 build
+        id: spec
+        run: |
+          set -euo pipefail
+          key=$(python3 .github/cook/native_hello.py gcc15-spec --output "$RUNNER_TEMP/gcc15-spec.json")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Cache key: $key"
+          cat "$RUNNER_TEMP/gcc15-spec.json"
       - uses: actions/cache/restore@v6
-        id: archive
+        id: cache
         with:
-          path: tools/xpack-archive
-          key: ${{ env.XPACK_CACHE_KEY }}
-      - name: Download and check the pinned archive
-        env:
-          HIT: ${{ steps.archive.outputs.cache-hit }}
+          path: tools/gcc15
+          key: ${{ steps.spec.outputs.key }}
+      - name: Build GCC 15.2.0 from the pinned sources
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          mkdir -p tools/xpack-archive
-          if [[ "$HIT" != true ]]; then
-            curl --fail --location --retry 3 --max-time 900 "$XPACK_URL" -o "tools/xpack-archive/$XPACK_ARCHIVE"
-            # The release's own digest file must name the same digest.
-            curl --fail --location --retry 3 --max-time 60 "$XPACK_URL.sha" -o "$RUNNER_TEMP/release.sha"
-            test "$(cut -d' ' -f1 "$RUNNER_TEMP/release.sha")" = "$XPACK_SHA256"
-          fi
-          echo "$XPACK_SHA256  tools/xpack-archive/$XPACK_ARCHIVE" | sha256sum --check --strict
-      # Only an archive with the pinned digest is cached.
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libgmp-dev libmpfr-dev libmpc-dev
+          bash .github/cook/build-gcc15.sh "$RUNNER_TEMP/gcc15-spec.json" tools/gcc15 "$RUNNER_TEMP/gcc15-work"
+      - name: Upload the GCC 15.2.0 build logs
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-hello-gcc15-build
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/gcc15-work/logs/
+            tools/gcc15/BUILD-INFO.json
+      # Only a complete build is cached.
       - uses: actions/cache/save@v6
-        if: steps.archive.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
-          path: tools/xpack-archive
-          key: ${{ env.XPACK_CACHE_KEY }}
-      - name: Install xPack GCC 15.2.0
-        run: |
-          set -euo pipefail
-          mkdir -p tools/xpack-gcc
-          tar -xzf "tools/xpack-archive/$XPACK_ARCHIVE" --strip-components=1 -C tools/xpack-gcc
-          tools/xpack-gcc/bin/riscv-none-elf-gcc --version
-      - name: Compile and link hello-world for every native Hello target
+          path: tools/gcc15
+          key: ${{ steps.spec.outputs.key }}
+      - name: Compile and link hello-world for the native Hello targets
         env:
           CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
+          PROBE: ${{ needs.plan.outputs.probe }}
         run: |
           set -e -o pipefail
-          python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" --xpack-gcc tools/xpack-gcc
+          tools/gcc15/bin/riscv-none-elf-gcc --version
+          python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" --gcc15 tools/gcc15
+          mkdir -p ci-results/hello-probe
+          cp tools/gcc15/BUILD-INFO.json ci-results/hello-probe/gcc15-build-info.json
           # Toolchain readiness only: nothing is simulated here.
-          python3 .github/cook/native_hello.py probe --output ci-results/hello-probe
+          python3 .github/cook/native_hello.py probe --output ci-results/hello-probe --targets "$PROBE"
       - name: Upload the compile check
         if: always()
         uses: actions/upload-artifact@v4
@@ -204,8 +232,8 @@ jobs:
 
   execute:
     name: ${{ matrix.core }} / ${{ matrix.mode }}
-    needs: [plan, xpack]
-    # Also when no native Hello is planned and the xpack job is skipped.
+    needs: [plan, toolchain]
+    # Also when no native Hello is planned and the toolchain job is skipped.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     # Cold tool builds take about 31 min; live lrsc alone takes minutes.
@@ -228,34 +256,31 @@ jobs:
       # A native Hello job stops before its tools when its compiler is not
       # proven; the evidence steps below still report it.
       - name: Require the native Hello compile check
-        if: matrix.kind == 'native-hello' && needs.xpack.result != 'success'
+        if: matrix.kind == 'native-hello' && needs.toolchain.result != 'success'
         env:
-          XPACK_RESULT: ${{ needs.xpack.result }}
+          TOOLCHAIN_RESULT: ${{ needs.toolchain.result }}
         run: |
-          echo "::error::The xPack GCC compile check did not pass ($XPACK_RESULT): no native Hello runs."
+          echo "::error::The GCC 15.2.0 compile check did not pass ($TOOLCHAIN_RESULT): no native Hello runs."
           exit 1
       # Record the checkout, install Cook, prepare dependencies and tools.
       - name: Prepare source, Cook and tools
         uses: ./.github/cook/prepare-job
-      # Native Hello only: the compiler its compile check proved, from the
-      # same verified archive. The regressions skip these steps.
-      - name: Restore the xPack GCC archive
+      # Native Hello only: the compiler its compile check proved, the same
+      # cached build. The regressions skip these steps.
+      - name: Restore GCC 15.2.0 for native Hello
         if: matrix.kind == 'native-hello'
         uses: actions/cache/restore@v6
         with:
-          path: tools/xpack-archive
-          key: ${{ env.XPACK_CACHE_KEY }}
+          path: tools/gcc15
+          key: ${{ needs.toolchain.outputs.key }}
           fail-on-cache-miss: true
-      - name: Install xPack GCC for native Hello
+      - name: Install GCC 15.2.0 for native Hello
         if: matrix.kind == 'native-hello'
         run: |
           set -euo pipefail
-          echo "$XPACK_SHA256  tools/xpack-archive/$XPACK_ARCHIVE" | sha256sum --check --strict
-          mkdir -p tools/xpack-gcc
-          tar -xzf "tools/xpack-archive/$XPACK_ARCHIVE" --strip-components=1 -C tools/xpack-gcc
-          tools/xpack-gcc/bin/riscv-none-elf-gcc --version
+          tools/gcc15/bin/riscv-none-elf-gcc --version
           # prepare_toolchains.py declares it as the targets' default_toolchain.
-          echo "XPACK_GCC_DIR=$GITHUB_WORKSPACE/tools/xpack-gcc" >> "$GITHUB_ENV"
+          echo "GCC15_DIR=$GITHUB_WORKSPACE/tools/gcc15" >> "$GITHUB_ENV"
 
       # ============================================================
       # Step 2: Run the selected regression through Cook
@@ -274,9 +299,9 @@ jobs:
           if [[ "$tandem_enabled" == True ]]; then
             tandem_args+=(--tandem-enabled)
           fi
-          # Native Hello only: the xPack GCC as the targets' default_toolchain.
-          if [[ -n "${XPACK_GCC_DIR:-}" ]]; then
-            tandem_args+=(--xpack-gcc "$XPACK_GCC_DIR")
+          # Native Hello only: GCC 15.2.0 as the targets' default_toolchain.
+          if [[ -n "${GCC15_DIR:-}" ]]; then
+            tandem_args+=(--gcc15 "$GCC15_DIR")
           fi
           python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" "${tandem_args[@]}"
           python3 .github/cook/run-tier-regression.py --profile "$PROFILE" --expect-target "${{ matrix.core }}"

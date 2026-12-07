@@ -42,7 +42,12 @@ from prepare_testlists import (
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
+BANNER = "riscv-none-elf-gcc (GCC) 15.2.0"
 XPACK_BANNER = "riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0"
+PINNED = {
+    name: {"version": source["version"], "sha256": source["sha256"]}
+    for name, source in nh.GCC15["sources"].items()
+}
 # The table of the task: the order of adoption, each row a batch.
 BATCHES = {
     "A0": ["fpga_linux_cv32a6", "summit_titlis", "profile_rva20s64"],
@@ -303,9 +308,10 @@ class HelloWorkspace:
                 "toolchains": {
                     "github_actions_gcc": {"version": "riscv32-unknown-elf-gcc 13.2.0"},
                     "gcc-15": {
-                        "version": XPACK_BANNER,
-                        "release": nh.XPACK["release"],
-                        "archive_sha256": nh.XPACK["sha256"],
+                        "version": BANNER,
+                        "build": "source",
+                        "sources": PINNED,
+                        "multilibs": nh.multilibs(),
                     },
                 },
                 "simulation_tools": {"verilator": {"version": "Verilator 5.050"}},
@@ -339,7 +345,7 @@ class HelloWorkspace:
             "target": self.target,
             "test_name": "hello-world",
             "toolchain": "default_toolchain",
-            "compiler_version": XPACK_BANNER,
+            "compiler_version": BANNER,
             **context,
         }
         dump(
@@ -478,8 +484,8 @@ class HelloEvidenceTest(InRoot):  # pylint: disable=too-many-public-methods
                 self.assertEqual(hello["batch"], NATIVE_HELLO[target]["batch"])
                 self.assertEqual(hello["elf"]["class"], NATIVE_HELLO[target]["xlen"])
                 self.assertEqual(hello["run"]["cycles"], 3960)
-                self.assertEqual(hello["compile"]["compiler"], XPACK_BANNER)
-                self.assertEqual(summary["tools"]["hello_gcc"], XPACK_BANNER)
+                self.assertEqual(hello["compile"]["compiler"], BANNER)
+                self.assertEqual(summary["tools"]["hello_gcc"], BANNER)
 
     def test_missing_uart_text_is_not_a_failure(self):
         ws = self.workspace()
@@ -532,12 +538,29 @@ class HelloEvidenceTest(InRoot):  # pylint: disable=too-many-public-methods
                 self.assert_not_pass(ws.summarize(), "fail", reason)
 
     def test_unpinned_toolchain_fails(self):
+        path = Path("ci-results") / "cook-config" / "environment.yml"
+        for change, reason in (
+            (lambda g: g["sources"]["newlib"].update(sha256="e" * 64), "pinned GCC15"),
+            (lambda g: g.update(build="prebuilt"), "pinned GCC15"),
+            (lambda g: g["multilibs"].pop(), "other multilibs"),
+        ):
+            with self.subTest(reason=reason):
+                ws = self.workspace()
+                environment = yaml.safe_load((ws.root / path).read_text())
+                change(environment["toolchains"]["gcc-15"])
+                dump(ws.root / path, environment)
+                self.assert_not_pass(ws.summarize(), "fail", reason)
+
+    def test_xpack_banner_fails(self):
+        # The emulated-TLS xPack build is not the compiler of the smoke.
         ws = self.workspace()
-        path = ws.root / "ci-results" / "cook-config" / "environment.yml"
-        environment = yaml.safe_load(path.read_text())
-        environment["toolchains"]["gcc-15"]["archive_sha256"] = "e" * 64
-        dump(path, environment)
-        self.assert_not_pass(ws.summarize(), "fail", "not the pinned xPack")
+        spec = NATIVE_HELLO[ws.target]
+        ws.compile(
+            march=spec["march"], mabi=spec["mabi"], compiler_version=XPACK_BANNER
+        )
+        self.assert_not_pass(
+            ws.summarize(), "fail", "compiled with 'riscv-none-elf-gcc (xPack"
+        )
 
     def test_missing_compile_report_is_unproven(self):
         ws = self.workspace()
@@ -731,31 +754,87 @@ class ToolchainTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 nh.elf_header(Path(handle.name))
 
-    def test_workflow_pins_the_xpack_release(self):
+    def test_multilibs_cover_every_target(self):
+        # One library per base ISA and ABI; each target finds one of its ABI
+        # whose ISA is a subset of its own, as GCC selects it.
+        self.assertEqual(len(nh.multilibs()), 12)
+        letters = lambda arch: set(arch[4:].split("_")[0].replace("g", "imafd"))
+        for target, spec in NATIVE_HELLO.items():
+            with self.subTest(target=target):
+                own = [
+                    entry
+                    for entry in nh.multilibs()
+                    if entry.split("-")[1] == spec["mabi"]
+                    and entry[:4] == spec["march"][:4]
+                    and letters(entry) == letters(spec["march"]) & set("imafdc")
+                ]
+                self.assertEqual(len(own), 1)
+        self.assertEqual(
+            nh.gcc15_spec()["multilib_generator"], ";".join(nh.multilibs())
+        )
+
+    def test_gcc15_key_follows_its_inputs(self):
+        spec = nh.gcc15_spec()
+        text = json.dumps(spec, indent=2, sort_keys=True) + "\n"
+        key = nh.gcc15_key(ROOT, text)
+        self.assertTrue(key.startswith("cook-gcc-15.2.0-source-"))
+        self.assertEqual(key, nh.gcc15_key(ROOT, text))
+        self.assertNotEqual(key, nh.gcc15_key(ROOT, text.replace("4.5.0", "4.6.0")))
+        for source in nh.GCC15["sources"].values():
+            self.assertRegex(source["sha256"], "^[0-9a-f]{64}$")
+            self.assertRegex(source["commit"], "^[0-9a-f]{40}$")
+            self.assertIn(source["version"], source["url"])
+            self.assertTrue(source["url"].startswith("https://"))
+
+    def test_probe_targets(self):
+        self.assertEqual(nh.probe_targets("all"), list(NATIVE_HELLO))
+        self.assertEqual(
+            nh.probe_targets("summit_titlis,fpga_linux_cv32a6"),
+            ["fpga_linux_cv32a6", "summit_titlis"],
+        )
+        for wrong in ("", ",", "summit_titlis,cv32a65x"):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                nh.probe_targets(wrong)
+
+    def test_workflow_builds_gcc15_once(self):
         text = (WORKFLOWS / "cook-tier2-regression.yml").read_text(encoding="utf-8")
         flow = yaml.safe_load(text)
-        env = flow["env"]
-        self.assertEqual(env["XPACK_URL"], nh.XPACK["url"])
-        self.assertEqual(env["XPACK_SHA256"], nh.XPACK["sha256"])
-        self.assertEqual(env["XPACK_ARCHIVE"], nh.XPACK["archive"])
-        self.assertIn(nh.XPACK["sha256"][:16], env["XPACK_CACHE_KEY"])
-        self.assertIn(nh.XPACK["release"], env["XPACK_CACHE_KEY"])
-        # The matrix jobs run native Hello only after the compile check.
+        self.assertNotIn("xpack", text.lower())
+        toolchain = flow["jobs"]["toolchain"]
+        self.assertEqual(toolchain["if"], "needs.plan.outputs.hello == 'true'")
+        self.assertLessEqual(toolchain["timeout-minutes"], 180)
+        steps = {
+            step.get("name") or step.get("uses"): step for step in toolchain["steps"]
+        }
+        build = steps["Build GCC 15.2.0 from the pinned sources"]
+        # Built only when the cache has no build of this key, then saved.
+        self.assertEqual(build["if"], "steps.cache.outputs.cache-hit != 'true'")
+        self.assertIn(".github/cook/build-gcc15.sh", build["run"])
+        saves = [
+            s
+            for s in toolchain["steps"]
+            if s.get("uses", "").startswith("actions/cache/save")
+        ]
+        self.assertEqual(len(saves), 1)
+        self.assertEqual(saves[0]["with"]["key"], "${{ steps.spec.outputs.key }}")
+        # The matrix jobs run native Hello only after the compile check, with
+        # the same build, never building their own.
         execute = flow["jobs"]["execute"]
-        self.assertEqual(execute["needs"], ["plan", "xpack"])
+        self.assertEqual(execute["needs"], ["plan", "toolchain"])
         steps = {step.get("name"): step for step in execute["steps"]}
         self.assertIn(
-            "needs.xpack.result != 'success'",
+            "needs.toolchain.result != 'success'",
             steps["Require the native Hello compile check"]["if"],
         )
+        restore = steps["Restore GCC 15.2.0 for native Hello"]
+        self.assertEqual(restore["with"]["key"], "${{ needs.toolchain.outputs.key }}")
+        self.assertTrue(restore["with"]["fail-on-cache-miss"])
         for name in (
-            "Restore the xPack GCC archive",
-            "Install xPack GCC for native Hello",
+            "Restore GCC 15.2.0 for native Hello",
+            "Install GCC 15.2.0 for native Hello",
         ):
             self.assertEqual(steps[name]["if"], "matrix.kind == 'native-hello'")
-        self.assertEqual(
-            flow["jobs"]["xpack"]["if"], "needs.plan.outputs.hello == 'true'"
-        )
+        self.assertNotIn("build-gcc15", json.dumps(execute))
 
 
 if __name__ == "__main__":

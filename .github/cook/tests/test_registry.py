@@ -87,8 +87,8 @@ class RegistryTest(unittest.TestCase):
             [s["name"] for s in hello],
             [
                 "Require the native Hello compile check",
-                "Restore the xPack GCC archive",
-                "Install xPack GCC for native Hello",
+                "Restore GCC 15.2.0 for native Hello",
+                "Install GCC 15.2.0 for native Hello",
             ],
         )
         tier2["steps"] = [s for s in tier2["steps"] if s not in hello]
@@ -96,15 +96,15 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(
             names, [s.get("name") or s.get("uses") for s in tier2["steps"]]
         )
-        # The runner step only adds the xPack GCC when a native Hello set it.
+        # The runner step only adds GCC 15.2.0 when a native Hello set it.
         runs = [
             next(s for s in job["steps"] if s.get("id") == "regression")["run"]
             for job in (tier1, tier2)
         ]
         added = (
-            "          # Native Hello only: the xPack GCC as the targets' default_toolchain.\n"
-            '          if [[ -n "${XPACK_GCC_DIR:-}" ]]; then\n'
-            '            tandem_args+=(--xpack-gcc "$XPACK_GCC_DIR")\n'
+            "          # Native Hello only: GCC 15.2.0 as the targets' default_toolchain.\n"
+            '          if [[ -n "${GCC15_DIR:-}" ]]; then\n'
+            '            tandem_args+=(--gcc15 "$GCC15_DIR")\n'
             "          fi\n"
         ).replace("          ", "")
         self.assertEqual(runs[1].replace(added, ""), runs[0])

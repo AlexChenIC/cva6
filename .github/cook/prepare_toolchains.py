@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -81,20 +82,31 @@ def gcc_entry(riscv: Path, prefix: str) -> tuple[dict[str, Any], dict[str, Any]]
     return entry, metadata
 
 
-def xpack_entry(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The xPack GCC 15.2.0 of the native Hello smoke, installed in `root`
-    from the pinned archive: its compiler.yml entry and its metadata."""
+def gcc15_entry(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The GCC 15.2.0 of the native Hello smoke, built in `root` by
+    build-gcc15.sh from the pinned sources: its compiler.yml entry and its
+    metadata. Its BUILD-INFO.json must record the spec of this commit."""
     # pylint: disable-next=import-outside-toplevel
-    from native_hello import XPACK
+    from native_hello import GCC15, gcc15_spec
 
-    entry, metadata = gcc_entry(root, XPACK["prefix"])
-    if not metadata["version"].endswith(" " + XPACK["version"]):
-        raise ValueError(f"Not GCC {XPACK['version']}: {metadata['version']}")
+    entry, metadata = gcc_entry(root, GCC15["prefix"])
+    if metadata["version"] != GCC15["banner"]:
+        raise ValueError(f"Not {GCC15['banner']}: {metadata['version']}")
+    info_path = root / "BUILD-INFO.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    spec = gcc15_spec()
+    if info.get("spec") != spec:
+        raise ValueError(f"{info_path} records another build spec")
     metadata.update(
-        distribution=XPACK["distribution"],
-        release=XPACK["release"],
-        archive=XPACK["archive"],
-        archive_sha256=XPACK["sha256"],
+        build="source",
+        sources={
+            name: {"version": source["version"], "sha256": source["sha256"]}
+            for name, source in GCC15["sources"].items()
+        },
+        multilibs=spec["multilibs"],
+        build_info_sha256=sha256(info_path),
+        built=info.get("finished"),
+        tls=info.get("tls"),
     )
     return entry, metadata
 
@@ -104,10 +116,11 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--tandem-enabled", action="store_true")
     parser.add_argument(
-        "--xpack-gcc",
+        "--gcc15",
         type=Path,
-        help="also declare the xPack GCC installed here, as gcc-15 and as the"
-        " default_toolchain of the targets (native Hello smoke only)",
+        help="also declare the GCC 15.2.0 built here by build-gcc15.sh, as"
+        " gcc-15 and as the default_toolchain of the targets (native Hello"
+        " smoke only)",
     )
     args = parser.parse_args()
 
@@ -121,13 +134,13 @@ def main() -> None:
         gcc, gcc_metadata = gcc_entry(riscv, prefix)
         compiler_data = {toolchain_name: gcc}
         toolchains = {toolchain_name: gcc_metadata}
-        if args.xpack_gcc:
-            xpack, xpack_metadata = xpack_entry(args.xpack_gcc.resolve())
+        if args.gcc15:
+            gcc15, gcc15_metadata = gcc15_entry(args.gcc15.resolve())
             # Named like the gcc-15 of flows/config/compiler.yml; the
             # targets have no my_TARGET_toolchain entry, so default_toolchain
             # is theirs, as in flows/macros/full_regression.py.
-            compiler_data |= {"gcc-15": xpack, "default_toolchain": dict(xpack)}
-            toolchains["gcc-15"] = xpack_metadata
+            compiler_data |= {"gcc-15": gcc15, "default_toolchain": dict(gcc15)}
+            toolchains["gcc-15"] = gcc15_metadata
         environment = {
             "schema_version": 1,
             "required_toolchain": toolchain_name,

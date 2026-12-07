@@ -10,7 +10,7 @@ it ends through tohost. Here are the checks the evidence gate adds for it, on
 the files Cook left:
 
 - the compilation: Cook's sw-compile report, for this target and test, with
-  the target's march/mabi and the pinned xPack GCC 15.2.0;
+  the target's march/mabi and GCC 15.2.0 built from the pinned sources;
 - the ELF the run loaded: a RISC-V ELF of the target's XLEN whose C and float
   ABI flags are the target's. The linker sets EF_RISCV_RVC when any object,
   a library one too, was built for C: on a target without C that flag shows a
@@ -19,9 +19,10 @@ the files Cook left:
   RTL, without trace or tandem;
 - the run: the tohost success names this target's ELF and a cycle count.
 
-`probe` compiles and links hello-world for every target of the smoke with
-that toolchain, without simulating anything: it shows the toolchain can build
-each of them, never that one runs.
+`probe` compiles and links hello-world for targets of the smoke with that
+toolchain, without simulating anything: it shows the toolchain can build each
+of them, never that one runs. `gcc15-spec` writes what build-gcc15.sh builds
+and prints the cache key of that build.
 """
 
 import argparse
@@ -40,20 +41,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # pylint: disable-next=wrong-import-position
 from prepare_testlists import NATIVE_HELLO, NATIVE_HELLO_TEST, hello_profile
 
-# The compiler of the smoke: xPack GNU RISC-V Embedded GCC 15.2.0-1, a build of
-# the GCC release the Thales pipeline compiled hello-world with. Not the same
-# binary as Thales's: only its version is known.
-XPACK = {
-    "distribution": "xPack GNU RISC-V Embedded GCC",
-    "release": "15.2.0-1",
-    "archive": "xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz",
-    "url": "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases"
-    "/download/v15.2.0-1/xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz",
-    "size": 433494794,
-    "sha256": "aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758",
+# The compiler of the smoke: GCC 15.2.0, the release the Thales pipeline
+# compiled hello-world with ("riscv-none-elf-gcc (GCC) 15.2.0"), built by
+# build-gcc15.sh from these release tarballs with the configure options of
+# util/toolchain-builder plus a multilib for each ISA of the smoke
+# (multilibs()). Not the same binary as Thales's: only its banner is known.
+# The prebuilt xPack GCC 15.2.0-1 does not fit: it implements __thread with
+# emulated TLS, whose malloc reaches the ecall of libgloss's _sbrk, and
+# hello-world ends in the trap handler (tohost 1337) on every target.
+GCC15 = {
+    "build": "source",
     "prefix": "riscv-none-elf-",
     "version": "15.2.0",
+    "banner": "riscv-none-elf-gcc (GCC) 15.2.0",
+    "sources": {
+        "binutils": {
+            "version": "2.45",
+            "url": "https://ftp.gnu.org/gnu/binutils/binutils-2.45.tar.xz",
+            "sha256": "c50c0e7f9cb188980e2cc97e4537626b1672441815587f1eab69d2a1bfbef5d2",
+            "tag": "binutils-2_45",
+            "commit": "2bc7af1ff7732451b6a7b09462a815c3284f9613",
+        },
+        "gcc": {
+            "version": "15.2.0",
+            "url": "https://ftp.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.xz",
+            "sha256": "438fd996826b0c82485a29da03a72d71d6e3541a83ec702df4271f6fe025d24e",
+            "tag": "releases/gcc-15.2.0",
+            "commit": "5115c7e447fc07457443df874bf57840e8316d5f",
+        },
+        "newlib": {
+            "version": "4.5.0.20241231",
+            "url": "https://sourceware.org/pub/newlib/newlib-4.5.0.20241231.tar.gz",
+            "sha256": "33f12605e0054965996c25c1382b3e463b0af91799001f5bb8c0630f2ec8c852",
+            "tag": "newlib-4.5.0",
+            "commit": "5e5e51f1dc56a99eb4648c28e00d73b6ea44a8b0",
+        },
+    },
 }
+# What a cached build depends on besides the spec: changing one rebuilds.
+GCC15_INPUTS = (
+    ".github/cook/build-gcc15.sh",
+    "util/toolchain-builder/config/global.sh",
+)
 TOOLCHAIN = "gcc-15"
 SIM_TIMEOUT = 300  # seconds, SIM_TIMEOUT of flows/macros/full_regression.py
 EM_RISCV = 243
@@ -64,6 +93,46 @@ ABI_FLOAT |= {"ilp32d": "double", "lp64d": "double"}
 SUCCESS = re.compile(
     r"^(?P<elf>\S+) \*\*\* SUCCESS \*\*\* \(tohost = 0\) after (\d+) cycles"
 )
+
+
+def multilibs():
+    """The --with-multilib-generator entries of GCC15: one per base ISA and
+    ABI of the smoke's targets. GCC picks a library of the same ABI whose
+    ISA is a subset of the target's; its default list has none for, e.g.,
+    rv32imf/ilp32f or rv64imc/lp64, and hello-world links with -nostartfiles,
+    which skips GCC's check for that, so a library of another ISA or XLEN
+    would be linked. Each entry keeps the target's single-letter extensions
+    among IMAFDC, with Zicsr and Zifencei that every target has."""
+    entries = set()
+    for target, spec in NATIVE_HELLO.items():
+        base, *extensions = spec["march"].split("_")
+        letters = base[4:].replace("g", "imafd")
+        if base[:4] not in ("rv32", "rv64") or not letters.startswith("i"):
+            raise ValueError(f"{target}: unexpected march {spec['march']}")
+        if "g" not in base[4:] and not {"zicsr", "zifencei"} <= set(extensions):
+            raise ValueError(f"{target}: march without Zicsr and Zifencei")
+        kept = "".join(letter for letter in "imafdc" if letter in letters)
+        entries.add(f"{base[:4]}{kept}_zicsr_zifencei-{spec['mabi']}--")
+    return sorted(entries)
+
+
+def gcc15_spec():
+    "Everything the GCC15 build is made of, as build-gcc15.sh reads it."
+    return {
+        **GCC15,
+        "multilibs": multilibs(),
+        "multilib_generator": ";".join(multilibs()),
+    }
+
+
+def gcc15_key(root, spec_text):
+    """Cache key of a GCC15 build: the spec, the build script, the
+    toolchain-builder options it sources, and the runner OS."""
+    digest = hashlib.sha256(spec_text.encode("utf-8"))
+    for name in GCC15_INPUTS:
+        digest.update(name.encode("utf-8") + b"\0" + (root / name).read_bytes())
+    image = os.environ.get("ImageOS", "local")
+    return f"cook-gcc-{GCC15['version']}-source-{image}-{digest.hexdigest()[:20]}"
 
 
 def sha256(path):
@@ -144,7 +213,7 @@ def check_elf(path, target, failures, gaps):
 
 
 def toolchain_entry(environment):
-    "The xPack toolchain recorded in environment.yml, or None."
+    "The GCC15 toolchain recorded in environment.yml, or None."
     entry = ((environment or {}).get("toolchains") or {}).get(TOOLCHAIN)
     return entry if isinstance(entry, dict) else None
 
@@ -177,20 +246,20 @@ def check_compile(root, target, environment, failures, gaps):
             f" {spec['march']} / {spec['mabi']}"
         )
     compiler = str(result["compiler"] or "")
-    if not (
-        compiler.startswith(XPACK["prefix"] + "gcc ")
-        and compiler.endswith(" " + XPACK["version"])
-    ):
+    if compiler != GCC15["banner"]:
         failures.append(f"compiled with {compiler or 'an unknown compiler'!r}")
     entry = toolchain_entry(environment)
     if entry is None:
         gaps.append(f"no {TOOLCHAIN} toolchain recorded in environment.yml")
     else:
-        if (entry.get("release"), entry.get("archive_sha256")) != (
-            XPACK["release"],
-            XPACK["sha256"],
-        ):
-            failures.append("the toolchain is not the pinned xPack release")
+        pinned = {
+            name: {"version": source["version"], "sha256": source["sha256"]}
+            for name, source in GCC15["sources"].items()
+        }
+        if (entry.get("build"), entry.get("sources")) != ("source", pinned):
+            failures.append("the toolchain is not built from the pinned GCC15 sources")
+        if entry.get("multilibs") != multilibs():
+            failures.append("the toolchain was built with other multilibs")
         if entry.get("version") != compiler:
             gaps.append("the compile report names another compiler than the toolchain")
     return result
@@ -280,9 +349,20 @@ def check_case(root, target, run_dir, report, failures, gaps):
     return result
 
 
-def probe(root, output):
-    """Compile and link hello-world for every target of the smoke with the
-    xPack toolchain of CONFIG_DIR; write output/probe.json and probe.md.
+def probe_targets(selection):
+    "The targets of a probe: `all`, or comma-separated targets of the smoke."
+    if selection.strip() == "all":
+        return list(NATIVE_HELLO)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = sorted(set(names) - set(NATIVE_HELLO))
+    if not names or unknown:
+        raise ValueError(f"not native Hello targets: {unknown or selection!r}")
+    return [target for target in NATIVE_HELLO if target in names]
+
+
+def probe(root, output, targets):
+    """Compile and link hello-world for `targets` with the GCC15 toolchain of
+    CONFIG_DIR; write output/probe.json and probe.md.
     Returns the number of targets that do not build."""
     output.mkdir(parents=True, exist_ok=True)
     config_dir = Path(os.environ["CONFIG_DIR"])
@@ -291,7 +371,8 @@ def probe(root, output):
     gcc = compiler.get(TOOLCHAIN) or {}
     tools = Path(str(gcc.get("TOOLS_PATH"))) / "bin" / str(gcc.get("GCC"))
     rows = []
-    for target, spec in NATIVE_HELLO.items():
+    for target in targets:
+        spec = NATIVE_HELLO[target]
         command = [
             sys.executable,
             "cook.py",
@@ -348,6 +429,7 @@ def probe(root, output):
         json.dumps(
             {
                 "what": "compile and link only: no target was simulated",
+                "of": len(NATIVE_HELLO),
                 "toolchain": toolchain_entry(environment),
                 "targets": rows,
             },
@@ -357,11 +439,12 @@ def probe(root, output):
         encoding="utf-8",
     )
     lines = [
-        f"## Native Hello compile check: {len(rows) - len(failed)}/{len(rows)} build",
+        f"## Native Hello compile check: {len(rows) - len(failed)}/{len(rows)} build"
+        f" ({len(rows)} of the {len(NATIVE_HELLO)} targets)",
         "",
         "Compile and link of the original hello-world with each target's own"
-        " march/mabi and xPack GCC 15.2.0. Nothing was simulated: this is not a"
-        " smoke result.",
+        f" march/mabi and {GCC15['banner']}, built from the pinned sources."
+        " Nothing was simulated: this is not a smoke result.",
         "",
         "| Batch | Target | march / mabi | Multilib | ELF | Result |",
         "|---|---|---|---|---|---|",
@@ -386,10 +469,18 @@ def probe(root, output):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("probe", help="compile hello-world for every target")
+    check = commands.add_parser("probe", help="compile hello-world for targets")
     check.add_argument("--output", type=Path, required=True)
+    check.add_argument("--targets", default="all", help="all, or comma-separated")
+    spec = commands.add_parser("gcc15-spec", help="write the GCC15 build spec")
+    spec.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    failed = probe(Path.cwd(), args.output.resolve())
+    if args.command == "gcc15-spec":
+        text = json.dumps(gcc15_spec(), indent=2, sort_keys=True) + "\n"
+        args.output.write_text(text, encoding="utf-8")
+        print(gcc15_key(Path.cwd(), text))
+        return 0
+    failed = probe(Path.cwd(), args.output.resolve(), probe_targets(args.targets))
     text = (args.output / "probe.md").read_text(encoding="utf-8")
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
