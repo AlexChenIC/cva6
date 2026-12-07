@@ -81,10 +81,34 @@ def gcc_entry(riscv: Path, prefix: str) -> tuple[dict[str, Any], dict[str, Any]]
     return entry, metadata
 
 
+def xpack_entry(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The xPack GCC 15.2.0 of the native Hello smoke, installed in `root`
+    from the pinned archive: its compiler.yml entry and its metadata."""
+    # pylint: disable-next=import-outside-toplevel
+    from native_hello import XPACK
+
+    entry, metadata = gcc_entry(root, XPACK["prefix"])
+    if not metadata["version"].endswith(" " + XPACK["version"]):
+        raise ValueError(f"Not GCC {XPACK['version']}: {metadata['version']}")
+    metadata.update(
+        distribution=XPACK["distribution"],
+        release=XPACK["release"],
+        archive=XPACK["archive"],
+        archive_sha256=XPACK["sha256"],
+    )
+    return entry, metadata
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--tandem-enabled", action="store_true")
+    parser.add_argument(
+        "--xpack-gcc",
+        type=Path,
+        help="also declare the xPack GCC installed here, as gcc-15 and as the"
+        " default_toolchain of the targets (native Hello smoke only)",
+    )
     args = parser.parse_args()
 
     try:
@@ -96,10 +120,18 @@ def main() -> None:
 
         gcc, gcc_metadata = gcc_entry(riscv, prefix)
         compiler_data = {toolchain_name: gcc}
+        toolchains = {toolchain_name: gcc_metadata}
+        if args.xpack_gcc:
+            xpack, xpack_metadata = xpack_entry(args.xpack_gcc.resolve())
+            # Named like the gcc-15 of flows/config/compiler.yml; the
+            # targets have no my_TARGET_toolchain entry, so default_toolchain
+            # is theirs, as in flows/macros/full_regression.py.
+            compiler_data |= {"gcc-15": xpack, "default_toolchain": dict(xpack)}
+            toolchains["gcc-15"] = xpack_metadata
         environment = {
             "schema_version": 1,
             "required_toolchain": toolchain_name,
-            "toolchains": {toolchain_name: gcc_metadata},
+            "toolchains": toolchains,
             "simulation_tools": {
                 "verilator": tool_metadata(
                     find_tool("verilator", "VERILATOR_INSTALL_DIR")
@@ -123,8 +155,8 @@ def main() -> None:
         (output_dir / "environment.yml").write_text(
             yaml.safe_dump(environment, sort_keys=False), encoding="utf-8"
         )
-        print(f"Prepared {toolchain_name} in {output_dir}")
-        print(environment["toolchains"][toolchain_name]["version"])
+        for name, metadata in toolchains.items():
+            print(f"Prepared {name} in {output_dir}: {metadata['version']}")
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         raise SystemExit(f"ERROR: {error}") from error
 

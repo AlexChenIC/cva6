@@ -38,14 +38,26 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # pylint: disable-next=wrong-import-position
-from prepare_testlists import REGRESSION_CONFIG, materialize, mode, names, tier_of
+import native_hello  # pylint: disable=wrong-import-position
+from prepare_testlists import (  # pylint: disable=wrong-import-position
+    NATIVE_HELLO_KIND,
+    NATIVE_HELLO_MODE,
+    REGRESSION_CONFIG,
+    kind,
+    materialize,
+    mode,
+    names,
+    tier_of,
+)
 
 SCHEMA = "cva6-cook-regression-summary"
 RUN_SCHEMA = "cva6-cook-run-summary"
 # 2: native tandem YAML cross-check, "unproven" tests, required reports and SHA.
 # 3: the unified Cook report is checked against the reports it merged.
-SCHEMA_VERSION = 3
-SCHEMA_VERSIONS = (1, 2, 3)
+# 4: the profile's kind, and the native Hello smoke with its identity checks.
+SCHEMA_VERSION = 4
+SCHEMA_VERSIONS = (1, 2, 3, 4)
+KINDS = ("regression", NATIVE_HELLO_KIND)
 SUMMARY_PATH = Path("ci-results") / "regression-summary.json"
 TOHOST_SUCCESS = "*** SUCCESS *** (tohost = 0)"
 VERDICTS = ("pass", "fail", "incomplete")
@@ -53,6 +65,7 @@ CASE_VERDICTS = {
     1: ("pass", "fail", "missing"),
     2: ("pass", "fail", "unproven", "missing"),
     3: ("pass", "fail", "unproven", "missing"),
+    4: ("pass", "fail", "unproven", "missing"),
 }
 COMMIT = re.compile(r"[0-9a-f]{40}")
 NATIVE_YAML = "testharness.log.yaml"
@@ -100,6 +113,11 @@ def seconds(report):
 
 def planned_tests(profile):
     "Suites and test instances the registry plans for `profile`."
+    if kind(profile) == NATIVE_HELLO_KIND:
+        return {
+            suite: list(spec["tests"])
+            for suite, spec in REGRESSION_CONFIG["profiles"][profile]["suites"].items()
+        }
     with tempfile.TemporaryDirectory() as scratch:
         _, lists = materialize(profile, Path(scratch))
         return {suite: names(read_yaml(Path(path))) for suite, path in lists.items()}
@@ -158,8 +176,10 @@ def tools_block(root):
     toolchains = environment.get("toolchains") or {}
     gcc = next(iter(toolchains.values()), {}) if toolchains else {}
     verilator = (environment.get("simulation_tools") or {}).get("verilator") or {}
+    hello = native_hello.toolchain_entry(environment)
     return {
         "gcc": gcc.get("version"),
+        **({"hello_gcc": hello.get("version")} if hello else {}),
         "verilator": verilator.get("version"),
         "validation_mode": environment.get("validation_mode"),
         "reference_model": environment.get("reference_model"),
@@ -220,8 +240,11 @@ def check_native(run_dir, cook, failures, gaps):
     return native
 
 
-def check_case(root, target, suite, test, tandem, batch_rows):
-    "Evidence and verdict of one planned test instance."
+def check_case(
+    root, target, suite, test, tandem, batch_rows, hello=False
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """Evidence and verdict of one planned test instance. `batch_rows` is
+    None for a test no testlist batch runs (the native Hello)."""
     suffix = "_tandem" if tandem else ""
     run_dir = (
         root
@@ -241,7 +264,7 @@ def check_case(root, target, suite, test, tandem, batch_rows):
         "fail_kind": (report or {}).get("fail_kind"),
         "label": (report or {}).get("label"),
         "seconds": seconds(report),
-        "batch": batch_rows.get(test, "missing"),
+        "batch": None if batch_rows is None else batch_rows.get(test, "missing"),
         "tohost": False,
         "compared": None,
         "mismatches": None,
@@ -267,7 +290,7 @@ def check_case(root, target, suite, test, tandem, batch_rows):
         failures.append(f"run used tandem_enabled={context.get('tandem_enabled')!r}")
     if case["cook"] != "pass":
         failures.append(f"Cook status {case['cook']!r} ({case['fail_kind']})")
-    if case["batch"] != "pass":
+    if batch_rows is not None and case["batch"] != "pass":
         failures.append(f"testlist row {case['batch']!r}")
     log_path = run_dir / "testharness.log"
     if not non_empty(log_path):
@@ -291,6 +314,10 @@ def check_case(root, target, suite, test, tandem, batch_rows):
         if case["end"] != "SUCCESS":
             failures.append(f"tandem exit cause {case['end']!r}")
         case["native"] = check_native(run_dir, cook, failures, gaps)
+    if hello:
+        case["hello"] = native_hello.check_case(
+            root, target, run_dir, report, failures, gaps
+        )
     case["reasons"] = failures + gaps
     if failures:
         case["verdict"] = "fail"
@@ -433,6 +460,7 @@ def summarize(
     """
     config = REGRESSION_CONFIG["profiles"][profile]
     target, tandem = config["target"], config["tandem_enabled"]
+    hello = kind(profile) == NATIVE_HELLO_KIND
     suffix = "_tandem" if tandem else ""
     reasons = []
     source = source_block(root)
@@ -465,30 +493,39 @@ def summarize(
     cases, suites = [], []
     for suite, tests in plan.items():
         spec = config["suites"][suite]
-        batch = read_yaml(
-            root
-            / "build"
-            / target
-            / "simulation"
-            / f"testharness_verilator_{profile}-{suite}{suffix}"
-            / "cook_report.yml"
+        # The native Hello runs its one test on its own, without a testlist.
+        batch = (
+            None
+            if hello
+            else read_yaml(
+                root
+                / "build"
+                / target
+                / "simulation"
+                / f"testharness_verilator_{profile}-{suite}{suffix}"
+                / "cook_report.yml"
+            )
         )
-        rows = {
-            row.get("test"): row.get("status")
-            for row in metric(batch, "Test results") or []
-            if isinstance(row, dict)
-        }
+        rows = (
+            None
+            if hello
+            else {
+                row.get("test"): row.get("status")
+                for row in metric(batch, "Test results") or []
+                if isinstance(row, dict)
+            }
+        )
         suites.append(
             {
                 "name": suite,
                 "source": spec["source"],
                 "basis": spec["basis"],
                 "planned": len(tests),
-                "batch": (batch or {}).get("label", "missing"),
+                "batch": None if hello else (batch or {}).get("label", "missing"),
             }
         )
         for test in tests:
-            case = check_case(root, target, suite, test, tandem, rows)
+            case = check_case(root, target, suite, test, tandem, rows, hello=hello)
             case["basis"] = spec["basis"]
             cases.append(case)
 
@@ -524,6 +561,7 @@ def summarize(
         "schema_version": SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tier": tier_of(profile),
+        "kind": kind(profile),
         "profile": profile,
         "target": target,
         "mode": mode(profile),
@@ -545,6 +583,11 @@ def summarize(
     }
 
 
+def summary_kind(summary):
+    "Kind of a profile summary: summaries before schema 4 are regressions."
+    return summary.get("kind") or "regression"
+
+
 def validate(summary):
     "Raise ValueError unless `summary` is a well-formed profile summary."
     if not isinstance(summary, dict):
@@ -561,6 +604,12 @@ def validate(summary):
             r"[A-Za-z0-9_. -]{1,64}", summary[field]
         ):
             raise ValueError(f"bad {field}")
+    if version >= 4 and summary.get("kind") not in KINDS:
+        raise ValueError("bad kind")
+    if summary_kind(summary) == NATIVE_HELLO_KIND and (
+        summary["mode"] != NATIVE_HELLO_MODE or summary.get("tandem") is not False
+    ):
+        raise ValueError("a native Hello summary is neither tandem nor another mode")
     fields = ("planned", "executed", "passed", "failed", "missing")
     if version >= 2:
         fields += ("unproven",)
@@ -639,8 +688,12 @@ def markdown(summary, artifact_name=None, artifact_url=None):
     else:
         header += " Spike tandem |"
         rule += "---|"
-        row += " N/A (self-check) |"
+        hello = summary_kind(summary) == NATIVE_HELLO_KIND
+        row += " N/A (native Hello, RTL only) |" if hello else " N/A (self-check) |"
     lines += [header, rule, row, ""]
+    for case in summary["cases"]:
+        if case.get("hello"):
+            lines += [hello_line(case["hello"]), ""]
     lines.append(
         "Tests are program executions; Cook jobs also count compilations and"
         " reports."
@@ -670,6 +723,23 @@ def markdown(summary, artifact_name=None, artifact_url=None):
         )
     lines += ["", "</details>", ""]
     return "\n".join(lines)
+
+
+def hello_line(hello):
+    "One line on what a native Hello case compiled, built and ran."
+    compiled, elf = hello.get("compile") or {}, hello.get("elf") or {}
+    ran = hello.get("run") or {}
+    return (
+        f"Native Hello ({hello.get('batch')}): {compiled.get('compiler') or '—'},"
+        f" `{compiled.get('march') or '—'}` / {compiled.get('mabi') or '—'};"
+        + (
+            f" ELF{elf['class']} {'C' if elf['rvc'] else 'no C'}"
+            f" {elf['float_abi']} float ABI;"
+            if elf
+            else " no ELF;"
+        )
+        + f" {ran.get('cycles', '—')} cycles. No Spike comparison."
+    )
 
 
 def profile_status(job_conclusion, verdict, problem=None):
@@ -728,6 +798,7 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
         path = artifacts_dir / entry["artifact"] / SUMMARY_PATH
         record = {
             "profile": entry["profile"],
+            "kind": entry.get("kind", "regression"),
             "target": entry["core"],
             "mode": entry["mode"],
             "artifact": entry["artifact"],
@@ -743,6 +814,8 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
         wrong = []
         if summary["profile"] != entry["profile"] or summary["target"] != entry["core"]:
             wrong.append("summary of another profile")
+        if summary_kind(summary) != record["kind"]:
+            wrong.append(f"summary of a {summary_kind(summary)} profile")
         if summary["mode"] != entry["mode"] or summary["tier"] != tier_of(
             entry["profile"]
         ):
@@ -769,6 +842,23 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
     verdict = combine((p["status"] for p in profiles), reasons)
     if verdict not in VERDICTS:
         verdict = "incomplete"
+    # Regressions and native Hello smokes are counted apart.
+    counts = {}
+    for record in profiles:
+        count = counts.setdefault(
+            record["kind"],
+            {
+                "profiles": 0,
+                "passed_profiles": 0,
+                "tests_planned": 0,
+                "tests_passed": 0,
+            },
+        )
+        count["profiles"] += 1
+        count["passed_profiles"] += record["status"] == "pass"
+        found = (record.get("summary") or {}).get("counts") or {}
+        count["tests_planned"] += found.get("planned", 0)
+        count["tests_passed"] += found.get("passed", 0)
     return {
         "schema": RUN_SCHEMA,
         "schema_version": SCHEMA_VERSION,
@@ -776,6 +866,7 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
         "execute_result": execute_result,
         "planned_sha": expect_sha,
         "dut_sha": expect_sha if verdict == "pass" else None,
+        "counts": counts,
         "profiles": profiles,
         "verdict": verdict,
         "reasons": reasons,
@@ -888,6 +979,12 @@ def main(argv=None):
         lines.append(
             f"| {profile['target']} | {profile['mode']} | {profile['profile']}"
             f" | {profile['status']} | {passed} |"
+        )
+    lines.append("")
+    for name, count in result["counts"].items():
+        lines.append(
+            f"- {name}: {count['passed_profiles']}/{count['profiles']} profiles,"
+            f" {count['tests_passed']}/{count['tests_planned']} executions passed"
         )
     if result["reasons"]:
         lines += ["", *[f"- {reason}" for reason in result["reasons"]]]
