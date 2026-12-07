@@ -74,13 +74,40 @@ class RegistryTest(unittest.TestCase):
     def test_tiers_share_runner_and_evidence_steps(self):
         """Both tiers run the same steps; only their deliberate differences
         (the commit checked out, the ref named in the reports, the planned
-        commit of Tier 2) are allowed."""
+        commit of Tier 2, the native Hello toolchain of Tier 2) are allowed."""
         tier1 = workflow("cook-tier-ci-regression.yml")["jobs"]["execute-tier1"]
-        tier2 = workflow("cook-tier2-regression.yml")["jobs"]["execute"]
+        tier2 = dict(workflow("cook-tier2-regression.yml")["jobs"]["execute"])
+        # Steps of the native Hello jobs only, which the regressions skip.
+        hello = [
+            s
+            for s in tier2["steps"]
+            if "matrix.kind == 'native-hello'" in str(s.get("if"))
+        ]
+        self.assertEqual(
+            [s["name"] for s in hello],
+            [
+                "Require the native Hello compile check",
+                "Restore the xPack GCC archive",
+                "Install xPack GCC for native Hello",
+            ],
+        )
+        tier2["steps"] = [s for s in tier2["steps"] if s not in hello]
         names = [step.get("name") or step.get("uses") for step in tier1["steps"]]
         self.assertEqual(
             names, [s.get("name") or s.get("uses") for s in tier2["steps"]]
         )
+        # The runner step only adds the xPack GCC when a native Hello set it.
+        runs = [
+            next(s for s in job["steps"] if s.get("id") == "regression")["run"]
+            for job in (tier1, tier2)
+        ]
+        added = (
+            "          # Native Hello only: the xPack GCC as the targets' default_toolchain.\n"
+            '          if [[ -n "${XPACK_GCC_DIR:-}" ]]; then\n'
+            '            tandem_args+=(--xpack-gcc "$XPACK_GCC_DIR")\n'
+            "          fi\n"
+        ).replace("          ", "")
+        self.assertEqual(runs[1].replace(added, ""), runs[0])
         allowed = {
             ("actions/checkout@v7", "with", "ref"),
             ("Render unified Cook reports", "env", "CI_COMMIT_REF_NAME"),
@@ -88,6 +115,7 @@ class RegistryTest(unittest.TestCase):
             ("Summarize evidence", "env", "DUT_REF"),
             ("Summarize evidence", "env", "PLAN_SHA"),
             ("Summarize evidence", "run", None),
+            ("Run selected tests", "run", None),  # compared above
         }
         for one, two in zip(tier1["steps"], tier2["steps"]):
             name = one.get("name") or one.get("uses")
