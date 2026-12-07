@@ -16,6 +16,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -697,18 +698,21 @@ class HelloAggregateTest(InRoot):
         self.assertEqual(record["status"], "fail")
         self.assertIn("summary of a native-hello profile", record["detail"])
 
-    def test_cli_prints_the_counts(self):
+    def test_cli_reports_the_counts(self):
         plan = matrix("tier2", "none", "A0")
         for entry in plan["include"]:
             self.write(entry)
-        out = io.StringIO()
         args = ["aggregate", "--plan", json.dumps(plan), "--artifacts"]
         args += [str(self.tmp / "artifacts"), "--execute-result", "success"]
         args += ["--expect-sha", SHA, "--output", str(self.tmp / "run.json")]
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(rs.main(args), 0)
+        # The step summary, as in Actions, also when this test runs there.
+        step_summary = self.tmp / "step-summary.md"
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary)}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rs.main(args), 0)
         self.assertIn(
-            "native-hello: 3/3 profiles, 3/3 executions passed", out.getvalue()
+            "native-hello: 3/3 profiles, 3/3 executions passed",
+            step_summary.read_text(encoding="utf-8"),
         )
 
 
