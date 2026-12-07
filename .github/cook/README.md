@@ -31,6 +31,47 @@ test checks that the static Tier 1 matrix agrees with it.
   its Spike version (`flows/utils/tandem.py`), so `profile_rva20s64` stays
   self-checking; the dashboard shows "tandem N/A".
 
+## Native Hello smoke
+
+Tier 2 can also run, on request, the native Verilator TestHarness
+`hello-world` that the Thales pipeline 66508 (CVA6 `c6ef9a6b`) ran on 24 AXI
+targets: the original program of `flows/patterns/hello_world.py`, compiled
+for each target's own `march`/`mabi` (its `isa.yml`), run on the target's
+TestHarness built RTL only, without trace, with the `sim_timeout` of 300 s of
+`flows/macros/full_regression.py`. It shows that the configuration builds and
+runs the program to a `tohost` success; it does not verify the target's
+extensions (H, MMU, PMP), and it is never a Spike comparison.
+
+- **Targets**: `NATIVE_HELLO` in `prepare_testlists.py`, in five batches
+  (A0: 3, A1: 4, A2: 6, A3: 5, A4: 6, 24 in all); each profile
+  `hello-TARGET` is listed in `REGRESSION_CONFIG["smoke"]["tier2"]`, never in
+  `tiers`, so "all profiles" still means the three regressions. Preview a
+  selection with `prepare_testlists.py hello-plan --select A1`.
+- **Running**: the `hello` input of `cook-tier2-regression`: batches, `all` or
+  target names, comma-separated; with `profiles: none` a run has native Hello
+  only. Each target is a job `TARGET / native Hello` with its own artifact
+  `tier2-hello-TARGET`, apart from the regression of the same target.
+- **Toolchain**: xPack GNU RISC-V Embedded GCC 15.2.0-1 (pinned archive and
+  SHA-256 in the workflow and `native_hello.py`), the GCC release Thales used,
+  but not its binary. It is declared as `gcc-15` and as the targets'
+  `default_toolchain` for native Hello jobs only; the regressions keep their
+  GCC 13.2 and an unchanged `compiler.yml`. Before any native Hello runs, the
+  job `xPack GCC 15.2.0 for native Hello` compiles and links `hello-world` for
+  all 24 targets (`native_hello.py probe`, artifact
+  `native-hello-compile-probe`): a toolchain check, never a smoke result.
+- **Evidence** (`native_hello.py`, evidence gate v4): a pass needs Cook's
+  `sw-compile` report of this target with its `march`/`mabi` and the pinned
+  compiler; an ELF of the target's XLEN whose C and float-ABI flags are the
+  target's (a library of another ISA shows there); a TestHarness built for
+  this target, RTL, without trace or tandem; one passing `Run hello-world`
+  step with `sim_timeout` 300; one `tohost` success line naming this target's
+  ELF with a cycle count; and the ELF and model digests the runner recorded.
+  The program prints no line, so no UART text is expected. A timeout, a
+  signal, a success line alone or a missing piece of evidence is never a pass.
+- **Counts**: the run summary counts regressions and native Hello smokes
+  apart; the dashboard shows the smokes in their own table and keeps them out
+  of pass rates, trends and the coverage matrix.
+
 ## The evidence gate
 
 `regression_summary.py` turns the Cook reports a profile leaves into
@@ -101,6 +142,7 @@ gaps, and the TestHarness answers fewer addresses than the UVM memory model.
 - Manually: run `cook-tier2-regression` with no input for all profiles, or with
   `profiles` (comma-separated) to localize a problem. Such a run is shown as a
   subset on the dashboard, and it passes when the profiles it chose pass.
+  `hello` adds native Hello smokes (see above).
 - Nightly: add a schedule to `cook-tier2-regression.yml` on the default branch,
 
   ```yaml
