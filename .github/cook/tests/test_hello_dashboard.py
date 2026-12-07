@@ -57,7 +57,11 @@ def hello_summary(target, run_id=100, verdict="pass"):
         "mode": "native Hello",
         "tandem": False,
         "source": {"run_id": run_id, "run_attempt": 1, "dut_sha": SHA},
-        "tools": {"gcc": "13.2.0", "hello_gcc": "xpack 15.2.0", "verilator": "5.050"},
+        "tools": {
+            "gcc": "13.2.0",
+            "hello_gcc": "riscv-none-elf-gcc (GCC) 15.2.0",
+            "verilator": "5.050",
+        },
         "cook_jobs": {"passed": 3, "total": 3},
         "suites": [{"name": "native-hello", "basis": "thales-observed"}],
         "counts": {
@@ -83,7 +87,7 @@ def hello_summary(target, run_id=100, verdict="pass"):
                 "hello": {
                     "batch": spec["batch"],
                     "compile": {
-                        "compiler": "riscv-none-elf-gcc (xPack) 15.2.0",
+                        "compiler": "riscv-none-elf-gcc (GCC) 15.2.0",
                         "march": spec["march"],
                         "mabi": spec["mabi"],
                     },

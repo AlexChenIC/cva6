@@ -51,14 +51,26 @@ extensions (H, MMU, PMP), and it is never a Spike comparison.
   target names, comma-separated; with `profiles: none` a run has native Hello
   only. Each target is a job `TARGET / native Hello` with its own artifact
   `tier2-hello-TARGET`, apart from the regression of the same target.
-- **Toolchain**: xPack GNU RISC-V Embedded GCC 15.2.0-1 (pinned archive and
-  SHA-256 in the workflow and `native_hello.py`), the GCC release Thales used,
-  but not its binary. It is declared as `gcc-15` and as the targets'
-  `default_toolchain` for native Hello jobs only; the regressions keep their
-  GCC 13.2 and an unchanged `compiler.yml`. Before any native Hello runs, the
-  job `xPack GCC 15.2.0 for native Hello` compiles and links `hello-world` for
-  all 24 targets (`native_hello.py probe`, artifact
-  `native-hello-compile-probe`): a toolchain check, never a smoke result.
+- **Toolchain**: GCC 15.2.0, the release Thales used (`riscv-none-elf-gcc
+  (GCC) 15.2.0`), not its binary. `build-gcc15.sh` builds it from the
+  release tarballs of binutils 2.45, GCC 15.2.0 and newlib 4.5.0, pinned with
+  their SHA-256 in `native_hello.py` (`GCC15`), with the configure options of
+  `util/toolchain-builder` and one addition: a multilib for each base ISA and
+  ABI of the targets (`multilibs()`, 12), since GCC's default list has none
+  for e.g. `rv32imf/ilp32f`, and the `-nostartfiles` link of hello-world
+  skips GCC's check for that. The job `GCC 15.2.0 for native Hello` builds it
+  only when the cache has no build of its key (`native_hello.py gcc15-spec`:
+  the spec, the script, the toolchain-builder options and the runner OS),
+  about an hour, then every job restores that build. It is declared as
+  `gcc-15` and as the targets' `default_toolchain` for native Hello jobs
+  only; the regressions keep their GCC 13.2 and an unchanged `compiler.yml`.
+  Before any native Hello runs, that job compiles and links `hello-world` for
+  the planned targets, or all 24 with `hello_compile_check: all`
+  (`native_hello.py probe`, artifact `native-hello-compile-probe`): a
+  toolchain check, never a smoke result. The prebuilt xPack GCC 15.2.0-1 was
+  tried first and does not fit: it implements `__thread` with emulated TLS,
+  whose `malloc` reaches the `ecall` of libgloss's `_sbrk`, and hello-world
+  ends in the trap handler (`tohost = 1337`).
 - **Evidence** (`native_hello.py`, evidence gate v4): a pass needs Cook's
   `sw-compile` report of this target with its `march`/`mabi` and the pinned
   compiler; an ELF of the target's XLEN whose C and float-ABI flags are the

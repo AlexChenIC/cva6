@@ -124,7 +124,7 @@
 <section class="block" aria-label="Native Hello smoke" id="native-hello">
   <div class="head-row"><h2>Native Hello Smoke</h2>{{ badge(nh.run.status) }}</div>
   <div class="card"><div class="card-body">
-    <p class="small">The original hello-world on the Verilator TestHarness of each AXI target, RTL only, compiled with xPack GCC 15.2.0 for the target's own march/mabi: it ran on that configuration and ended through tohost. Not a Spike comparison, and not a check of the target's extensions. Counted apart from the regression tests.</p>
+    <p class="small">The original hello-world on the Verilator TestHarness of each AXI target, RTL only, compiled with GCC 15.2.0, built from pinned release sources, for the target's own march/mabi: it ran on that configuration and ended through tohost. Not a Spike comparison, and not a check of the target's extensions. Counted apart from the regression tests.</p>
     <p class="small">Run <a href="{{ nh.run | permalink }}.html">{{ run_name(nh.run) }}</a> · {{ nh.run.trigger | trigger }}{% if nh.run.trigger != "nightly" %} (no nightly with native Hello yet){% endif %} · {{ nh.run.created_at | when }} · {{ nh.counts.passed }}/{{ nh.counts.planned }} passed{% if nh.counts.scope != "all" %} · subset, {{ nh.counts.planned }} of {{ nh.counts.of }}{% endif %} · tested commit {% if nh.run.dut_sha %}<a href="{{ nh.run | commit_url | https }}"><code>{{ nh.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if nh.counts.runner_seconds %} · {{ nh.counts.runner_seconds | minutes }} runner{% endif %}</p>
     {{ hello_table(nh.run, nh.rows) }}
   </div></div>
