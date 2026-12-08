@@ -84,6 +84,49 @@ extensions (H, MMU, PMP), and it is never a Spike comparison.
   apart; the dashboard shows the smokes in their own table and keeps them out
   of pass rates, trends and the coverage matrix.
 
+## AXI24 Thales ports
+
+Tier 2 can also run, per AXI target, the tests Thales pipeline 66508 ran and
+passed on that target through its UVM testlists (VCS), on this fork's
+Verilator TestHarness of the same target. Thales results stay references:
+another simulator and flow, never a fork result.
+
+- **Frozen set**: `thales_port.json`, generated from a per-target inventory of
+  66508 before any port ran and fixed by `required_sha256`. Per target it
+  lists the suites (testlist, stage generic or specific, mode) and the test
+  instances with their Thales status and cycles, plus pk-hello-world on the
+  two FPGA targets. A test is required only if it passed on that target, is a
+  self-checking program that needs nothing the TestHarness lacks, and is not
+  already run by the original Tier 1/2 there. Not reproduced, with a reason:
+  tests that need the UVM interrupt agent, the KPI window of a benchmark, an
+  address the TestHarness maps elsewhere, tests Thales failed and tests added
+  after 66508 (`thales_coverage.json`, shown by the dashboard). Diagnostic
+  items (`mcause_warl`, which ends with `tohost = 1337` on the TestHarness)
+  are never required. A later revision may only remove an item, with the run
+  that failed and a diagnosis; modes never change after a failure.
+- **Running**: the `ports` input: `all`, batches A0..A4 or targets,
+  optionally `@generic` or `@specific`, or `diag:TARGET`. A port whose
+  target's native Hello is also planned runs in the same job, after it,
+  `TARGET / native Hello + Thales port`; else `TARGET / Thales port`. Preview
+  with `prepare_testlists.py port-plan --select A0@generic`.
+- **What a port does** (`run-tier-regression.py`): compiles each testlist
+  with the GCC 15.2.0 of the native Hello at the target's ISA (with F added to
+  the `_v` testlists, as `full_regression.py` does, checked with
+  `riscv-isa-modify`); runs them on the target's notrace TestHarness, the
+  model of the native Hello, never rebuilt; builds a live Spike model only for
+  a live suite; builds pk and its Hello world for the target and runs them
+  through HTIF with a 1200 s timeout.
+- **No masking**: the native Hello is summarized, uploaded
+  (`tier2-hello-TARGET`) and checked before its evidence is set aside; the
+  port has its own steps, unified report, summary, artifact
+  (`tier2-port-TARGET`, or `tier2-diag-TARGET`) and check. The dashboard judges
+  each from its own artifact and check step, never from the job.
+- **Evidence** (`port_evidence.py`, schema 5): per case, Cook's pass, the
+  program's own `tohost` success line, ELF and model digests, the Spike
+  checks for a live case, the pk build (riscv-pk commit, pk and
+  `libpk_dtm.so` digests); the cases must be exactly the frozen plan of the
+  stage. Unplanned runs leave a port incomplete.
+
 ## The evidence gate
 
 `regression_summary.py` turns the Cook reports a profile leaves into
@@ -154,7 +197,7 @@ gaps, and the TestHarness answers fewer addresses than the UVM memory model.
 - Manually: run `cook-tier2-regression` with no input for all profiles, or with
   `profiles` (comma-separated) to localize a problem. Such a run is shown as a
   subset on the dashboard, and it passes when the profiles it chose pass.
-  `hello` adds native Hello smokes (see above).
+  `hello` adds native Hello smokes and `ports` Thales ports (see above).
 - Nightly: add a schedule to `cook-tier2-regression.yml` on the default branch,
 
   ```yaml
