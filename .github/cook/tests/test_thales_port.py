@@ -12,7 +12,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import types
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -754,12 +756,23 @@ class TargetInfoTest(InRoot):
 
 
 def load_runner():
-    "run-tier-regression.py as a module (its file name is not an identifier)."
+    """run-tier-regression.py as a module (its file name is not an
+    identifier). Where Cook's packages are not installed, as in the plan job,
+    typer and Cook's RecipeReport are stand-ins: the port runner only uses
+    the report it is given."""
+    stubs = {}
+    if not all(importlib.util.find_spec(name) for name in ("typer", "rich")):
+        typer = types.ModuleType("typer")
+        typer.Exit = type("Exit", (Exception,), {"exit_code": 1})
+        recipe_report = types.ModuleType("flows.utils.recipe_report")
+        recipe_report.RecipeReport = object
+        stubs = {"typer": typer, "flows.utils.recipe_report": recipe_report}
     spec = importlib.util.spec_from_file_location(
         "run_tier_regression", COOK / "run-tier-regression.py"
     )
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with mock.patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(module)
     return module
 
 
