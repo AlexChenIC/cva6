@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "macros.html.j2" import badge, run_name, run_facts, not_passing, pending_note, results_table, trend_chart, hello_line, hello_table %}
+{% from "macros.html.j2" import badge, run_name, run_facts, not_passing, pending_note, results_table, trend_chart, hello_line, hello_table, port_line, port_table, port_results_table, target_name %}
 {% block body %}
 <main class="page">
 
@@ -26,11 +26,11 @@
         {% if c %}
         {{ run_facts(c) }}
         {% if tier2.stale %}<div class="note">{{ tier2.stale }}</div>{% endif %}
-        {% if m %}<div class="facts">Newer manual run: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} · {{ m.run.created_at | when }}{{ hello_line(m) }}</div>{% endif %}
+        {% if m %}<div class="facts">Newer manual run: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} · {{ m.run.created_at | when }}{{ hello_line(m) }}{{ port_line(m) }}</div>{% endif %}
         {% elif m %}
         <div class="facts">
           <div>No nightly yet; latest manual: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} tests · {{ m.run.created_at | when }}</div>
-          <div><strong>Commit:</strong> {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if m.run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ m.run | wall_seconds | minutes }}</div>{{ hello_line(m) }}
+          <div><strong>Commit:</strong> {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}{% if m.run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ m.run | wall_seconds | minutes }}</div>{{ hello_line(m) }}{{ port_line(m) }}
         </div>
         {{ not_passing(m) }}
         {% else %}
@@ -88,7 +88,7 @@
         <thead><tr><th>Target</th>{% for s in o.suites %}<th class="col">{{ s }}</th>{% endfor %}<th class="col">Result</th></tr></thead>
         <tbody>
         {% for row in o.rows %}
-        <tr><td class="target">{{ row.target | breakable }}<span>{{ row.mode }}</span></td>
+        <tr><td class="target">{{ row.target | breakable }}{{ target_name(row.result.get("target_info") if row.result else none) }}<span>{{ row.mode }}</span></td>
           {% for cell in row.cells %}<td class="c">{% if cell.link %}<a class="mcell {{ cell.state }}" href="{{ cell.link }}" title="{{ cell.title }}">{{ cell.glyph }} {{ cell.count }}</a>{% else %}<span class="mcell {{ cell.state }}" title="{{ cell.title }}">{{ cell.glyph }} {{ cell.count }}</span>{% endif %}</td>{% endfor %}
           <td class="c">{% if row.result %}{{ badge(row.result.status) }}{% else %}-{% endif %}</td>
         </tr>
@@ -130,6 +130,18 @@
   </div></div>
 </section>
 {% endif %}
+
+{% set pt = tier2.ports %}
+{% if pt %}
+<section class="block" aria-label="AXI24 Thales port" id="thales-port">
+  <div class="head-row"><h2>AXI24 Thales Port</h2>{{ badge(pt.run.status) }}</div>
+  <div class="card"><div class="card-body">
+    <p class="small">Per AXI target, the tests Thales pipeline <a href="{{ pt.source.pipeline_url | https }}">{{ pt.source.pipeline }}</a> passed there through its UVM testlists (VCS), run on this fork's Verilator TestHarness of the same target, built from the same sources with GCC 15.2.0 at the target's ISA: self-checking (tohost), live Spike where the suite says so, and pk with its Hello world built for the target. Frozen required set revision {{ pt.revision }}, {{ pt.required }} items, <code title="required_sha256">{{ pt.required_sha256[:12] }}</code>. The Thales column is a reference from another simulator and flow: it is never counted as a fork PASS, and these tests are counted apart from the regression rates above.</p>
+    <p class="small">Run <a href="{{ pt.run | permalink }}.html">{{ run_name(pt.run) }}</a> · {{ pt.run.trigger | trigger }}{% if pt.run.trigger != "nightly" %} (no nightly with the ports yet){% endif %} · {{ pt.run.created_at | when }}{% if pt.counts %} · {{ pt.counts.passed }}/{{ pt.counts.planned }} required tests passed on {{ pt.counts.targets_passed }}/{{ pt.counts.targets }} targets{% if pt.counts.scope != "all" %} · subset{% if pt.counts.stages %} ({{ pt.counts.stages | join(", ") }}){% endif %}{% endif %}{% if pt.counts.runner_seconds %} · {{ pt.counts.runner_seconds | minutes }} runner{% endif %}{% endif %} · tested commit {% if pt.run.dut_sha %}<a href="{{ pt.run | commit_url | https }}"><code>{{ pt.run.dut_sha | short }}</code></a>{% else %}not proven{% endif %}</p>
+    {{ port_table(pt) }}
+  </div></div>
+</section>
+{% endif %}
 <section class="block" aria-label="Recent trends">
   <h2>Recent Trends</h2>
   <div class="trend-grid">
@@ -138,7 +150,7 @@
     <div class="card trend{{ ' switch' if many else '' }}">
       {% if many %}{% for s in t.series %}<input type="radio" name="trend-{{ t.tier }}" id="trend-{{ t.tier }}-{{ s.key }}"{% if s.key == t.default %} checked{% endif %}>{% endfor %}{% endif %}
       <div class="card-header">
-        <span>{{ t.label }} · full-matrix runs{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}</span>
+        <span>{{ t.label }} · {{ t.scope }}{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}</span>
         {% if many %}<span class="tabs sm" role="group" aria-label="{{ t.label }} trigger">{% for s in t.series %}<label for="trend-{{ t.tier }}-{{ s.key }}">{{ s.name }} ({{ s.count }})</label>{% endfor %}</span>{% endif %}
       </div>
       {% for s in t.series %}
@@ -190,7 +202,7 @@
         <span>#{{ run.run_id }}.{{ run.attempt }}</span>
         <span>{{ run.trigger | trigger }}{% if run.matrix == "subset" %} (subset){% endif %}</span>
         <code>{{ run.dut_sha | short }}</code>
-        <span>{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.hello %} · Hello {{ c.hello.passed }}/{{ c.hello.planned }}{% endif %}</span>
+        <span>{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.hello %} · Hello {{ c.hello.passed }}/{{ c.hello.planned }}{% endif %}{% if c.ports %} · port {{ c.ports.passed }}/{{ c.ports.planned }}{% endif %}</span>
         <span>{{ run | wall_seconds | minutes }}</span>
         <span class="when">{{ run.created_at | when }}</span>
       </summary>
@@ -205,6 +217,7 @@
         {% for problem in run.problems or [] %}<div class="note">{{ problem }}</div>{% endfor %}
         {{ results_table(run) }}
         {% if run.hello_results %}<p class="small"><strong>Native Hello smokes</strong> (RTL only, no Spike):</p>{{ hello_table(run, run.hello_results | map("hello_row") | list) }}{% endif %}
+        {% if run.port_results %}<p class="small"><strong>Thales ports</strong> (counted apart; Thales results are references only):</p>{{ port_results_table(run) }}{% endif %}
       </div>
     </details>
     {% else %}

@@ -13,10 +13,18 @@ target's TestHarness, RTL only, never a Spike comparison) are shown in their
 own table: pass rates, trends, the coverage matrix and the test counts of the
 cards are about the regressions only.
 
+The Thales ports of a Tier 2 run (the tests Thales pipeline 66508 passed on a
+target, frozen in thales_port.json, run on that target's TestHarness) are
+shown in a 24-row coverage table of their own, with their own trend series
+("AXI24 port"); diagnostic items are listed apart. A Thales result is only a
+reference beside the fork's: it is never counted as a fork PASS, and the
+regression rates keep their denominator.
+
 The site has no script and loads nothing from elsewhere. Every value from the
 history or the reference is escaped, and only https links are emitted.
 """
 
+# pylint: disable=too-many-lines
 import copy
 from datetime import datetime, timedelta, timezone
 import json
@@ -32,14 +40,27 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
 from prepare_testlists import (
+    DIAG_MODE,
     NATIVE_HELLO,
     NATIVE_HELLO_MODE,
+    PK_STAGE,
+    PORT_MODE,
     REGRESSION_CONFIG,
+    THALES_PORT,
     TIER2_EXCLUSIONS,
 )
 from regression_summary import planned_tests
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
+# What Thales ran on each AXI target and what the ports do not reproduce, by
+# category: a reference, generated from the inventory the ports were frozen
+# from, never a verdict.
+COVERAGE = json.loads(
+    (Path(__file__).resolve().parents[1] / "thales_coverage.json").read_text(
+        encoding="utf-8"
+    )
+)
+PORT_MODES = (PORT_MODE, DIAG_MODE)
 LOGO_NAME = "openhw-landscape.svg"
 SECTIONS = (("tier1", "Tier 1"), ("tier2", "Tier 2"), ("thales", "Thales Reference"))
 GOOD = {"pass", "available"}
@@ -191,10 +212,15 @@ def shown(record):
     record.setdefault("problems", [])
     record.setdefault("aggregate", None)
     record.setdefault("hello", None)
-    # Native Hello smokes apart: `results` are the regressions, as before.
+    record.setdefault("ports", None)
+    # Native Hello smokes and Thales ports apart: `results` are the
+    # regressions, as before.
     results = record.get("results") or []
     record["hello_results"] = [r for r in results if r.get("mode") == NATIVE_HELLO_MODE]
-    record["results"] = [r for r in results if r.get("mode") != NATIVE_HELLO_MODE]
+    record["port_results"] = [r for r in results if r.get("mode") in PORT_MODES]
+    record["results"] = [
+        r for r in results if r.get("mode") not in (NATIVE_HELLO_MODE, *PORT_MODES)
+    ]
     for result in record.get("results") or []:
         result.setdefault("unproven", 0 if result.get("planned") is not None else None)
         result.setdefault("evidence_version", 1 if result.get("cases") else None)
@@ -533,6 +559,7 @@ def trends(tier, label, runs):
     return {
         "tier": tier,
         "label": label,
+        "scope": "full-matrix runs",
         "series": series,
         "default": shown_series["key"],
         "subsets": sum(1 for r in runs[: TREND_RUNS * 2] if r.get("matrix") != "full"),
@@ -719,6 +746,223 @@ def hello_row(result):
     }
 
 
+def required_counts(target):
+    """The frozen required set of a target: tests and pk items, by stage and
+    by mode, and the items freeze revisions removed."""
+    spec = THALES_PORT["targets"].get(target)
+    if spec is None:
+        return None
+    stages, modes = {}, {}
+    for suite in spec["suites"].values():
+        count = len(suite["tests"])
+        stages[suite["stage"]] = stages.get(suite["stage"], 0) + count
+        modes[suite["mode"]] = modes.get(suite["mode"], 0) + count
+    if spec.get("pk"):
+        stages[PK_STAGE] = stages.get(PK_STAGE, 0) + 1
+        modes["native"] = modes.get("native", 0) + 1
+    return {
+        "total": sum(stages.values()),
+        "stages": stages,
+        "modes": modes,
+        "removed": [
+            r for r in THALES_PORT.get("removed") or [] if r.get("target") == target
+        ],
+    }
+
+
+def port_counts(run):
+    """The Thales ports of a run, counted apart from its tests: required
+    tests that passed, of those planned, the targets, and whether the plan
+    was the full required set. Diagnostic items are never counted."""
+    ports = run.get("ports") or {}
+    results = [r for r in run.get("port_results") or [] if r.get("mode") == PORT_MODE]
+    if not ports and not results:
+        return None
+    planned = ports.get("planned")
+    counted = [r for r in results if isinstance(r.get("planned"), int)]
+    return {
+        "passed": sum(r.get("passed") or 0 for r in counted),
+        "planned": sum(r["planned"] for r in counted),
+        "targets": len(planned) if isinstance(planned, list) else len(results),
+        "targets_passed": sum(r.get("status") == "pass" for r in results),
+        "uncounted": len(results) - len(counted),
+        "scope": ports.get("scope") or "subset",
+        "stages": ports.get("stages") or [],
+        "of": ports.get("of") or len(THALES_PORT["targets"]),
+        "runner_seconds": ports.get("runner_seconds"),
+        "diagnostic": [
+            r for r in run.get("port_results") or [] if r.get("mode") == DIAG_MODE
+        ],
+        "bad": [
+            {
+                "target": r.get("target"),
+                "status": r.get("status"),
+                "reason": next(iter(r.get("reasons") or []), None),
+            }
+            for r in results
+            if r.get("status") != "pass"
+        ],
+    }
+
+
+def target_info(run, target):
+    "The name the evidence of `run` gives `target`, or None (old records)."
+    for result in (
+        (run or {}).get("port_results", [])
+        + (run or {}).get("hello_results", [])
+        + (run or {}).get("results", [])
+    ):
+        if result.get("target") == target and isinstance(
+            result.get("target_info"), dict
+        ):
+            return result["target_info"]
+    return None
+
+
+def port_table(run):
+    """The 24 AXI targets in batch order: per target the native Hello, the
+    original regression, the Thales port of `run` against its frozen
+    required set, the Thales reference and what is not reproduced."""
+    if run is None:
+        return None
+    by_kind = {}
+    for result in run.get("port_results") or []:
+        by_kind[(result.get("mode"), result.get("target"))] = result
+    hello = {r.get("target"): r for r in run.get("hello_results") or []}
+    regression = {r.get("target"): r for r in run.get("results") or []}
+    planned = (run.get("ports") or {}).get("planned")
+    planned = set(planned) if isinstance(planned, list) else None
+    rows = []
+    for target, spec in NATIVE_HELLO.items():
+        port = by_kind.get((PORT_MODE, target))
+        required = required_counts(target)
+        reference = COVERAGE["targets"].get(target) or {}
+        ran = (
+            port.get("planned") if port and isinstance(port.get("planned"), int) else 0
+        )
+        rows.append(
+            {
+                "target": target,
+                "batch": spec["batch"],
+                "info": target_info(run, target),
+                "hello": hello.get(target),
+                "regression": regression.get(target),
+                "port": port,
+                "diagnostic": by_kind.get((DIAG_MODE, target)),
+                "selected": port is not None
+                or (planned is not None and target in planned),
+                "required": required,
+                # Required items this run did not plan (another stage).
+                "pending": (required["total"] - ran) if required else 0,
+                "thales": reference.get("thales") or {},
+                "tier2": reference.get("tier2") or [],
+                "gaps": reference.get("gaps") or {},
+                "hello_cross_reference": reference.get("hello_cross_reference", 0),
+            }
+        )
+    return {
+        "run": run,
+        "rows": rows,
+        "counts": port_counts(run),
+        "source": COVERAGE["source"],
+        "categories": COVERAGE["categories"],
+        "revision": THALES_PORT["revision"],
+        "required_sha256": THALES_PORT["required_sha256"],
+        "required": sum(r["required"]["total"] for r in rows if r["required"]),
+    }
+
+
+def port_point(record):
+    """Pass rate and times of one run of the full required port set, as
+    trend_point: only when every port target gave every planned test a
+    verdict; diagnostic items are never counted."""
+    results = [
+        r for r in record.get("port_results") or [] if r.get("mode") == PORT_MODE
+    ]
+    planned = passed = 0
+    why = (
+        record.get("status")
+        if record.get("status") in ("cancelled", "skipped")
+        else None
+    )
+    seen = {r.get("target") for r in results}
+    for target in THALES_PORT["targets"]:
+        if target not in seen:
+            why = why or f"{target} did not run its port"
+    for result in results:
+        tests = result.get("planned")
+        if not isinstance(tests, int) or isinstance(tests, bool):
+            why = (
+                why
+                or f"{result.get('target')}: {result.get('status')}, no test evidence"
+            )
+            continue
+        planned += tests
+        passed += result.get("passed") or 0
+        if result.get("status") not in ("pass", "fail"):
+            why = why or f"{result.get('target')}: {result.get('status')}"
+        elif (
+            result.get("executed"),
+            result.get("unproven") or 0,
+            result.get("missing") or 0,
+        ) != (tests, 0, 0):
+            why = (
+                why
+                or f"{result.get('target')}: {result.get('executed')}/{tests} tests with a verdict"
+            )
+    rated = why is None and planned > 0
+    wall = wall_seconds(record)
+    return {
+        "record": record,
+        "trigger": record.get("trigger"),
+        "status": record.get("status"),
+        "planned": planned,
+        "passed": passed,
+        "rate": 100.0 * passed / planned if rated else None,
+        "wall": wall / 60 if rated and wall else None,
+        "runner": (record.get("ports") or {}).get("runner_seconds"),
+        "why": why,
+    }
+
+
+def port_trends(runs):
+    """The "AXI24 port" series: Tier 2 runs of the full required port set,
+    nightly and manual apart, from the first such run on. None before."""
+    with_ports = [r for r in runs if r.get("ports")]
+    if not with_ports:
+        return None
+    full = [r for r in with_ports if (r.get("ports") or {}).get("scope") == "all"]
+    since = min((str(r.get("created_at") or "") for r in with_ports), default="")
+    series = []
+    for key, name, records in (
+        ("nightly", "Nightly", [r for r in full if r.get("trigger") == "nightly"]),
+        ("manual", "Manual", [r for r in full if r.get("trigger") == "manual"]),
+    ):
+        points = [port_point(r) for r in reversed(records[:TREND_RUNS])]
+        series.append(
+            {
+                "key": key,
+                "name": name,
+                "count": len(points),
+                "rated": sum(p["rate"] is not None for p in points),
+                "charts": [trend_chart(points, size) for size in CHART_SIZES],
+                "points": list(reversed(points)),
+            }
+        )
+    return {
+        "tier": "ports",
+        "label": f"AXI24 port (since {when(since)[:10]})",
+        "scope": "runs of the full required port set",
+        "series": series,
+        "default": next((s for s in series if s["count"]), series[0])["key"],
+        "subsets": sum(
+            1
+            for r in with_ports[: TREND_RUNS * 2]
+            if (r.get("ports") or {}).get("scope") != "all"
+        ),
+    }
+
+
 def card(run):
     """What a summary card shows of a run: its test totals, and the targets
     that did not pass with their first reason."""
@@ -729,6 +973,7 @@ def card(run):
     return {
         "run": run,
         "hello": hello_counts(run),
+        "ports": port_counts(run),
         "planned": sum(r["planned"] for r in counted),
         "passed": sum(r.get("passed") or 0 for r in counted),
         "executed": sum(r.get("executed") or 0 for r in counted),
@@ -779,6 +1024,11 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
     hello_source = latest(with_hello, trigger="nightly") or (
         with_hello[0] if with_hello else None
     )
+    # The latest Thales ports, as the native Hello: nightly first.
+    with_ports = [r for r in tier2 if r.get("port_results")]
+    port_source = latest(with_ports, trigger="nightly") or (
+        with_ports[0] if with_ports else None
+    )
     selected = [
         s
         for ref in (thales.get("targets") or {}).values()
@@ -814,6 +1064,7 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
             "pending": [p for p in pending if p.get("tier") == "tier2"],
             "exclusions": TIER2_EXCLUSIONS,
             "hello": hello_table(hello_source),
+            "ports": port_table(port_source),
         },
         "matrices": [
             dict(
@@ -825,7 +1076,15 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
                 overview=overview("tier2", source2, columns),
             ),
         ],
-        "trends": [trends("tier1", "Tier 1", tier1), trends("tier2", "Tier 2", tier2)],
+        "trends": [
+            t
+            for t in (
+                trends("tier1", "Tier 1", tier1),
+                trends("tier2", "Tier 2", tier2),
+                port_trends(tier2),
+            )
+            if t
+        ],
         "thales": thales,
         "thales_selected": {
             "passed": sum(s.get("status") == "pass" for s in selected),
@@ -864,10 +1123,12 @@ def environment():
         trigger=lambda value: TRIGGERS.get(value, value or "unknown"),
         totals=card,
         hello_row=hello_row,
+        port_table=port_table,
+        target_info=target_info,
         breakable=breakable,
     )
     env.tests["good"] = lambda status: status in GOOD
-    env.globals.update(tip=TIP, trend_runs=TREND_RUNS)
+    env.globals.update(tip=TIP, trend_runs=TREND_RUNS, port_source=COVERAGE["source"])
     return env
 
 

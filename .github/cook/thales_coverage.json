@@ -1,0 +1,756 @@
+{
+ "schema": "cva6-thales-coverage",
+ "schema_version": 1,
+ "source": {
+  "pipeline": 66508,
+  "pipeline_url": "https://gitlab.thales-invia.fr/riscv-ci/cva6-github/-/pipelines/66508",
+  "data_sha256": "48e3a8886ea9f70d559d76f190d0da526044390da081e3dfe42802a8927a1e4a",
+  "cva6": "c6ef9a6b53272c1e708ef2ba85229a57eb4a4f4f",
+  "inventory_sha256": "f3010685bfcd065080bbb325b545abfe3f17c4ea7d553efb31b9b3029e503a9b",
+  "later": [
+   66782,
+   66798
+  ]
+ },
+ "categories": {
+  "diagnostic": "Blocked: main overwrites the callee-saved s0 without restoring it, so the start code gets an AXI error response on the TestHarness and ends with tohost 1337 (measured on profile_rva20s64). Kept as a diagnostic item, never required.",
+  "irq-agent": "Needs the UVM interrupt agent, which injects interrupts at the irq hook symbols; the Verilator TestHarness has no such stimulus.",
+  "memory-map": "Needs a non-idempotent region at 0x1000; the TestHarness maps its debug module at 0x0-0xFFF, while the UVM memory model answers any address.",
+  "kpi": "Benchmark judged by a KPI window of the UVM performance mode; the TestHarness has no such measure, and tohost alone is not equivalent.",
+  "thales-fail": "Failed at Thales in pipeline 66508: recorded, never required.",
+  "later": "Added after pipeline 66508: the tested commit does not hold the test, so it is not imported."
+ },
+ "targets": {
+  "fpga_linux_cv32a6": {
+   "batch": "A0",
+   "thales": {
+    "uvm_tests": 93,
+    "uvm_failed": 0,
+    "verilator_runs": 2
+   },
+   "tier2": [
+    "base_le/mbe_ro_zero = tier2-rv32-scalar/endianness",
+    "base_rv32_amo_p/rv32ua-p-amomax_w = tier2-rv32-scalar/atomics",
+    "base_rv32_amo_p/rv32ua-p-lrsc = tier2-rv32-scalar/atomics",
+    "base_rv32_p/false_4k_alias = tier2-rv32-scalar/load-store",
+    "base_rv32_p/rv32ui-p-add = rv32-scalar/basic",
+    "base_rv32_p/rv32ui-p-beq = rv32-scalar/basic",
+    "base_rv32_p/rv32ui-p-jal = rv32-scalar/basic",
+    "base_rv32_p/rv32ui-p-lw = rv32-scalar/basic",
+    "base_rv32_p/rv32ui-p-sw = rv32-scalar/basic"
+   ],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero"
+    ],
+    "memory-map": [
+     "base_ni/ni_load_wrong_path"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "zephyr-build/zephyr-hello-world"
+    ],
+    "later": [
+     "base_rv32_mmu/irq_deleg_priority",
+     "base_rv32_mmu/rv32_irq_csr_write_flush",
+     "base_rv32_mmu/rv32_vm_fetch_nx_after_load_s",
+     "base_rv32_mmu/rv32_vm_fetch_nx_after_load_u"
+    ]
+   }
+  },
+  "summit_titlis": {
+   "batch": "A0",
+   "thales": {
+    "uvm_tests": 25,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [
+    "base_le/mbe_ro_zero = tier2-rv32-superscalar/endianness",
+    "base_rv32_ma_fetch/rv32mi-p-ma_fetch = tier2-rv32-superscalar/misaligned-fetch",
+    "base_rv32_p/false_4k_alias = tier2-rv32-superscalar/load-store",
+    "base_rv32_p/rv32ui-p-add = rv32-superscalar/basic",
+    "base_rv32_p/rv32ui-p-beq = rv32-superscalar/basic",
+    "base_rv32_p/rv32ui-p-jal = rv32-superscalar/basic",
+    "base_rv32_p/rv32ui-p-lw = rv32-superscalar/basic",
+    "base_rv32_p/rv32ui-p-sw = rv32-superscalar/basic"
+   ],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "profile_rva20s64": {
+   "batch": "A0",
+   "thales": {
+    "uvm_tests": 63,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [
+    "base_le/mbe_ro_zero = tier2-rv64/endianness",
+    "base_rv64_amo_p/rv64ua-p-amomax_d = tier2-rv64/atomics",
+    "base_rv64_amo_p/rv64ua-p-lrsc = tier2-rv64/atomics",
+    "base_rv64_ma_fetch/rv64mi-p-ma_fetch = tier2-rv64/misaligned-fetch",
+    "base_rv64_p/alu_chain_test = rv64/basic",
+    "base_rv64_p/fence_i_smc = rv64/basic",
+    "base_rv64_p/rv64ui-p-add = tier2-rv64/base-extra",
+    "base_rv64_p/rv64ui-p-beq = tier2-rv64/base-extra",
+    "base_rv64_p/rv64ui-p-jal = tier2-rv64/base-extra",
+    "base_rv64_p/rv64ui-p-lw = tier2-rv64/base-extra",
+    "base_rv64_p/rv64ui-p-sw = tier2-rv64/base-extra"
+   ],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "fpga_linux_cv64a6": {
+   "batch": "A1",
+   "thales": {
+    "uvm_tests": 63,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "zephyr-build/zephyr-hello-world"
+    ],
+    "later": [
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority",
+     "base_rv64_zkn/aes64ks1i-slot1"
+    ]
+   }
+  },
+  "profile_perf32_axi": {
+   "batch": "A1",
+   "thales": {
+    "uvm_tests": 32,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "profile_perf64_axi": {
+   "batch": "A1",
+   "thales": {
+    "uvm_tests": 63,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority",
+     "base_rv64_zkn/aes64ks1i-slot1"
+    ]
+   }
+  },
+  "profile_rva22s64": {
+   "batch": "A1",
+   "thales": {
+    "uvm_tests": 63,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_eiger": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 12,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_pilatus": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 36,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_pizpalue": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 59,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_saentis": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 39,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_galenstock": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 38,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_toedi": {
+   "batch": "A2",
+   "thales": {
+    "uvm_tests": 37,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv32_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv32_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_nadelhorn": {
+   "batch": "A3",
+   "thales": {
+    "uvm_tests": 42,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_zcmt/cm_jt_issue_port1_rv64"
+    ]
+   }
+  },
+  "summit_grandcombin": {
+   "batch": "A3",
+   "thales": {
+    "uvm_tests": 62,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_finsteraarhorn": {
+   "batch": "A3",
+   "thales": {
+    "uvm_tests": 19,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ]
+   }
+  },
+  "summit_monterosa": {
+   "batch": "A3",
+   "thales": {
+    "uvm_tests": 51,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_lyskamm": {
+   "batch": "A3",
+   "thales": {
+    "uvm_tests": 45,
+    "uvm_failed": 0,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero",
+     "testlist_sdtrig/sdtrig_itrigger"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "later": [
+     "base_rv64_zcmt/cm_jt_issue_port1_rv64",
+     "base_rv64_zkn/aes64ks1i-slot1"
+    ]
+   }
+  },
+  "profile_rva23s64": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 81,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_h_svnapot/rv64h-p-hfence-gvma-napot",
+     "base_rv64_h_svnapot/rv64h-p-vs-napot-gstage",
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_dentblanche": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 32,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_h_svnapot/rv64h-p-hfence-gvma-napot",
+     "base_rv64_h_svnapot/rv64h-p-vs-napot-gstage",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_dom": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 60,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_grandesjorasses": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 56,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_h_svnapot/rv64h-p-hfence-gvma-napot",
+     "base_rv64_h_svnapot/rv64h-p-vs-napot-gstage",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_matterhorn": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 43,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  },
+  "summit_weisshorn": {
+   "batch": "A4",
+   "thales": {
+    "uvm_tests": 63,
+    "uvm_failed": 2,
+    "verilator_runs": 1
+   },
+   "tier2": [],
+   "hello_cross_reference": 2,
+   "gaps": {
+    "diagnostic": [
+     "base_rv64_p/mcause_warl"
+    ],
+    "irq-agent": [
+     "base_rv64_p/irq_mtval_zero"
+    ],
+    "kpi": [
+     "vcs-uvm-run/coremark",
+     "vcs-uvm-run/dhrystone"
+    ],
+    "thales-fail": [
+     "base_rv64_h/mprv-mpv-all-cases",
+     "base_rv64_h/stvec-vectored-entry"
+    ],
+    "later": [
+     "base_rv64_h/hfence-rd-non-zero",
+     "base_rv64_h/hgeip-write-cause",
+     "base_rv64_h/hlv-hsv-reserved",
+     "base_rv64_h/instr-guest-page-fault-port1",
+     "base_rv64_h/irq_hideleg_priority",
+     "base_rv64_h/rv64h-p-envcfg-fiom",
+     "base_rv64_h/rv64h-p-gstage-mxr-pt",
+     "base_rv64_h/vu-wfi-tw",
+     "base_rv64_pmp_mmu/vm_pte_bus_error",
+     "base_rv64_pmp_mmu_tval/vm_fetch_nx_after_load",
+     "base_rv64_s/irq_csr_write_flush",
+     "base_rv64_s/irq_deleg_priority"
+    ]
+   }
+  }
+ }
+}

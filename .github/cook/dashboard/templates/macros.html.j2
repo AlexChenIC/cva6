@@ -20,7 +20,7 @@ no readable evidence
 <div class="facts">
   <div><strong>Run:</strong> <a href="{{ run | permalink }}.html">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}</div>
   <div><strong>Tests:</strong> {{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
-  <div><strong>Commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · {{ run.branch or "-" }}</div>{{ hello_line(c) }}
+  <div><strong>Commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% else %}not proven{% endif %} · {{ run.branch or "-" }}</div>{{ hello_line(c) }}{{ port_line(c) }}
 </div>
 {{ not_passing(c) }}
 {% endmacro %}
@@ -41,7 +41,7 @@ no readable evidence
   {% set h = row.hello %}
   <tr>
     <td>{{ row.spec.batch }}</td>
-    <td>{% if r %}<a href="{{ base }}{{ run | permalink }}.html#{{ ('hello-' ~ row.target) | anchor }}">{{ row.target | breakable }}</a>{% else %}{{ row.target | breakable }}{% endif %}</td>
+    <td class="target">{% if r %}<a href="{{ base }}{{ run | permalink }}.html#{{ ('hello-' ~ row.target) | anchor }}">{{ row.target | breakable }}</a>{% else %}{{ row.target | breakable }}{% endif %}{{ target_name(r.get("target_info") if r else none) }}</td>
     <td><code>{{ row.spec.march }}</code> / {{ row.spec.mabi }}</td>
     <td>{% if h.elf_class %}ELF{{ h.elf_class }}{{ " C" if h.elf_rvc else "" }} {{ h.elf_float_abi }}{% else %}-{% endif %}</td>
     <td>{% if r %}{{ badge(r.status) }}{% elif row.selected %}{{ badge("missing") }}{% else %}<span class="small">not selected</span>{% endif %}</td>
@@ -75,7 +75,7 @@ no readable evidence
   <tbody>
   {% for result in run.results %}
   <tr>
-    <td><a href="{{ base }}{{ run | permalink }}.html#{{ result.target | anchor }}">{{ result.target }}</a></td>
+    <td class="target"><a href="{{ base }}{{ run | permalink }}.html#{{ result.target | anchor }}">{{ result.target }}</a>{{ target_name(result.get("target_info")) }}</td>
     <td>{{ result.mode }}</td>
     <td>{{ badge(result.status) }}</td>
     <td class="num">{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }}{% else %}-{% endif %}</td>
@@ -89,7 +89,7 @@ no readable evidence
     <td class="why">{{ result.reasons | join("; ") or "-" }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="12">{% if run.hello_results %}No regression in this run: native Hello smokes only.{% else %}This run has no matrix job.{% endif %}</td></tr>
+  <tr><td colspan="12">{% if run.hello_results or run.port_results %}No regression in this run: {{ "native Hello smokes and Thales ports" if run.hello_results and run.port_results else ("native Hello smokes" if run.hello_results else "Thales ports") }} only.{% else %}This run has no matrix job.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
@@ -140,4 +140,106 @@ no readable evidence
   </g>
   {% endfor %}
 </svg>
+{% endmacro %}
+
+{# Line 2 of a target cell: what the tested commit names the target (its
+   doc.yml), or a name generated from its fields, marked so. Records written
+   before the evidence named targets show the ID alone. #}
+{% macro target_name(info) %}{% if info and info.name %}<span class="cfg">{{ info.name | breakable }}{% if info.generated %} <em class="gen" title="{{ info.source }}">generated</em>{% endif %}</span>{% endif %}{% endmacro %}
+
+{# The Thales ports of a run, counted apart from its tests. #}
+{% macro port_line(c) %}
+{% if c.ports %}<div><strong>Thales ports:</strong> {{ c.ports.passed }}/{{ c.ports.planned }} required tests passed · {{ c.ports.targets_passed }}/{{ c.ports.targets }} target{{ "" if c.ports.targets == 1 else "s" }} · {% if c.ports.scope == "all" %}the full required set{% else %}subset{% if c.ports.stages %} ({{ c.ports.stages | join(", ") }}){% endif %}{% endif %} · counted apart</div>{% endif %}
+{% endmacro %}
+
+{# The cases of one Thales port result: the fork's verdict in its frozen
+   mode, beside the Thales result of the same test on the same target. #}
+{% macro port_cases(result, pipeline_url) %}
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Suite</th><th>Test</th><th>Stage</th><th>Mode</th><th>Fork result</th><th class="num">Fork cycles</th><th>Thales (reference)</th><th class="num">Thales cycles</th><th class="num">Compared</th><th class="num">Time</th><th>Why not PASS</th></tr></thead>
+  <tbody>
+  {% for case in result.cases or [] %}
+  {% set th = case.get("thales") or {} %}
+  <tr><td>{{ case.suite }}</td><td>{{ case.test }}</td><td>{{ case.get("stage") or "-" }}</td><td>{{ case.get("mode") or "-" }}</td><td>{{ badge(case.verdict) }}</td>
+    <td class="num">{{ case.get("cycles") | number }}</td>
+    <td>{% if th.get("status") %}<a href="{{ pipeline_url | https }}">{{ th.status }}</a>{% else %}-{% endif %}</td>
+    <td class="num">{{ th.get("cycles") | number }}</td>
+    <td class="num">{{ case.compared | number if case.get("mode") == "live Spike" else "N/A" }}</td>
+    <td class="num">{{ case.get("seconds") | duration }}</td>
+    <td class="why">{{ (case.get("reasons") or []) | join("; ") or "-" }}</td></tr>
+  {% else %}
+  <tr><td colspan="11">No readable case evidence.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{# The port and diagnostic results of a run, one row each. #}
+{% macro port_results_table(run, base="") %}
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Target</th><th>Kind</th><th>Stage</th><th>Status</th><th class="num">Passed / planned</th><th class="num">Failed</th><th class="num">Unproven</th><th class="num">Missing</th><th>By mode</th><th>Job</th><th>Evidence</th><th>Why not PASS</th></tr></thead>
+  <tbody>
+  {% for r in run.port_results %}
+  {% set diag = r.mode == "Thales diagnostic" %}
+  <tr>
+    <td class="target"><a href="{{ base }}{{ run | permalink }}.html#{{ (('diag-' if diag else 'port-') ~ r.target) | anchor }}">{{ r.target | breakable }}</a>{{ target_name(r.get("target_info")) }}</td>
+    <td>{{ "diagnostic, never required" if diag else "required" }}</td>
+    <td>{{ r.get("stage") or "-" }}</td>
+    <td>{{ badge(r.status) }}</td>
+    <td class="num">{% if r.planned is not none %}{{ r.passed }}/{{ r.planned }}{% else %}-{% endif %}</td>
+    <td class="num">{{ r.failed | number }}</td>
+    <td class="num">{{ r.unproven | number }}</td>
+    <td class="num">{{ r.missing | number }}</td>
+    <td>{% for name, v in (r.get("by_mode") or {}).items() %}{{ name }} {{ v.passed }}/{{ v.planned }}{% if not loop.last %}; {% endif %}{% else %}-{% endfor %}</td>
+    <td>{% if r.job_url %}<a href="{{ r.job_url | https }}">{{ r.seconds | duration }}</a>{% else %}-{% endif %}</td>
+    <td>{% if r.artifact %}<a href="{{ r.artifact.url | https }}">{{ r.artifact.name }}</a>{% else %}-{% endif %}</td>
+    <td class="why">{{ (r.reasons or []) | join("; ") or "-" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{# The 24 AXI targets: native Hello, original regression, the Thales port
+   against its frozen required set, the Thales reference and the gaps. #}
+{% macro port_table(pt) %}
+<div class="scroll"><table class="wide ports">
+  <thead><tr><th>Batch</th><th>Target</th><th>Native Hello</th><th>Original Tier 2</th><th>Port</th><th class="num">Required</th><th class="num">Ran</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Unproven / missing</th><th class="num">Not in this run</th><th class="num">Blocked</th><th>Thales {{ pt.source.pipeline }} (reference)</th><th class="num">Not reproduced</th></tr></thead>
+  <tbody>
+  {% for row in pt.rows %}
+  {% set p = row.port %}
+  {% set gaps = row.gaps.values() | map("length") | sum %}
+  <tr>
+    <td>{{ row.batch }}</td>
+    <td class="target">{% if p %}<a href="{{ pt.run | permalink }}.html#{{ ('port-' ~ row.target) | anchor }}">{{ row.target | breakable }}</a>{% else %}{{ row.target | breakable }}{% endif %}{{ target_name(row.info) }}</td>
+    <td>{% if row.hello %}{{ badge(row.hello.status) }}{% else %}<span class="small">not in this run</span>{% endif %}</td>
+    <td>{% if row.regression %}{{ badge(row.regression.status) }}{% if row.regression.planned is not none %} {{ row.regression.passed }}/{{ row.regression.planned }}{% endif %}{% else %}<span class="small">-</span>{% endif %}</td>
+    <td>{% if p %}{{ badge(p.status) }}{% elif row.selected %}{{ badge("missing") }}{% else %}<span class="small">not selected</span>{% endif %}</td>
+    <td class="num">{{ row.required.total if row.required else "-" }}</td>
+    <td class="num">{{ p.executed | number if p else "-" }}</td>
+    <td class="num">{{ p.passed | number if p else "-" }}</td>
+    <td class="num">{{ p.failed | number if p else "-" }}</td>
+    <td class="num">{% if p and p.planned is not none %}{{ (p.unproven or 0) + (p.missing or 0) }}{% else %}-{% endif %}</td>
+    <td class="num">{{ row.pending }}</td>
+    <td class="num">{{ row.required.removed | length if row.required else 0 }}</td>
+    <td>{{ row.thales.uvm_tests - row.thales.uvm_failed }}/{{ row.thales.uvm_tests }} UVM tests passed{% if row.thales.uvm_failed %}, {{ row.thales.uvm_failed }} failed{% endif %}</td>
+    <td class="num">{{ gaps }}</td>
+  </tr>
+  <tr class="detail"><td colspan="14">
+    <details class="cases">
+      <summary>{{ row.target }}: {% if p %}{{ p.cases | length if p.cases else 0 }} cases{% else %}no port in this run{% endif %}{% if row.diagnostic %} · diagnostic {{ row.diagnostic.status }}{% endif %} · {{ gaps }} not reproduced · {{ row.tier2 | length }} run by the original Tier 2</summary>
+      {% if p %}
+      <p class="small">{% if p.job_url %}<a href="{{ p.job_url | https }}">job</a>{% endif %}{% if p.artifact %} · <a href="{{ p.artifact.url | https }}">artifact {{ p.artifact.name }}</a>{% endif %} · <a href="{{ pt.run | permalink }}.html#{{ ('port-' ~ row.target) | anchor }}">run page</a>{% if p.reasons %} · {{ p.reasons | join("; ") }}{% endif %}</p>
+      {{ port_cases(p, pt.source.pipeline_url) }}
+      {% endif %}
+      {% if row.diagnostic %}<p class="small"><strong>Diagnostic, never required:</strong> {{ badge(row.diagnostic.status) }} {% for case in row.diagnostic.cases or [] %}{{ case.test }} {{ case.verdict }}{% if case.reasons %} ({{ case.reasons | join("; ") }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+      {% for key, tests in row.gaps.items() %}<p class="small"><strong>Not reproduced, {{ key }} ({{ tests | length }}):</strong> {{ pt.categories[key] }} {{ tests | join(", ") }}</p>{% endfor %}
+      {% for r in (row.required.removed if row.required else []) %}<p class="small"><strong>Blocked by freeze revision {{ r.revision }}:</strong> {{ r.test }}: {{ r.diagnosis }}{% if r.get("run") %} (run {{ r.run }}){% endif %}</p>{% endfor %}
+      {% if row.tier2 %}<p class="small"><strong>Run by the original Tier 2 ({{ row.tier2 | length }}):</strong> {{ row.tier2 | join(", ") }}</p>{% endif %}
+      {% if row.hello_cross_reference %}<p class="small">{{ row.hello_cross_reference }} Thales hello-world run{{ "" if row.hello_cross_reference == 1 else "s" }} (VCS) cross-referenced with the native Hello.</p>{% endif %}
+    </details>
+  </td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
 {% endmacro %}

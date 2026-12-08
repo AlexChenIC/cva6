@@ -74,11 +74,14 @@ ul.bad li { overflow-wrap: anywhere; }
 .switch .panel { display: none; }
 .switch .panel.always { display: block; }
 #matrix-tier1:checked ~ .head-row label[for="matrix-tier1"], #matrix-tier2:checked ~ .head-row label[for="matrix-tier2"],
-#trend-tier2-nightly:checked ~ .card-header label[for="trend-tier2-nightly"], #trend-tier2-manual:checked ~ .card-header label[for="trend-tier2-manual"] { background: var(--link); color: #fff; }
+#trend-tier2-nightly:checked ~ .card-header label[for="trend-tier2-nightly"], #trend-tier2-manual:checked ~ .card-header label[for="trend-tier2-manual"],
+#trend-ports-nightly:checked ~ .card-header label[for="trend-ports-nightly"], #trend-ports-manual:checked ~ .card-header label[for="trend-ports-manual"] { background: var(--link); color: #fff; }
 #matrix-tier1:checked ~ .panel-tier1, #matrix-tier2:checked ~ .panel-tier2,
-#trend-tier2-nightly:checked ~ .panel-nightly, #trend-tier2-manual:checked ~ .panel-manual { display: block; }
+#trend-tier2-nightly:checked ~ .panel-nightly, #trend-tier2-manual:checked ~ .panel-manual,
+#trend-ports-nightly:checked ~ .panel-nightly, #trend-ports-manual:checked ~ .panel-manual { display: block; }
 #matrix-tier1:focus-visible ~ .head-row label[for="matrix-tier1"], #matrix-tier2:focus-visible ~ .head-row label[for="matrix-tier2"],
-#trend-tier2-nightly:focus-visible ~ .card-header label[for="trend-tier2-nightly"], #trend-tier2-manual:focus-visible ~ .card-header label[for="trend-tier2-manual"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+#trend-tier2-nightly:focus-visible ~ .card-header label[for="trend-tier2-nightly"], #trend-tier2-manual:focus-visible ~ .card-header label[for="trend-tier2-manual"],
+#trend-ports-nightly:focus-visible ~ .card-header label[for="trend-ports-nightly"], #trend-ports-manual:focus-visible ~ .card-header label[for="trend-ports-manual"] { outline: 2px solid var(--ink); outline-offset: 1px; }
 /* Matrix */
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; margin-bottom: .5rem; color: var(--muted); font-size: .8rem; }
 .legend .cell { width: 16px; height: 16px; margin-right: .25rem; font-size: .65rem; }
@@ -95,6 +98,13 @@ table.overview th.col, table.overview td.c { text-align: center; padding-left: .
 table.overview th.col { font-size: .8rem; }
 table.overview td.target { white-space: nowrap; font-weight: 500; }
 table.overview td.target span { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+/* Line 2 of a target cell: the name the tested commit gives the target. */
+.cfg { display: block; max-width: 22rem; color: var(--muted); font-size: .72rem; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.cfg em.gen { margin-left: .25rem; padding: 0 .3rem; border: 1px solid var(--line); border-radius: .25rem; font-style: normal; font-size: .68rem; }
+table.wide td.target { white-space: normal; min-width: 10rem; }
+table.ports tr.detail > td { padding-top: 0; white-space: normal; }
+details.cases > summary { cursor: pointer; color: var(--link); font-size: .8rem; }
+details.cases p.small { overflow-wrap: anywhere; }
 .mcell { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-width: 3.6rem; height: 26px; padding: 0 .45rem; border-radius: var(--radius); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; text-decoration: none; }
 a.mcell:hover, a.cell:hover { opacity: .8; }
 .cell { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border-radius: var(--radius); font-size: .85rem; font-weight: 600; color: inherit; text-decoration: none; }

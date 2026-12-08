@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "macros.html.j2" import badge, evidence, results_table, hello_table %}
+{% from "macros.html.j2" import badge, evidence, results_table, hello_table, port_results_table, port_cases, target_name %}
 {% block title %}{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Github Action Tier CI Dashboard{% endblock %}
 {% block home %}../index.html{% endblock %}
 {% block assets %}../{% endblock %}
@@ -46,6 +46,7 @@
 <section class="block" id="{{ result.target | anchor }}">
   <div class="head-row"><h2>{{ result.target }} · {{ result.mode }}</h2>{{ badge(result.status) }}</div>
   <div class="card"><div class="card-body">
+    {% if result.get("target_info") %}<p class="small">{{ target_name(result.target_info) }}</p>{% endif %}
     <p>{{ evidence(result) }}</p>
     <p class="small">
       job {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
@@ -70,9 +71,36 @@
   </div></div>
 </section>
 {% else %}
-{% if not run.hello_results %}
+{% if not run.hello_results and not run.port_results %}
 <section class="block"><div class="note">This run has no matrix job.</div></section>
 {% endif %}
+{% endfor %}
+{% if run.port_results or run.ports %}
+<section class="block" id="thales-ports">
+  <h2>Thales ports</h2>
+  <div class="card"><div class="card-body">
+    <p class="small">The tests Thales passed on each target, run on its Verilator TestHarness in the mode frozen for them; diagnostic items are never required. Thales results are references from another simulator and flow, never fork results.{% if run.ports %} Frozen revision {{ run.ports.revision }}, <code>{{ run.ports.required_sha256[:12] }}</code>; {{ run.ports.tests_passed }}/{{ run.ports.tests_planned }} required tests passed{% if run.ports.scope != "all" %}, subset{% if run.ports.stages %} ({{ run.ports.stages | join(", ") }}){% endif %}{% endif %}{% if run.ports.runner_seconds %}; {{ run.ports.runner_seconds | minutes }} of runner time{% endif %}.{% endif %}</p>
+    {{ port_results_table(run, "../") }}
+  </div></div>
+</section>
+{% endif %}
+{% for result in run.port_results %}
+{% set diag = result.mode == "Thales diagnostic" %}
+{% set th = result.get("thales") or {} %}
+<section class="block" id="{{ (('diag-' if diag else 'port-') ~ result.target) | anchor }}">
+  <div class="head-row"><h2>{{ result.target }} · {{ result.mode }}</h2>{{ badge(result.status) }}</div>
+  <div class="card"><div class="card-body">
+    {% if result.get("target_info") %}<p class="small">{{ target_name(result.target_info) }}</p>{% endif %}
+    <p>{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }} {{ "diagnostic items" if diag else "required tests" }} passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.unproven %}, {{ result.unproven }} without complete evidence{% endif %}{% if result.missing %}, {{ result.missing }} missing{% endif %}){% if result.get("stage") %} · stage {{ result.stage }}{% endif %}{% for name, v in (result.get("by_mode") or {}).items() %} · {{ name }} {{ v.passed }}/{{ v.planned }}{% endfor %}{% else %}no readable evidence{% endif %}</p>
+    <p class="small">
+      job part {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
+      {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook reports, logs, model and program digests){% if result.artifact.digest %} · <code>{{ result.artifact.digest }}</code>{% endif %}{% endif %}
+      {% if th.get("pipeline") %} · Thales reference: pipeline {{ th.pipeline }}, revision {{ th.revision }}{% endif %}
+    </p>
+    {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}
+    {{ port_cases(result, port_source.pipeline_url) }}
+  </div></div>
+</section>
 {% endfor %}
 {% for result in run.hello_results %}
 {% set h = (result | hello_row).hello %}

@@ -39,6 +39,15 @@ and mode, so that the native Hello of a target never stands for its
 regression; `matrix` (full or subset) is about the regressions only, and the
 record's `hello` names the native Hello targets the run planned.
 
+A Tier 2 run may also run Thales ports (artifact tier2-port-TARGET, or
+tier2-diag-TARGET for diagnostic items), in a job `TARGET / Thales port` or,
+with the target's native Hello, in the job `TARGET / native Hello + Thales
+port`. Such a job gives two results, each judged from its own artifact,
+summary and check step, never from the job's conclusion, which either can
+fail; its runner time is split between them by their steps. The record's
+`ports` names the port targets the run planned; diagnostic items are never
+counted in it.
+
 A publisher that keeps the history on a branch reads it with seed(): only a
 branch that does not exist, in a repository that can be read, starts a new
 history; any other failure to read it stops the publication. check_history()
@@ -46,6 +55,7 @@ then proves that the new history keeps every earlier record unchanged and,
 for a publication triggered by a run, that it holds that run.
 """
 
+# pylint: disable=too-many-lines
 from datetime import datetime, timedelta, timezone
 import http.client
 import io
@@ -64,10 +74,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
 from prepare_testlists import (
+    DIAG_KIND,
+    DIAG_MODE,
     NATIVE_HELLO,
     NATIVE_HELLO_KIND,
     NATIVE_HELLO_MODE,
+    PORT_KIND,
+    PORT_KINDS,
+    PORT_MODE,
     REGRESSION_CONFIG,
+    THALES_PORT,
 )
 import regression_summary as rs
 from regression_summary import SUMMARY_PATH, validate
@@ -77,8 +93,26 @@ API = "https://api.github.com"
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 MAX_SUMMARY_BYTES = 2 * 1024 * 1024
 JOB_NAME = re.compile(
-    r"(?:^|/ )(?P<core>[a-z0-9_]+) / (?P<mode>live Spike|self-check|native Hello)$"
+    r"(?:^|/ )(?P<core>[a-z0-9_]+)"
+    r" / (?P<mode>live Spike|self-check|native Hello|Thales port|Thales diagnostic)"
+    r"(?: \+ (?P<port>Thales port|Thales diagnostic))?$"
 )
+# Kind of the evidence of a mode, and the prefix of its artifact.
+MODE_KIND = {
+    NATIVE_HELLO_MODE: NATIVE_HELLO_KIND,
+    PORT_MODE: PORT_KIND,
+    DIAG_MODE: DIAG_KIND,
+}
+ARTIFACT_PREFIX = {
+    NATIVE_HELLO_KIND: "hello",
+    PORT_KIND: "port",
+    DIAG_KIND: "diag",
+    "regression": "regression",
+}
+# The steps of a job of a native Hello and a Thales port: the port's start
+# with setting the Hello's evidence aside; each part has its own check.
+PORT_STEPS_FROM = "Set the native Hello evidence aside"
+CHECK_STEPS = {"hello": "Check evidence", "port": "Check the port evidence"}
 TIERS = ("tier1", "tier2")
 TRIGGERS = {"schedule": "nightly", "workflow_dispatch": "manual"}
 TRANSIENT_HTTP = (408, 429, 500, 502, 503, 504)
@@ -91,9 +125,10 @@ CONCLUSIONS += ("action_required", "neutral", "stale", "startup_failure")
 # long their artifacts are kept (retention-days).
 UPLOAD_STEPS = {
     "bundle": "Upload available evidence, including failures",
+    "port-bundle": "Upload the port evidence, including failures",
     "run-summary": "Upload the run summary",
 }
-RETENTION_DAYS = {"bundle": 14, "run-summary": 90}
+RETENTION_DAYS = {"bundle": 14, "port-bundle": 14, "run-summary": 90}
 EVIDENCE_JOB = re.compile(r"(?:^|/ )Tier 2 evidence$")
 
 
@@ -307,9 +342,38 @@ def refused(error, run, kind, name, now):
     return "invalid", f"unreadable evidence: HTTP {error.code}"
 
 
+def kind_of(mode):
+    "Kind of the evidence of a result of `mode`."
+    return MODE_KIND.get(mode, "regression")
+
+
 def artifact_of(tier, core, mode):
     "Name of the evidence artifact of the matrix job `core / mode`."
-    return f"{tier}-{'hello' if mode == NATIVE_HELLO_MODE else 'regression'}-{core}"
+    return f"{tier}-{ARTIFACT_PREFIX[kind_of(mode)]}-{core}"
+
+
+def step_seconds(step):
+    "Runner seconds of a step of a job, 0 when its times are not known."
+    return seconds_between(step.get("started_at"), step.get("completed_at")) or 0
+
+
+def job_part(job, part):
+    """(conclusion, seconds) of one part of a job that ran a native Hello and
+    a Thales port: the conclusion of the part's own check step (the job's
+    when that step has none), and the runner time of its own steps."""
+    steps = [s for s in (job.get("steps") or []) if isinstance(s, dict)]
+    split = next(
+        (i for i, s in enumerate(steps) if s.get("name") == PORT_STEPS_FROM),
+        len(steps),
+    )
+    mine = steps[:split] if part == "hello" else steps[split:]
+    check = next((s for s in mine if s.get("name") == CHECK_STEPS[part]), {})
+    conclusion = check.get("conclusion") or job.get("conclusion")
+    total = seconds_between(job.get("started_at"), job.get("completed_at"))
+    port = sum(step_seconds(s) for s in steps[split:])
+    if total is None:
+        return conclusion, None
+    return conclusion, (max(0, total - port) if part == "hello" else min(port, total))
 
 
 def light_hello(hello):
@@ -339,6 +403,17 @@ def light_case(case, basis):
     light["march"] = case.get("march")
     if isinstance(case.get("hello"), dict):
         light["hello"] = light_hello(case["hello"])
+    if case.get("mode"):
+        # A Thales port case: its own mode and the Thales result it is
+        # compared with, for reference only.
+        thales = case.get("thales") if isinstance(case.get("thales"), dict) else {}
+        light["mode"] = case["mode"]
+        light["stage"] = case.get("stage")
+        light["cycles"] = case.get("cycles")
+        light["thales"] = {
+            "status": thales.get("status"),
+            "cycles": thales.get("cycles"),
+        }
     return light
 
 
@@ -349,7 +424,7 @@ def read_bundle(
     (tier, target, mode): the summary it holds, or why it cannot be used."""
     tier, core, mode = scope
     name = artifact_of(tier, core, mode)
-    kind = NATIVE_HELLO_KIND if mode == NATIVE_HELLO_MODE else "regression"
+    kind = kind_of(mode)
     try:
         data = gh.download(
             f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip",
@@ -374,18 +449,26 @@ def read_bundle(
 
 
 def profile_result(
-    gh, repo, run, tier, job, artifact, now
-):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    "One matrix job of a run, with the evidence its artifact holds."
-    core, mode = JOB_NAME.search(job["name"]).group("core", "mode")
+    gh, repo, run, tier, job, artifact, now, part=None
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    """One matrix job of a run, with the evidence its artifact holds; or one
+    `part` ("hello" or "port") of a job that ran a native Hello and a port."""
+    match = JOB_NAME.search(job["name"])
+    core = match.group("core")
+    mode = match.group("port") if part == "port" else match.group("mode")
     name = artifact_of(tier, core, mode)
+    conclusion = job.get("conclusion")
+    seconds = seconds_between(job.get("started_at"), job.get("completed_at"))
+    if part:
+        conclusion, seconds = job_part(job, part)
     result = {
         "target": core,
         "mode": mode,
+        "kind": kind_of(mode),
         "job": job["name"],
-        "job_conclusion": job.get("conclusion"),
+        "job_conclusion": conclusion,
         "job_url": job.get("html_url"),
-        "seconds": seconds_between(job.get("started_at"), job.get("completed_at")),
+        "seconds": seconds,
         "artifact": None,
         "status": None,
         "reasons": [],
@@ -397,8 +480,9 @@ def profile_result(
         ),
     }
     summary, problem = None, None
+    upload = "port-bundle" if part == "port" else "bundle"
     if artifact is None:
-        problem, reason = absent(run, job, "bundle", name, now)
+        problem, reason = absent(run, job, upload, name, now)
         result["reasons"].append(reason)
     elif artifact.get("expired"):
         problem = "expired"
@@ -431,6 +515,7 @@ def profile_result(
             compared=totals.get("compared"),
             mismatches=totals.get("mismatches"),
             cook_jobs=summary.get("cook_jobs"),
+            target_info=summary.get("target_info"),
             dut_sha=(summary.get("source") or {}).get("dut_sha"),
             tools=summary.get("tools") or {},
             suites=summary.get("suites") or [],
@@ -447,6 +532,13 @@ def profile_result(
             ],
         )
         result["reasons"] += summary.get("reasons") or []
+        if result["kind"] in PORT_KINDS:
+            result.update(
+                stage=summary.get("stage"),
+                batch=summary.get("batch"),
+                thales=summary.get("thales"),
+                by_mode=summary.get("by_mode"),
+            )
     result["status"] = rs.profile_status(
         result["job_conclusion"], (summary or {}).get("verdict"), problem
     )
@@ -496,14 +588,19 @@ def run_summary(
         )
     )
     # Summaries before the native Hello name no kind: all regressions.
-    targets = hello = None
+    targets = hello = ports = None
     if readable:
         targets = [
             e["target"]
             for e in profiles
-            if e.get("kind", "regression") != NATIVE_HELLO_KIND
+            if e.get("kind", "regression") not in (NATIVE_HELLO_KIND, *PORT_KINDS)
         ]
         hello = [e["target"] for e in profiles if e.get("kind") == NATIVE_HELLO_KIND]
+        ports = {
+            e["target"]: PORT_MODE if e.get("kind") == PORT_KIND else DIAG_MODE
+            for e in profiles
+            if e.get("kind") in PORT_KINDS
+        }
     return {
         "verdict": result["verdict"],
         "dut_sha": result.get("dut_sha"),
@@ -511,13 +608,17 @@ def run_summary(
         # The targets the plan of the run gave its matrix, as aggregate saw it.
         "targets": targets,
         **({"hello_targets": hello} if hello else {}),
+        # The Thales port targets the run planned, and the mode of each:
+        # a port, or diagnostic items.
+        **({"port_targets": list(ports), "port_modes": ports} if ports else {}),
         "reasons": [str(reason) for reason in result.get("reasons", [])][:20],
         "url": f"{run['html_url']}/artifacts/{artifact['id']}",
     }, None
 
 
-def unlisted_result(target, tier, hello=False):
-    "A planned target whose matrix job was never listed: no evidence."
+def unlisted_result(target, tier, hello=False, mode=None):
+    """A planned target whose matrix job was never listed: no evidence.
+    `mode` names a Thales port's."""
     profiles = REGRESSION_CONFIG["profiles"]
     profile = next(
         (
@@ -528,11 +629,13 @@ def unlisted_result(target, tier, hello=False):
         None,
     )
     tandem = profile is not None and profiles[profile]["tandem_enabled"]
-    mode = "live Spike" if tandem else "self-check"
+    regression_mode = "live Spike" if tandem else "self-check"
     # The fields of profile_result(), without a job, an artifact or evidence.
+    mode = mode or (NATIVE_HELLO_MODE if hello else regression_mode)
     return {
         "target": target,
-        "mode": NATIVE_HELLO_MODE if hello else mode,
+        "mode": mode,
+        "kind": kind_of(mode),
         "status": "missing",
         "reasons": ["planned, but no matrix job of this target was listed"],
         **dict.fromkeys(
@@ -552,11 +655,34 @@ def matrix_plan(tier, planned, aggregate, problems):
         return list(planned)
     if aggregate is None:
         return None  # the run summary is missing or unreadable: a problem already
-    if not aggregate.get("targets") and not aggregate.get("hello_targets"):
+    if not any(aggregate.get(k) for k in ("targets", "hello_targets", "port_targets")):
         problems.append("the run summary names no planned target")
         return None
     # A run of native Hello smokes alone plans no regression.
     return list(aggregate.get("targets") or [])
+
+
+def job_results(
+    gh, repo, run, tier, listed, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """The results of the matrix jobs of a run, from `listed`, its (jobs,
+    artifacts by name): one per job, and one of each part of a job that ran
+    a native Hello and a Thales port."""
+    jobs, artifacts = listed
+    results = []
+    for job in jobs:
+        match = JOB_NAME.search(job.get("name", ""))
+        if not match:
+            continue
+        core, mode, port = match.group("core", "mode", "port")
+        for part, part_mode in (
+            (("hello", mode), ("port", port)) if port else ((None, mode),)
+        ):
+            artifact = artifacts.get(artifact_of(tier, core, part_mode))
+            results.append(
+                profile_result(gh, repo, run, tier, job, artifact, now, part=part)
+            )
+    return results
 
 
 def collect_run(
@@ -576,13 +702,7 @@ def collect_run(
             f"/repos/{repo}/actions/runs/{run['id']}/artifacts", per_page=100
         ).get("artifacts", [])
     }
-    results = []
-    for job in jobs:
-        match = JOB_NAME.search(job.get("name", ""))
-        if not match:
-            continue
-        artifact = artifacts.get(artifact_of(tier, *match.group("core", "mode")))
-        results.append(profile_result(gh, repo, run, tier, job, artifact, now))
+    results = job_results(gh, repo, run, tier, (jobs, artifacts), now)
     if (
         not results
         and run.get("conclusion") == "success"
@@ -590,9 +710,10 @@ def collect_run(
     ):
         raise TransientError("a successful run without matrix jobs listed yet")
     shas = {r.get("dut_sha") for r in results if r.get("dut_sha")}
-    # Regressions and native Hello smokes, each by target.
-    targets = {r["target"] for r in results if r["mode"] != NATIVE_HELLO_MODE}
+    # Regressions, native Hello smokes and Thales ports, each by target.
+    targets = {r["target"] for r in results if kind_of(r["mode"]) == "regression"}
     hello_seen = {r["target"] for r in results if r["mode"] == NATIVE_HELLO_MODE}
+    port_seen = {r["target"] for r in results if kind_of(r["mode"]) in PORT_KINDS}
     planned = [
         REGRESSION_CONFIG["profiles"][p]["target"]
         for p in REGRESSION_CONFIG["tiers"][tier]
@@ -611,14 +732,16 @@ def collect_run(
         elif shas != {aggregate["dut_sha"]}:
             problems.append("run summary names another commit than the targets")
     plan = matrix_plan(tier, planned, aggregate, problems)
-    hello_plan = None
+    hello_plan = port_plan = None
+    port_modes = (aggregate or {}).get("port_modes") or {}
     if plan is not None:
         hello_plan = list((aggregate or {}).get("hello_targets") or [])
-        for hello, wanted, seen in (
-            (False, plan, targets),
-            (True, hello_plan, hello_seen),
+        port_plan = list((aggregate or {}).get("port_targets") or [])
+        for what, wanted, seen in (
+            ("matrix job", plan, targets),
+            ("native Hello job", hello_plan, hello_seen),
+            ("Thales port job", port_plan, port_seen),
         ):
-            what = "native Hello job" if hello else "matrix job"
             unseen = [target for target in wanted if target not in seen]
             extra = sorted(seen - set(wanted))
             if extra:
@@ -638,7 +761,19 @@ def collect_run(
                 problems.append(
                     f"no {what} listed for planned target(s) {', '.join(unseen)}"
                 )
-                results += [unlisted_result(t, tier, hello) for t in unseen]
+                results += [
+                    unlisted_result(
+                        t,
+                        tier,
+                        what == "native Hello job",
+                        (
+                            port_modes.get(t, PORT_MODE)
+                            if what == "Thales port job"
+                            else None
+                        ),
+                    )
+                    for t in unseen
+                ]
                 seen |= set(unseen)
     dut_sha = next(iter(shas)) if len(shas) == 1 else None
     if aggregate and aggregate["dut_sha"] and aggregate["dut_sha"] != dut_sha:
@@ -657,6 +792,7 @@ def collect_run(
         ),
         "planned_targets": plan,
         **hello_record(results, hello_plan, hello_seen),
+        **port_record(results, port_plan, port_seen),
         "key": f"{repo}#{run['id']}.{attempt}",
         "repository": repo,
         "workflow": workflow,
@@ -679,11 +815,15 @@ def collect_run(
 
 
 def result_order(result, planned):
-    "Regressions in the order of the tier, then native Hello in batch order."
-    if result["mode"] == NATIVE_HELLO_MODE:
+    """Regressions in the order of the tier, then native Hello, then Thales
+    ports and diagnostic items, each in batch order."""
+    group = {NATIVE_HELLO_KIND: 1, PORT_KIND: 2, DIAG_KIND: 3}.get(
+        kind_of(result["mode"])
+    )
+    if group:
         order = list(NATIVE_HELLO)
         index = order.index(result["target"]) if result["target"] in order else 99
-        return (1, index, result["target"])
+        return (group, index, result["target"])
     index = (
         planned.index(result["target"]) if result["target"] in planned else len(planned)
     )
@@ -704,6 +844,49 @@ def hello_record(results, plan, seen):
             "of": len(NATIVE_HELLO),
             "passed": sum(r["status"] == "pass" for r in hello),
             "runner_seconds": sum(r["seconds"] or 0 for r in hello) or None,
+        }
+    }
+
+
+def port_record(results, plan, seen):
+    """The `ports` field of a run that planned or ran Thales ports: the
+    targets it planned (None when its plan is unreadable), whether that is
+    the full required set (all 24 targets, all stages), the profiles and
+    tests that passed, by mode, and the runner time of the port steps.
+    Diagnostic items are listed apart and never counted. Nothing for any
+    other run."""
+    if not plan and not seen:
+        return {}
+    ports = [r for r in results if r.get("kind") == PORT_KIND]
+    diagnostic = [r for r in results if r.get("kind") == DIAG_KIND]
+    stages = {r.get("stage") for r in ports}
+    full = (
+        bool(plan)
+        and {r["target"] for r in ports} >= set(THALES_PORT["targets"])
+        and stages == {"all"}
+    )
+    by_mode = {}
+    for result in ports:
+        for name, value in (result.get("by_mode") or {}).items():
+            total = by_mode.setdefault(name, {"planned": 0, "passed": 0})
+            total["planned"] += value.get("planned", 0)
+            total["passed"] += value.get("passed", 0)
+    return {
+        "ports": {
+            "planned": plan,
+            "scope": "all" if full else "subset",
+            "of": len(THALES_PORT["targets"]),
+            "passed": sum(r["status"] == "pass" for r in ports),
+            "profiles": len(ports),
+            "tests_planned": sum(r.get("planned") or 0 for r in ports),
+            "tests_passed": sum(r.get("passed") or 0 for r in ports),
+            "by_mode": by_mode,
+            "stages": sorted(s for s in stages if s),
+            "revision": THALES_PORT["revision"],
+            "required_sha256": THALES_PORT["required_sha256"],
+            "diagnostic": [r["target"] for r in diagnostic],
+            "runner_seconds": sum(r["seconds"] or 0 for r in ports + diagnostic)
+            or None,
         }
     }
 
