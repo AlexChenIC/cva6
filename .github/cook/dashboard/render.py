@@ -837,9 +837,7 @@ def port_table(run):
         port = by_kind.get((PORT_MODE, target))
         required = required_counts(target)
         reference = COVERAGE["targets"].get(target) or {}
-        ran = (
-            port.get("planned") if port and isinstance(port.get("planned"), int) else 0
-        )
+        ran = port.get("planned") if port else 0
         rows.append(
             {
                 "target": target,
@@ -852,8 +850,13 @@ def port_table(run):
                 "selected": port is not None
                 or (planned is not None and target in planned),
                 "required": required,
-                # Required items this run did not plan (another stage).
-                "pending": (required["total"] - ran) if required else 0,
+                # Required items this run did not plan (another stage);
+                # None for a port without evidence, whose plan is unknown.
+                "pending": (
+                    required["total"] - ran
+                    if required and isinstance(ran, int)
+                    else None
+                ),
                 "thales": reference.get("thales") or {},
                 "tier2": reference.get("tier2") or [],
                 "gaps": reference.get("gaps") or {},

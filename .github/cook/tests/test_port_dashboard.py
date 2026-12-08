@@ -389,6 +389,14 @@ class PortRenderTest(HelloCase):
         self.assertIn('<em class="gen"', section)
         self.assertIn("UVM tests passed", section)
         self.assertIn("Not reproduced, irq-agent", section)
+        rows = render.port_table(
+            render.shown(self.history(missing=("summit_titlis",))["runs"][0])
+        )["rows"]
+        pending = {row["target"]: row["pending"] for row in rows}
+        # Planned without evidence: not known; not selected: all of them.
+        self.assertIsNone(pending["summit_titlis"])
+        self.assertEqual(pending["fpga_linux_cv32a6"], 82 - 3)
+        self.assertEqual(pending["summit_eiger"], 10)
         # The regression counts and rate are the regressions' only.
         data = render.view(self.history(), self.reference(), generated_at=NOW)
         self.assertEqual(data["tier2"]["card"]["planned"], 3)

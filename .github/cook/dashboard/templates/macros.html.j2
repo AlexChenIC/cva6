@@ -220,7 +220,7 @@ no readable evidence
     <td class="num">{{ p.passed | number if p else "-" }}</td>
     <td class="num">{{ p.failed | number if p else "-" }}</td>
     <td class="num">{% if p and p.planned is not none %}{{ (p.unproven or 0) + (p.missing or 0) }}{% else %}-{% endif %}</td>
-    <td class="num">{{ row.pending }}</td>
+    <td class="num">{{ row.pending if row.pending is not none else "-" }}</td>
     <td class="num">{{ row.required.removed | length if row.required else 0 }}</td>
     <td>{{ row.thales.uvm_tests - row.thales.uvm_failed }}/{{ row.thales.uvm_tests }} UVM tests passed{% if row.thales.uvm_failed %}, {{ row.thales.uvm_failed }} failed{% endif %}</td>
     <td class="num">{{ gaps }}</td>
