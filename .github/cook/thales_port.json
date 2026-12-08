@@ -1,0 +1,3254 @@
+{
+ "schema": "cva6-cook-thales-port",
+ "schema_version": 1,
+ "revision": 1,
+ "source": {
+  "pipeline": 66508,
+  "data": "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data/p/66508.json.gz",
+  "data_sha256": "48e3a8886ea9f70d559d76f190d0da526044390da081e3dfe42802a8927a1e4a",
+  "cva6": "c6ef9a6b53272c1e708ef2ba85229a57eb4a4f4f",
+  "pipeline_url": "https://gitlab.thales-invia.fr/riscv-ci/cva6-github/-/pipelines/66508",
+  "inventory_sha256": "f3010685bfcd065080bbb325b545abfe3f17c4ea7d553efb31b9b3029e503a9b",
+  "rule": "per target: the tests of its UVM testlists that passed in the anchor on that target, run self-checking (or live Spike) on the Verilator TestHarness, minus the programs the original Tier 1/2 already runs there and the items the inventory classes as not reproduced; plus pk-hello-world where Thales ran it"
+ },
+ "judging": {
+  "self-check": [
+   "Cook sw-compile-testlist report pass for the test",
+   "testharness-run-testlist report pass and the batch row of the test pass",
+   "the run log has '*** SUCCESS *** (tohost = 0)' and no failure marker",
+   "exit 0, no timeout, no signal",
+   "ELF SHA-256 and TestHarness model SHA-256 recorded"
+  ],
+  "live Spike": [
+   "every self-check condition",
+   "instr_count > 0, mismatches_count == 0, exit_cause SUCCESS",
+   "testharness.log.yaml agrees with the Cook report on these numbers"
+  ],
+  "native": [
+   "pk-build report pass: riscv-pk commit, configure line, pk and libpk_dtm.so SHA-256",
+   "pk-hello-world compile report pass: app ELF SHA-256",
+   "verilator-testharness-run report pass, '*** SUCCESS *** (tohost = 0)' through the HTIF exit",
+   "cycles > 0, no timeout (1200 s wall; the recipe's pk cycle cap), exit 0"
+  ],
+  "never pass": [
+   "missing, corrupt, extra, unlisted or contradictory evidence is unproven",
+   "any failure signal is fail",
+   "wall timeouts are the Cook defaults (500 s a test, 1200 s for pk); the TestHarness cycle cap differs from the 200k/600k of the Thales UVM runs: recorded, not tuned",
+   "a Thales PASS is never a fork PASS; a revision may only remove an item, with its failing run and a concrete diagnosis"
+  ]
+ },
+ "targets": {
+  "fpga_linux_cv32a6": {
+   "batch": "A0",
+   "march": "rv32imac_zicsr_zbkb_zifencei",
+   "mabi": "ilp32",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2006}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 803}}
+     ]
+    },
+    "base_rv32_p-live": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "live Spike",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2038}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1981}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4130}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1818}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1890}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2601}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2098}}
+     ]
+    },
+    "base_rv32_amo_v": {
+     "source": "verif/tests/base_rv32_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32ua-v-amomax_w", "iteration": 0, "thales": {"status": "pass", "cycles": 134249}}
+     ],
+     "march": "rv32imafc_zicsr_zbkb_zifencei"
+    },
+    "base_rv32_hpm": {
+     "source": "verif/tests/base_rv32_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32-hpm-shadow-read", "iteration": 0, "thales": {"status": "pass", "cycles": 968}}
+     ]
+    },
+    "base_rv32_mmu": {
+     "source": "verif/tests/base_rv32_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32_vm_access_bit_level_0_01_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1283}},
+      {"test": "rv32_vm_access_bit_level_0_01_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1260}},
+      {"test": "rv32_vm_access_bit_level_1_02_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1210}},
+      {"test": "rv32_vm_access_bit_level_1_02_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1188}},
+      {"test": "rv32_vm_bare_mode_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 983}},
+      {"test": "rv32_vm_bare_mode_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 975}},
+      {"test": "rv32_vm_bare_mode_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 940}},
+      {"test": "rv32_vm_bare_mode_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 911}},
+      {"test": "rv32_vm_dirty_bit_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 883}},
+      {"test": "rv32_vm_dirty_bit_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 872}},
+      {"test": "rv32_vm_dirty_bit_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 825}},
+      {"test": "rv32_vm_dirty_bit_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 814}},
+      {"test": "rv32_vm_invalid_pte_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1254}},
+      {"test": "rv32_vm_invalid_pte_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1254}},
+      {"test": "rv32_vm_invalid_pte_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1193}},
+      {"test": "rv32_vm_invalid_pte_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1193}},
+      {"test": "rv32_vm_misaligned_superpage_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1206}},
+      {"test": "rv32_vm_misaligned_superpage_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1206}},
+      {"test": "rv32_vm_mstatus_tvm_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1161}},
+      {"test": "rv32_vm_mstatus_tvm_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1146}},
+      {"test": "rv32_vm_mstatus_tvm_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1092}},
+      {"test": "rv32_vm_mstatus_tvm_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1076}},
+      {"test": "rv32_vm_mxr_clear_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 947}},
+      {"test": "rv32_vm_mxr_clear_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 935}},
+      {"test": "rv32_vm_mxr_clear_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 884}},
+      {"test": "rv32_vm_mxr_clear_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 876}},
+      {"test": "rv32_vm_mxr_set_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 790}},
+      {"test": "rv32_vm_mxr_set_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 781}},
+      {"test": "rv32_vm_mxr_set_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 741}},
+      {"test": "rv32_vm_mxr_set_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 727}},
+      {"test": "rv32_vm_nonlead_pte_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1296}},
+      {"test": "rv32_vm_nonlead_pte_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1265}},
+      {"test": "rv32_vm_pmp_check_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1361}},
+      {"test": "rv32_vm_pmp_check_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1356}},
+      {"test": "rv32_vm_pmp_check_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1271}},
+      {"test": "rv32_vm_pmp_check_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1245}},
+      {"test": "rv32_vm_pte_pmp_check_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1405}},
+      {"test": "rv32_vm_pte_pmp_check_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1388}},
+      {"test": "rv32_vm_pte_pmp_check_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
+      {"test": "rv32_vm_pte_pmp_check_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1308}},
+      {"test": "rv32_vm_pte_pmp_fault_store_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1009}},
+      {"test": "rv32_vm_pte_pmp_fault_store_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1002}},
+      {"test": "rv32_vm_pte_u_bit_set_01", "iteration": 0, "thales": {"status": "pass", "cycles": 754}},
+      {"test": "rv32_vm_pte_u_bit_set_02", "iteration": 0, "thales": {"status": "pass", "cycles": 1201}},
+      {"test": "rv32_vm_pte_u_bit_set_03", "iteration": 0, "thales": {"status": "pass", "cycles": 814}},
+      {"test": "rv32_vm_pte_u_bit_set_04", "iteration": 0, "thales": {"status": "pass", "cycles": 1265}},
+      {"test": "rv32_vm_pte_u_bit_unset_level_0", "iteration": 0, "thales": {"status": "pass", "cycles": 1255}},
+      {"test": "rv32_vm_pte_u_bit_unset_level_1", "iteration": 0, "thales": {"status": "pass", "cycles": 1197}},
+      {"test": "rv32_vm_rwx_access_smode_01", "iteration": 0, "thales": {"status": "pass", "cycles": 775}},
+      {"test": "rv32_vm_rwx_access_smode_02", "iteration": 0, "thales": {"status": "pass", "cycles": 824}},
+      {"test": "rv32_vm_rwx_access_smode_03", "iteration": 0, "thales": {"status": "pass", "cycles": 1213}},
+      {"test": "rv32_vm_rwx_access_smode_04", "iteration": 0, "thales": {"status": "pass", "cycles": 1272}},
+      {"test": "rv32_vm_rwx_reserved_level_0_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1294}},
+      {"test": "rv32_vm_rwx_reserved_level_0_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1272}},
+      {"test": "rv32_vm_rwx_reserved_level_1_s", "iteration": 0, "thales": {"status": "pass", "cycles": 1229}},
+      {"test": "rv32_vm_rwx_reserved_level_1_u", "iteration": 0, "thales": {"status": "pass", "cycles": 1201}},
+      {"test": "rv32_vm_satp_access", "iteration": 0, "thales": {"status": "pass", "cycles": 841}},
+      {"test": "rv32_vm_satp_mode_set", "iteration": 0, "thales": {"status": "pass", "cycles": 469}},
+      {"test": "rv32_vm_sfence_selective", "iteration": 0, "thales": {"status": "pass", "cycles": 1310}},
+      {"test": "rv32_vm_sum_clear_level_0", "iteration": 0, "thales": {"status": "pass", "cycles": 1294}},
+      {"test": "rv32_vm_sum_clear_level_1", "iteration": 0, "thales": {"status": "pass", "cycles": 1236}},
+      {"test": "rv32_vm_sum_set_level_0", "iteration": 0, "thales": {"status": "pass", "cycles": 1082}},
+      {"test": "rv32_vm_sum_set_level_1", "iteration": 0, "thales": {"status": "pass", "cycles": 1020}}
+     ]
+    },
+    "base_rv32_v": {
+     "source": "verif/tests/base_rv32_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 77874}},
+      {"test": "rv32ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 77574}},
+      {"test": "rv32ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 77174}},
+      {"test": "rv32ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 141387}},
+      {"test": "rv32ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 135138}}
+     ],
+     "march": "rv32imafc_zicsr_zbkb_zifencei"
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 4772}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 2234}}
+     ]
+    }
+   },
+   "pk": {
+    "class": "native",
+    "mode": "native",
+    "thales": {
+     "recipe": "verilator-testharness-run",
+     "simulator": "verilator",
+     "status": "pass",
+     "cycles": 2661490
+    }
+   }
+  },
+  "summit_titlis": {
+   "batch": "A0",
+   "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb",
+   "mabi": "ilp32",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1560}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1636}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7707}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 1651}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 1625}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 1665}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 1622}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 1973}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1710}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 1589}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 1633}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1592}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 1821}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1813}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "profile_rva20s64": {
+   "batch": "A0",
+   "march": "rv64imafdc_zicsr_zifencei_zcb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3632}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6144}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3472}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3533}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4280}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3762}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 55671}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zcb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1032}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 800}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1228}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 949}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2340}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1036}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1138}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1374}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 732}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3101}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 774}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1148}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1013}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 791}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1155}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 838}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1999}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 951}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1090}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 691}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 703}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 912}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 760}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 726}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5276}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5562}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3974}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4678}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4713}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 3713}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 3622}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4775}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3846}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 34284}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 33988}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 33433}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 57562}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 56684}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zcb"
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 6351}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1854}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "fpga_linux_cv64a6": {
+   "batch": "A1",
+   "march": "rv64gc_zba_zbb_zbs_zbc_zbkb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4090}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 799}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4410}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 4540}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1446}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1181}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 640}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1108}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1588}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6834}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4080}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4140}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4907}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4379}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 690}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 33636}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 67951}}
+     ],
+     "march": "rv64gc_zba_zbb_zbs_zbc_zbkb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1030}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 800}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1182}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 945}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2233}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1023}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1114}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1347}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 732}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3101}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 774}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1148}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1009}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 791}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1151}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 838}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1992}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 934}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1089}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1319}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 691}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 703}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 912}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 760}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 726}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5955}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 6222}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4504}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5270}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5372}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 4266}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4185}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 5438}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4434}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 41340}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 41008}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 40449}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 70480}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 68913}}
+     ],
+     "march": "rv64gc_zba_zbb_zbs_zbc_zbkb"
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 7026}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1950}}
+     ]
+    }
+   },
+   "pk": {
+    "class": "port",
+    "mode": "native",
+    "thales": {
+     "recipe": "vcs-testharness-run",
+     "simulator": "vcs",
+     "status": "pass",
+     "cycles": 2304410
+    }
+   }
+  },
+  "profile_perf32_axi": {
+   "batch": "A1",
+   "march": "rv32imafc_zicsr_zifencei_zba_zbb_zbs_zbc",
+   "mabi": "ilp32f",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1776}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 1704}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 752}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1847}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1635}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1292}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1067}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 610}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 998}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1389}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1768}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3604}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1626}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1687}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2398}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1883}}
+     ]
+    },
+    "base_rv32_amo_p": {
+     "source": "verif/tests/base_rv32_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32ua-p-amomax_w", "iteration": 0, "thales": {"status": "pass", "cycles": 663}},
+      {"test": "rv32ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 30530}}
+     ]
+    },
+    "base_rv32_fp_p": {
+     "source": "verif/tests/base_rv32_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 916}},
+      {"test": "rv32uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 730}},
+      {"test": "rv32uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1032}},
+      {"test": "rv32uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 683}},
+      {"test": "rv32uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1205}},
+      {"test": "rv32uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 871}},
+      {"test": "rv32uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 993}},
+      {"test": "rv32uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1175}},
+      {"test": "rv32uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 632}},
+      {"test": "rv32uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 971}},
+      {"test": "rv32uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 660}}
+     ]
+    },
+    "base_rv32_hpm": {
+     "source": "verif/tests/base_rv32_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32-hpm-shadow-read", "iteration": 0, "thales": {"status": "pass", "cycles": 885}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "profile_perf64_axi": {
+   "batch": "A1",
+   "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3397}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 3273}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 741}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3498}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 7522}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1279}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1059}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 601}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 985}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1385}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3403}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5506}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3237}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3290}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7856}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7362}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 647}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 32542}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 59922}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 944}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 739}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1081}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 860}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1988}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 957}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1019}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1236}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 688}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 2657}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 717}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1085}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 924}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 738}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1036}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 772}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1740}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 874}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 997}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1172}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 647}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 998}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 658}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 866}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 702}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 676}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 4902}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5226}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4316}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4382}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 3415}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 3345}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4481}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3569}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 34830}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 34609}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 34169}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 60406}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 60642}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb"
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 5776}}
+     ]
+    },
+    "dcache_wb": {
+     "source": "verif/tests/dcache_wb.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1678}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "profile_rva22s64": {
+   "batch": "A1",
+   "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3659}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 3531}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 799}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3782}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 3931}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1446}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1181}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 640}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1576}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3643}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6129}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3474}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3542}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4282}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3747}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 690}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 33634}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 55640}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1032}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 800}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1228}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 949}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2340}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1036}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1138}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1374}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 732}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3101}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 774}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1148}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1013}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 791}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1155}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 838}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1999}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 951}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1090}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 691}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 703}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 912}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 760}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 726}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5285}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5553}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3976}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4669}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4721}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 3722}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 3613}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4790}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3838}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 34279}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 33972}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 33431}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 57542}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 56659}}
+     ],
+     "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 6330}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1857}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_eiger": {
+   "batch": "A2",
+   "march": "rv32im_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb",
+   "mabi": "ilp32",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1621}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 1547}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 896}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1713}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1438}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1615}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1193}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 516}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1045}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1592}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_pilatus": {
+   "batch": "A2",
+   "march": "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt",
+   "mabi": "ilp32f",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1596}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1530}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 560}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1610}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1361}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1116}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 885}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 418}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 822}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1239}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1496}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3339}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1357}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1416}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2057}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1705}}
+     ]
+    },
+    "base_rv32_fp_p": {
+     "source": "verif/tests/base_rv32_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 741}},
+      {"test": "rv32uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 539}},
+      {"test": "rv32uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 873}},
+      {"test": "rv32uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 492}},
+      {"test": "rv32uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1046}},
+      {"test": "rv32uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 701}},
+      {"test": "rv32uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 802}},
+      {"test": "rv32uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1008}},
+      {"test": "rv32uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 441}},
+      {"test": "rv32uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 780}},
+      {"test": "rv32uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 469}}
+     ]
+    },
+    "base_zcmt": {
+     "source": "verif/tests/base_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 480}},
+      {"test": "cm_jalt_long_ret", "iteration": 0, "thales": {"status": "pass", "cycles": 492}},
+      {"test": "cm_jalt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 274}},
+      {"test": "cm_jt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 471}},
+      {"test": "cm_jt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 260}},
+      {"test": "jvt_csr", "iteration": 0, "thales": {"status": "pass", "cycles": 460}},
+      {"test": "jvt_switch_no_fence", "iteration": 0, "thales": {"status": "pass", "cycles": 529}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_pizpalue": {
+   "batch": "A2",
+   "march": "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt",
+   "mabi": "ilp32f",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1637}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 1569}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 562}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1718}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1466}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1118}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 887}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 420}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 830}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1273}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1634}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3452}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1455}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1532}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2096}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1643}}
+     ]
+    },
+    "base_rv32_fp_p": {
+     "source": "verif/tests/base_rv32_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 743}},
+      {"test": "rv32uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 541}},
+      {"test": "rv32uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 900}},
+      {"test": "rv32uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 494}},
+      {"test": "rv32uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1072}},
+      {"test": "rv32uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 716}},
+      {"test": "rv32uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 805}},
+      {"test": "rv32uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1020}},
+      {"test": "rv32uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 451}},
+      {"test": "rv32uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 782}},
+      {"test": "rv32uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 471}}
+     ]
+    },
+    "base_zcmp": {
+     "source": "verif/tests/base_zcmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_mv_all", "iteration": 0, "thales": {"status": "pass", "cycles": 5156}},
+      {"test": "cm_mva01s", "iteration": 0, "thales": {"status": "pass", "cycles": 387}},
+      {"test": "cm_mva01s_equal_regs", "iteration": 0, "thales": {"status": "pass", "cycles": 386}},
+      {"test": "cm_mvsa01", "iteration": 0, "thales": {"status": "pass", "cycles": 387}},
+      {"test": "cm_popret", "iteration": 0, "thales": {"status": "pass", "cycles": 433}},
+      {"test": "cm_popret_all", "iteration": 0, "thales": {"status": "pass", "cycles": 14897}},
+      {"test": "cm_popretz", "iteration": 0, "thales": {"status": "pass", "cycles": 434}},
+      {"test": "cm_push_pop", "iteration": 0, "thales": {"status": "pass", "cycles": 423}},
+      {"test": "cm_push_pop_all", "iteration": 0, "thales": {"status": "pass", "cycles": 22176}},
+      {"test": "cm_reserved_rlist", "iteration": 0, "thales": {"status": "pass", "cycles": 1161}}
+     ]
+    },
+    "base_zcmt": {
+     "source": "verif/tests/base_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 482}},
+      {"test": "cm_jalt_long_ret", "iteration": 0, "thales": {"status": "pass", "cycles": 494}},
+      {"test": "cm_jalt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 276}},
+      {"test": "cm_jt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 473}},
+      {"test": "cm_jt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 262}},
+      {"test": "jvt_csr", "iteration": 0, "thales": {"status": "pass", "cycles": 462}},
+      {"test": "jvt_switch_no_fence", "iteration": 0, "thales": {"status": "pass", "cycles": 531}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7854}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 1738}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 1712}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 1776}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 1717}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 2074}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1816}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 1701}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 1728}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1673}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 1927}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1904}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_saentis": {
+   "batch": "A2",
+   "march": "rv32imf_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb",
+   "mabi": "ilp32f",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2023}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1963}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 1077}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2086}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1806}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1591}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1280}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 669}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1125}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1624}}
+     ]
+    },
+    "base_rv32_be_mmu": {
+     "source": "verif/tests/base_rv32_be_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32_vm_big_endian", "iteration": 0, "thales": {"status": "pass", "cycles": 764}}
+     ]
+    },
+    "base_rv32_fp_p": {
+     "source": "verif/tests/base_rv32_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 993}},
+      {"test": "rv32uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 790}},
+      {"test": "rv32uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1137}},
+      {"test": "rv32uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 741}},
+      {"test": "rv32uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1308}},
+      {"test": "rv32uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 955}},
+      {"test": "rv32uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1071}},
+      {"test": "rv32uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1277}},
+      {"test": "rv32uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 684}},
+      {"test": "rv32uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1048}},
+      {"test": "rv32uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 721}}
+     ]
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 4683}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 8287}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 2174}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 2077}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 2073}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 2115}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 1995}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 2390}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 2130}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 1996}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 2011}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 2020}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 2203}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2228}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_galenstock": {
+   "batch": "A2",
+   "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt",
+   "mabi": "ilp32",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1452}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 1361}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 562}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1509}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1269}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1121}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 966}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 423}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 829}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1217}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1400}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3511}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1265}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1933}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1585}}
+     ]
+    },
+    "base_zcmt": {
+     "source": "verif/tests/base_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 479}},
+      {"test": "cm_jalt_long_ret", "iteration": 0, "thales": {"status": "pass", "cycles": 491}},
+      {"test": "cm_jalt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 274}},
+      {"test": "cm_jt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 470}},
+      {"test": "cm_jt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 260}},
+      {"test": "jvt_csr", "iteration": 0, "thales": {"status": "pass", "cycles": 459}},
+      {"test": "jvt_switch_no_fence", "iteration": 0, "thales": {"status": "pass", "cycles": 532}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7524}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 1525}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 1498}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 1544}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 1492}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 1877}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1590}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 1471}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 1508}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1484}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 1713}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1694}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_toedi": {
+   "batch": "A2",
+   "march": "rv32imc_zicsr_zifencei_zcb_zcmt",
+   "mabi": "ilp32",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1503}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 1406}}
+     ]
+    },
+    "base_rv32_ma_fetch": {
+     "source": "verif/tests/base_rv32_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv32mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 615}}
+     ]
+    },
+    "base_rv32_p": {
+     "source": "verif/tests/base_rv32_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1526}},
+      {"test": "false_4k_alias", "iteration": 0, "thales": {"status": "pass", "cycles": 1292}},
+      {"test": "rv32ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1168}},
+      {"test": "rv32ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 955}},
+      {"test": "rv32ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 448}},
+      {"test": "rv32ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 873}},
+      {"test": "rv32ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1302}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1433}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3628}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1307}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1384}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1955}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1658}}
+     ]
+    },
+    "base_zcmt": {
+     "source": "verif/tests/base_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 502}},
+      {"test": "cm_jalt_long_ret", "iteration": 0, "thales": {"status": "pass", "cycles": 524}},
+      {"test": "cm_jalt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 286}},
+      {"test": "cm_jt_long", "iteration": 0, "thales": {"status": "pass", "cycles": 501}},
+      {"test": "cm_jt_target_lsb", "iteration": 0, "thales": {"status": "pass", "cycles": 271}},
+      {"test": "jvt_csr", "iteration": 0, "thales": {"status": "pass", "cycles": 487}},
+      {"test": "jvt_switch_no_fence", "iteration": 0, "thales": {"status": "pass", "cycles": 563}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 1610}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 1576}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 1634}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 1567}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 2005}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1664}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 1550}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 1587}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 1594}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 1840}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1797}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_nadelhorn": {
+   "batch": "A3",
+   "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmp_zcmt",
+   "mabi": "lp64",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2615}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2521}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 743}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2612}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 2807}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1273}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1066}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 603}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 987}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1387}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2500}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4724}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2343}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2401}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3118}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2615}}
+     ]
+    },
+    "base_rv64_zcmp": {
+     "source": "verif/tests/base_rv64_zcmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_mv_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 8821}},
+      {"test": "cm_mva01s_equal_regs", "iteration": 0, "thales": {"status": "pass", "cycles": 568}},
+      {"test": "cm_popret_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 14832}},
+      {"test": "cm_push_pop_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 22902}},
+      {"test": "cm_reserved_rlist", "iteration": 0, "thales": {"status": "pass", "cycles": 1303}}
+     ]
+    },
+    "base_rv64_zcmt": {
+     "source": "verif/tests/base_rv64_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long_ret_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 678}},
+      {"test": "cm_jalt_long_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 670}},
+      {"test": "cm_jalt_target_lsb_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 467}},
+      {"test": "cm_jt_long_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 667}},
+      {"test": "cm_jt_target_lsb_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 453}},
+      {"test": "cm_jt_upper_target_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 670}},
+      {"test": "jvt_csr_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 646}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 2452}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 2575}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 2579}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 2500}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 3500}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 2624}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 2392}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 2412}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 2284}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 2575}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2510}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_grandcombin": {
+   "batch": "A3",
+   "march": "rv64imfd_zicsr_zifencei",
+   "mabi": "lp64d",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3499}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3392}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 1143}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3470}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 3700}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1817}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1409}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 716}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1241}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1805}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3406}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6088}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3204}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3272}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4123}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3507}}
+     ]
+    },
+    "base_rv64_be_mmu": {
+     "source": "verif/tests/base_rv64_be_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64_vm_big_endian", "iteration": 0, "thales": {"status": "pass", "cycles": 6022}}
+     ]
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1119}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 898}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1328}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 1052}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2504}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1094}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1208}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1469}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 814}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3525}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 849}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1221}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1100}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 871}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1283}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 923}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2201}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1003}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1193}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1435}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 753}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1210}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 778}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 944}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 764}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 730}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3584}}
+     ]
+    },
+    "base_rv64_svnapot": {
+     "source": "verif/tests/base_rv64_svnapot.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_svnapot_64k", "iteration": 0, "thales": {"status": "pass", "cycles": 7364}}
+     ]
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 6160}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 50959}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 2016}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 3286}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 3512}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 3456}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 3367}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 4592}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 3502}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 3223}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 3238}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 3060}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 3420}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3320}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_finsteraarhorn": {
+   "batch": "A3",
+   "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+   "mabi": "lp64",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3210}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3143}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 802}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3269}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 7248}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1345}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 644}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1063}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1468}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3114}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5601}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2912}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2977}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7452}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7083}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 50601}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_monterosa": {
+   "batch": "A3",
+   "march": "rv64imfd_zicsr_zifencei",
+   "mabi": "lp64d",
+   "suites": {
+    "base_be": {
+     "source": "verif/tests/base_be.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3077}}
+     ]
+    },
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3003}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 1154}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3081}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 7153}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1816}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1408}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 715}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1238}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1780}}
+     ]
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1109}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 897}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1282}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 1048}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2401}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1091}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1198}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1439}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 813}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3524}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 848}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1220}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1093}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 870}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1282}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 922}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2200}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 995}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1186}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1429}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 752}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1209}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 777}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3196}}
+     ]
+    },
+    "base_zicbom": {
+     "source": "verif/tests/base_zicbom.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_su", "iteration": 0, "thales": {"status": "pass", "cycles": 5696}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 50650}}
+     ]
+    },
+    "dcache_wt_wb": {
+     "source": "verif/tests/dcache_wt_wb.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1899}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 2945}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 3129}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 3083}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 2990}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 4089}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 3125}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 2879}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 2898}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 2770}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 3106}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3011}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_lyskamm": {
+   "batch": "A3",
+   "march": "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt",
+   "mabi": "lp64",
+   "suites": {
+    "base_csr": {
+     "source": "verif/tests/base_csr.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4188}}
+     ]
+    },
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4025}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 802}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4317}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 8293}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1450}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1185}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 644}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1124}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1604}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4158}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6717}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3990}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4073}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 8529}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 8140}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 704}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 35712}}
+     ]
+    },
+    "base_rv64_zcmp": {
+     "source": "verif/tests/base_rv64_zcmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_mv_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 10450}},
+      {"test": "cm_mva01s_equal_regs", "iteration": 0, "thales": {"status": "pass", "cycles": 608}},
+      {"test": "cm_popret_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 16880}},
+      {"test": "cm_push_pop_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 27491}},
+      {"test": "cm_reserved_rlist", "iteration": 0, "thales": {"status": "pass", "cycles": 1259}}
+     ]
+    },
+    "base_rv64_zcmt": {
+     "source": "verif/tests/base_rv64_zcmt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_jalt_long_ret_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 723}},
+      {"test": "cm_jalt_long_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 710}},
+      {"test": "cm_jalt_target_lsb_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 478}},
+      {"test": "cm_jt_long_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 705}},
+      {"test": "cm_jt_target_lsb_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 463}},
+      {"test": "cm_jt_upper_target_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 712}},
+      {"test": "jvt_csr_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 684}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 51667}}
+     ]
+    },
+    "testlist_sdtrig": {
+     "source": "verif/tests/testlist_sdtrig.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_chain", "iteration": 0, "thales": {"status": "pass", "cycles": 4094}},
+      {"test": "sdtrig_csr_access", "iteration": 0, "thales": {"status": "pass", "cycles": 4275}},
+      {"test": "sdtrig_etrigger", "iteration": 0, "thales": {"status": "pass", "cycles": 4244}},
+      {"test": "sdtrig_icount", "iteration": 0, "thales": {"status": "pass", "cycles": 4136}},
+      {"test": "sdtrig_loadaddr_two_triggers", "iteration": 0, "thales": {"status": "pass", "cycles": 5365}},
+      {"test": "sdtrig_mcontrol6_exec_data", "iteration": 0, "thales": {"status": "pass", "cycles": 4281}},
+      {"test": "sdtrig_mcontrol6_exec_match", "iteration": 0, "thales": {"status": "pass", "cycles": 3990}},
+      {"test": "sdtrig_mcontrol6_load", "iteration": 0, "thales": {"status": "pass", "cycles": 4045}},
+      {"test": "sdtrig_mcontrol6_load_data", "iteration": 0, "thales": {"status": "pass", "cycles": 5063}},
+      {"test": "sdtrig_mcontrol6_store", "iteration": 0, "thales": {"status": "pass", "cycles": 4220}},
+      {"test": "sdtrig_napot_match_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4109}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "profile_rva23s64": {
+   "batch": "A4",
+   "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 3526}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 799}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3764}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 3924}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1446}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1181}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 640}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1576}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3644}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6199}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3476}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3545}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3733}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 690}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 33634}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 55645}}
+     ],
+     "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1032}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 800}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1228}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 949}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2340}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1036}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1138}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1374}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 732}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3101}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 774}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1148}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1013}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 791}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1155}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 838}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1999}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 951}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1090}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 691}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1106}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 703}}
+     ]
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 3469}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 3471}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 4254}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 3774}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 4175}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 3576}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 3624}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 10616}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 7702}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 655}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 7513}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1160}}
+     ]
+    },
+    "base_rv64_h_pmp": {
+     "source": "verif/tests/base_rv64_h_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-hlvx-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 3774}},
+      {"test": "pmp-instr-guest-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4121}},
+      {"test": "pmp-misalign-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 3593}}
+     ]
+    },
+    "base_rv64_h_zicntr": {
+     "source": "verif/tests/base_rv64_h_zicntr.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vsmode-counterh-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 928}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 912}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 848}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 814}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5291}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5816}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4106}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4650}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4765}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 3725}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 3613}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4791}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 3819}}
+     ]
+    },
+    "base_rv64_svnapot": {
+     "source": "verif/tests/base_rv64_svnapot.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_svnapot_64k", "iteration": 0, "thales": {"status": "pass", "cycles": 7343}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 34279}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 33978}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 33435}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 57537}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 56660}}
+     ],
+     "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 7453}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1838}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_dentblanche": {
+   "batch": "A4",
+   "march": "rv64imah_zicsr_zifencei",
+   "mabi": "lp64",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4371}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 1073}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4604}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 4842}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1588}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1266}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 674}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1131}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1584}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 706}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 32626}}
+     ]
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 4392}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 4392}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 5067}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4933}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5305}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4491}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4569}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 8269}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 6337}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 681}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 6016}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1442}}
+     ]
+    },
+    "base_rv64_h_zicntr": {
+     "source": "verif/tests/base_rv64_h_zicntr.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vsmode-counterh-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 923}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4722}}
+     ]
+    },
+    "base_rv64_svnapot": {
+     "source": "verif/tests/base_rv64_svnapot.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_svnapot_64k", "iteration": 0, "thales": {"status": "pass", "cycles": 5076}}
+     ]
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 8322}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1970}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_dom": {
+   "batch": "A4",
+   "march": "rv64imafdch_zicsr_zifencei_zcb",
+   "mabi": "lp64d",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4147}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 801}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4354}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 8418}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1448}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1183}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 642}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1110}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1614}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 697}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 37746}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 77886}}
+     ],
+     "march": "rv64imafdch_zicsr_zifencei_zcb"
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1062}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 802}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1240}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 954}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2364}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1038}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1159}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1423}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 735}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3103}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 776}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1150}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1015}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 793}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1160}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 841}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2005}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 953}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1093}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1327}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 694}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1108}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 705}}
+     ]
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 4135}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 4137}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 4902}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4671}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5069}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4239}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4313}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 12399}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 8313}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 657}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 7994}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1395}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4472}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 45689}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 45435}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 44886}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 78626}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 78797}}
+     ],
+     "march": "rv64imafdch_zicsr_zifencei_zcb"
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 8388}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 51808}}
+     ]
+    },
+    "dcache_wb": {
+     "source": "verif/tests/dcache_wb.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1969}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_grandesjorasses": {
+   "batch": "A4",
+   "march": "rv64imafdh_zicsr_zifencei",
+   "mabi": "lp64d",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4486}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 1074}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4737}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 8736}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1592}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1248}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 675}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1135}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1607}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 705}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 39788}}
+     ]
+    },
+    "base_rv64_fp_p": {
+     "source": "verif/tests/base_rv64_fp_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ud-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1043}},
+      {"test": "rv64ud-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 826}},
+      {"test": "rv64ud-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1187}},
+      {"test": "rv64ud-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 954}},
+      {"test": "rv64ud-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 2168}},
+      {"test": "rv64ud-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 1041}},
+      {"test": "rv64ud-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1169}},
+      {"test": "rv64ud-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1357}},
+      {"test": "rv64ud-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 756}},
+      {"test": "rv64ud-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 3015}},
+      {"test": "rv64ud-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 785}},
+      {"test": "rv64ud-p-structural", "iteration": 0, "thales": {"status": "pass", "cycles": 1188}},
+      {"test": "rv64uf-p-fadd", "iteration": 0, "thales": {"status": "pass", "cycles": 998}},
+      {"test": "rv64uf-p-fclass", "iteration": 0, "thales": {"status": "pass", "cycles": 817}},
+      {"test": "rv64uf-p-fcmp", "iteration": 0, "thales": {"status": "pass", "cycles": 1156}},
+      {"test": "rv64uf-p-fcvt", "iteration": 0, "thales": {"status": "pass", "cycles": 846}},
+      {"test": "rv64uf-p-fcvt_w", "iteration": 0, "thales": {"status": "pass", "cycles": 1931}},
+      {"test": "rv64uf-p-fdiv", "iteration": 0, "thales": {"status": "pass", "cycles": 954}},
+      {"test": "rv64uf-p-fmadd", "iteration": 0, "thales": {"status": "pass", "cycles": 1075}},
+      {"test": "rv64uf-p-fmin", "iteration": 0, "thales": {"status": "pass", "cycles": 1282}},
+      {"test": "rv64uf-p-ldst", "iteration": 0, "thales": {"status": "pass", "cycles": 705}},
+      {"test": "rv64uf-p-move", "iteration": 0, "thales": {"status": "pass", "cycles": 1098}},
+      {"test": "rv64uf-p-recoding", "iteration": 0, "thales": {"status": "pass", "cycles": 726}}
+     ]
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 4498}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 4487}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 5084}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4778}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5016}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4594}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4684}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 7459}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 5634}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 683}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 5449}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1139}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4819}}
+     ]
+    },
+    "base_rv64_svnapot": {
+     "source": "verif/tests/base_rv64_svnapot.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_svnapot_64k", "iteration": 0, "thales": {"status": "pass", "cycles": 5050}}
+     ]
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 8520}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 52066}}
+     ]
+    },
+    "dcache_wt_wb": {
+     "source": "verif/tests/dcache_wt_wb.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 2035}}
+     ]
+    },
+    "testlist_sdtrig_h": {
+     "source": "verif/tests/testlist_sdtrig_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_virt_modes", "iteration": 0, "thales": {"status": "pass", "cycles": 3346}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_matterhorn": {
+   "batch": "A4",
+   "march": "rv64imach_zicsr_zifencei_zcb_zcmp",
+   "mabi": "lp64",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4607}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 800}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4841}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 5050}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1447}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1182}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 641}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1115}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1614}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 703}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 35694}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 80248}}
+     ],
+     "march": "rv64imafch_zicsr_zifencei_zcb_zcmp"
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 4640}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 4642}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 5324}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 5184}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5593}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4746}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4820}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 12429}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 8368}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 656}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 8044}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1435}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4975}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 48406}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 48098}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 47549}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 83044}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 81254}}
+     ],
+     "march": "rv64imafch_zicsr_zifencei_zcb_zcmp"
+    },
+    "base_rv64_zcmp": {
+     "source": "verif/tests/base_rv64_zcmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_mv_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 10431}},
+      {"test": "cm_mva01s_equal_regs", "iteration": 0, "thales": {"status": "pass", "cycles": 605}},
+      {"test": "cm_popret_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 16955}},
+      {"test": "cm_push_pop_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 27471}},
+      {"test": "cm_reserved_rlist", "iteration": 0, "thales": {"status": "pass", "cycles": 1419}}
+     ]
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 8968}}
+     ]
+    },
+    "dcache_ecc": {
+     "source": "verif/tests/dcache_ecc.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "dcache_csr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 52166}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1976}}
+     ]
+    },
+    "testlist_sdtrig_h": {
+     "source": "verif/tests/testlist_sdtrig_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_virt_modes", "iteration": 0, "thales": {"status": "pass", "cycles": 3542}}
+     ]
+    }
+   },
+   "pk": null
+  },
+  "summit_weisshorn": {
+   "batch": "A4",
+   "march": "rv64imach_zicsr_zifencei_zcb_zcmp",
+   "mabi": "lp64",
+   "suites": {
+    "base_le": {
+     "source": "verif/tests/base_le.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "mbe_ro_zero", "iteration": 0, "thales": {"status": "pass", "cycles": 4589}}
+     ]
+    },
+    "base_rv64_ma_fetch": {
+     "source": "verif/tests/base_rv64_ma_fetch.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64mi-p-ma_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 799}}
+     ]
+    },
+    "base_rv64_p": {
+     "source": "verif/tests/base_rv64_p.yaml",
+     "stage": "generic",
+     "mode": "self-check",
+     "tests": [
+      {"test": "alu_chain_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4856}},
+      {"test": "fence_i_smc", "iteration": 0, "thales": {"status": "pass", "cycles": 5022}},
+      {"test": "rv64ui-p-add", "iteration": 0, "thales": {"status": "pass", "cycles": 1453}},
+      {"test": "rv64ui-p-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 1173}},
+      {"test": "rv64ui-p-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 640}},
+      {"test": "rv64ui-p-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 1114}},
+      {"test": "rv64ui-p-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 1609}}
+     ]
+    },
+    "base_pmp": {
+     "source": "verif/tests/base_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4770}},
+      {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7276}},
+      {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4600}},
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4697}},
+      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5419}},
+      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4902}}
+     ]
+    },
+    "base_rv64_amo_p": {
+     "source": "verif/tests/base_rv64_amo_p.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-p-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 686}},
+      {"test": "rv64ua-p-lrsc", "iteration": 0, "thales": {"status": "pass", "cycles": 39781}}
+     ]
+    },
+    "base_rv64_amo_v": {
+     "source": "verif/tests/base_rv64_amo_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ua-v-amomax_d", "iteration": 0, "thales": {"status": "pass", "cycles": 80718}}
+     ],
+     "march": "rv64imafch_zicsr_zifencei_zcb_zcmp"
+    },
+    "base_rv64_h": {
+     "source": "verif/tests/base_rv64_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "htval-mtval2-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 4637}},
+      {"test": "i3317-reg-write", "iteration": 0, "thales": {"status": "pass", "cycles": 4639}},
+      {"test": "lr-guest-page-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 5228}},
+      {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4932}},
+      {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5333}},
+      {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4743}},
+      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4826}},
+      {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 10618}},
+      {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 7715}},
+      {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 655}},
+      {"test": "rv64h-p-hlvx-gstage", "iteration": 0, "thales": {"status": "pass", "cycles": 7523}}
+     ]
+    },
+    "base_rv64_h_hpm": {
+     "source": "verif/tests/base_rv64_h_hpm.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64h-p-hfence-gvma-gpa-high-bits", "iteration": 0, "thales": {"status": "pass", "cycles": 1170}}
+     ]
+    },
+    "base_rv64_h_pmp": {
+     "source": "verif/tests/base_rv64_h_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-hlvx-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 4843}},
+      {"test": "pmp-instr-guest-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5245}},
+      {"test": "pmp-misalign-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4745}}
+     ]
+    },
+    "base_rv64_h_zicntr": {
+     "source": "verif/tests/base_rv64_h_zicntr.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vsmode-counterh-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 928}}
+     ]
+    },
+    "base_rv64_pmp": {
+     "source": "verif/tests/base_rv64_pmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-tor-grain", "iteration": 0, "thales": {"status": "pass", "cycles": 913}}
+     ]
+    },
+    "base_rv64_pmp_mmu": {
+     "source": "verif/tests/base_rv64_pmp_mmu.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "vm_noncanonical_fetch", "iteration": 0, "thales": {"status": "pass", "cycles": 848}},
+      {"test": "vm_pte_pmp_fault_store", "iteration": 0, "thales": {"status": "pass", "cycles": 814}}
+     ]
+    },
+    "base_rv64_pmp_mmu_tval": {
+     "source": "verif/tests/base_rv64_pmp_mmu_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 6609}},
+      {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 7046}},
+      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 5103}},
+      {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5833}},
+      {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5947}}
+     ]
+    },
+    "base_rv64_pmp_tval": {
+     "source": "verif/tests/base_rv64_pmp_tval.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "pmp-amo-access-fault", "iteration": 0, "thales": {"status": "pass", "cycles": 4794}},
+      {"test": "pmp-lsu-transaction-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 4631}},
+      {"test": "pmp-misaligned-priority-no-mmu", "iteration": 0, "thales": {"status": "pass", "cycles": 5976}}
+     ]
+    },
+    "base_rv64_s": {
+     "source": "verif/tests/base_rv64_s.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "xret-mprv-clear", "iteration": 0, "thales": {"status": "pass", "cycles": 4974}}
+     ]
+    },
+    "base_rv64_v": {
+     "source": "verif/tests/base_rv64_v.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "rv64ui-v-add", "iteration": 0, "thales": {"status": "pass", "cycles": 48964}},
+      {"test": "rv64ui-v-beq", "iteration": 0, "thales": {"status": "pass", "cycles": 48652}},
+      {"test": "rv64ui-v-jal", "iteration": 0, "thales": {"status": "pass", "cycles": 48090}},
+      {"test": "rv64ui-v-lw", "iteration": 0, "thales": {"status": "pass", "cycles": 83611}},
+      {"test": "rv64ui-v-sw", "iteration": 0, "thales": {"status": "pass", "cycles": 81734}}
+     ],
+     "march": "rv64imafch_zicsr_zifencei_zcb_zcmp"
+    },
+    "base_rv64_zcmp": {
+     "source": "verif/tests/base_rv64_zcmp.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cm_mv_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 10192}},
+      {"test": "cm_mva01s_equal_regs", "iteration": 0, "thales": {"status": "pass", "cycles": 604}},
+      {"test": "cm_popret_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 16794}},
+      {"test": "cm_push_pop_all_rv64", "iteration": 0, "thales": {"status": "pass", "cycles": 27916}},
+      {"test": "cm_reserved_rlist", "iteration": 0, "thales": {"status": "pass", "cycles": 1403}}
+     ]
+    },
+    "base_zicbom_h": {
+     "source": "verif/tests/base_zicbom_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "cbo_perm_h", "iteration": 0, "thales": {"status": "pass", "cycles": 8971}}
+     ]
+    },
+    "dcache_wt": {
+     "source": "verif/tests/dcache_wt.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "write_policy", "iteration": 0, "thales": {"status": "pass", "cycles": 1975}}
+     ]
+    },
+    "testlist_sdtrig_h": {
+     "source": "verif/tests/testlist_sdtrig_h.yaml",
+     "stage": "specific",
+     "mode": "self-check",
+     "tests": [
+      {"test": "sdtrig_virt_modes", "iteration": 0, "thales": {"status": "pass", "cycles": 3541}}
+     ]
+    }
+   },
+   "pk": null
+  }
+ },
+ "diagnostic": [
+  {"target": "fpga_linux_cv32a6", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 2002}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "fpga_linux_cv64a6", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4247}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "profile_perf32_axi", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1746}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "profile_perf64_axi", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3380}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "profile_rva20s64", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3638}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "profile_rva22s64", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3650}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "profile_rva23s64", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3638}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_dentblanche", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4544}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_dom", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4289}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_eiger", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1572}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_finsteraarhorn", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3099}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_galenstock", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1404}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_grandcombin", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 3371}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_grandesjorasses", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4659}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_lyskamm", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4171}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_matterhorn", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4821}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_monterosa", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 2982}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_nadelhorn", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 2481}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_pilatus", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1505}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_pizpalue", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1627}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_saentis", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1946}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_titlis", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1524}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_toedi", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1453}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
+  {"target": "summit_weisshorn", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4812}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"}
+ ],
+ "removed": [],
+ "required_sha256": "d3a03a3412cd92fcf913883cbc24642c1ccd5cd3bf3c3cffbd6401b951b17760",
+ "v1_required_sha256": "d3a03a3412cd92fcf913883cbc24642c1ccd5cd3bf3c3cffbd6401b951b17760"
+}
