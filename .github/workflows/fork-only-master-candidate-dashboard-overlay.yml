@@ -8,6 +8,8 @@ on:
       - .github/workflows/fork-only-master-candidate-dashboard-overlay.yml
       - .github/scripts/dashboard_legacy_migration.py
       - .github/tests/test_dashboard_legacy_migration.py
+      - .github/scripts/dashboard_stage2_public_view.py
+      - .github/tests/test_dashboard_stage2_public_view.py
   workflow_run:
     workflows:
       - openhw-cva6-ci-tier1
@@ -160,6 +162,7 @@ jobs:
         run: |
           python3 -m unittest discover --start-directory candidate-dashboard-source/.github/tests --pattern 'test_tier_dashboard.py'
           python3 -m unittest discover --start-directory .github/tests --pattern 'test_dashboard_legacy_migration.py'
+          python3 -m unittest discover --start-directory .github/tests --pattern 'test_dashboard_stage2_public_view.py'
 
       - name: Generate complete dashboard site
         env:
@@ -192,6 +195,7 @@ jobs:
           test -f /tmp/stage2-site/data/history.json
           test ! -e /tmp/dash-site/stage2
           cp -r /tmp/stage2-site /tmp/dash-site/stage2
+          python3 .github/scripts/dashboard_stage2_public_view.py /tmp/dash-site/stage2/index.html
           # The history this Pages artifact shows, which persist-stage2-data
           # must save before deploy runs.
           echo "history-sha256=$(sha256sum /tmp/dash-site/stage2/data/history.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
