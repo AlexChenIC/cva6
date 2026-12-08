@@ -16,6 +16,7 @@ The counterpart of `uvm-run-testlist` for the harness: one elaboration,
 one run per test, and a single report carrying the verdict of each.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pathlib import Path
 from typing import Annotated
@@ -96,6 +97,12 @@ def testharness_run_testlist(
     quiet: bool = typer.Option(
         False, "--quiet", "-q", help="Suppress output (errors only)"
     ),
+    jobs: int = typer.Option(
+        1,
+        "--jobs",
+        min=1,
+        help="Tests run at a time; each has its own directory and report",
+    ),
 ) -> None:
     """
     Run a testlist on the TestHarness testbench
@@ -151,9 +158,8 @@ def testharness_run_testlist(
         report.error_exit(f"No enabled test in {testlist_file}", env=True)
     report.success(f"{len(names)} test(s) to run")
 
-    for name in names:
-        report.step(f"Run {name}")
-        run_dir = build_root / "simulation" / mode / name
+    def run_test(name):
+        "Run one test of the list; True if it passed."
         # Each test already has its own output directory, hence run_name.
         # The options are passed explicitly: one left out of a recipe
         # called as a plain function arrives as the Typer descriptor,
@@ -183,10 +189,32 @@ def testharness_run_testlist(
                     questa_testharness_run(**arguments)
                 else:
                     xcelium_testharness_run(**arguments)
-            results.add_row(status="pass", test=name, report=str(run_dir))
+            return True
         except typer.Exit:
+            return False
+
+    def record(name, passed):
+        run_dir = build_root / "simulation" / mode / name
+        if passed:
+            results.add_row(status="pass", test=name, report=str(run_dir))
+        else:
             report.error(f"{name}: Returned error")
             results.add_row(status="fail", test=name, report=str(run_dir))
+
+    if jobs == 1:
+        for name in names:
+            report.step(f"Run {name}")
+            record(name, run_test(name))
+    else:
+        # A test writes only its own directory and report, and its
+        # simulation is a process of its own: up to `jobs` of them run at a
+        # time. Steps and rows follow the testlist, whatever order they end in.
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            outcomes = list(pool.map(run_test, names))
+        report.info(f"{len(names)} test(s) run, up to {jobs} at a time")
+        for name, passed in zip(names, outcomes):
+            report.step(f"Run {name}")
+            record(name, passed)
 
     report.print_metric(results)
     n_total = len(results.values)

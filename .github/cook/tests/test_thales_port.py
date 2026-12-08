@@ -8,6 +8,7 @@ import importlib.util
 import io
 import contextlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -805,6 +806,8 @@ class RunnerIdentityTest(InRoot):
     """The identity the runner records after a port, also when a batch
     failed: run 48031653877 lost it on targets without pk."""
 
+    commands = {}  # label -> arguments of the last port's Cook commands
+
     def port(self, profile, failing=("batch-",)):
         runner = load_runner()
         root = self.fresh()
@@ -813,10 +816,12 @@ class RunnerIdentityTest(InRoot):
         target = REGRESSION_CONFIG["profiles"][profile]["target"]
         build = root / "build" / target
         calls = []
+        self.commands = {}
 
         def run(label, arguments, directory, recipe=None):
-            del arguments, recipe
+            del recipe
             calls.append(label)
+            self.commands[label] = arguments
             if label.startswith(failing):
                 raise ValueError(f"{label}: exit=1, timed_out=False")
             directory.mkdir(parents=True, exist_ok=True)
@@ -846,6 +851,19 @@ class RunnerIdentityTest(InRoot):
         self.assertEqual(set(identity["models"]), {"notrace"})
         self.assertTrue(identity["elf_sha256"])
         self.assertTrue(all(identity["elf_sha256"].values()))
+
+    def test_batches_run_one_test_per_cpu_and_models_keep_num_jobs(self):
+        with mock.patch.dict(os.environ, {"PORT_TEST_JOBS": "3", "NUM_JOBS": "2"}):
+            self.port(port_profile("summit_titlis"), failing=())
+        batches = {k: v for k, v in self.commands.items() if k.startswith("batch-")}
+        self.assertTrue(batches)
+        for label, arguments in batches.items():
+            self.assertEqual(arguments[arguments.index("--jobs") + 1], "3", label)
+        model = self.commands["compile-testharness"]
+        self.assertEqual(model[model.index("--jobs") + 1], "2")
+        for label, arguments in self.commands.items():
+            if label.startswith("compile-") and label != "compile-testharness":
+                self.assertNotIn("--jobs", arguments, label)
 
     def test_identity_names_pk_once_it_was_built(self):
         _, identity, calls, _ = self.port(

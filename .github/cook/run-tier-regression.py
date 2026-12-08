@@ -324,6 +324,9 @@ def thales_port(
     target = config["target"]
     build = root / "build" / target
     jobs = os.environ.get("NUM_JOBS", "2")
+    # Tests of a batch run at the same time, one simulation per CPU: each has
+    # its own directory and report, and the batch report keeps their order.
+    test_jobs = os.environ.get("PORT_TEST_JOBS") or str(os.cpu_count() or 1)
     notrace = build / "elab" / "sim_rtl_verilator_testharness"
     tandem_elab = build / "elab" / "sim_rtl_verilator_testharness_tandem"
     identity = {"target": target, "profile": args.profile, "stage": args.stage or "all"}
@@ -337,8 +340,10 @@ def thales_port(
                 "environment": config["environment"],
                 "tandem_enabled": False,
                 "toolchain": config["toolchain"],
+                "test_jobs": int(test_jobs),
             }
         )
+        print(f"Tests of a batch run up to {test_jobs} at a time", flush=True)
         if args.expect_target and args.expect_target != target:
             raise ValueError(
                 f"Profile {args.profile} runs on {target}, "
@@ -445,6 +450,8 @@ def thales_port(
                         "-l",
                         testlist,
                         *common,
+                        "--jobs",
+                        test_jobs,
                     ],
                     build
                     / "simulation"
@@ -478,6 +485,8 @@ def thales_port(
                             testlist,
                             *common,
                             "--tandem-enabled",
+                            "--jobs",
+                            test_jobs,
                         ],
                         build
                         / "simulation"
