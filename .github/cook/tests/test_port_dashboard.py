@@ -420,6 +420,12 @@ class PortRenderTest(HelloCase):
         page = (self.out / "runs" / "100-1.html").read_text()
         self.assertIn('id="t-port-summit_titlis"', page)
         self.assertIn("tohost 1337", page)
+        # The published pages link the public Thales report, never the
+        # pipeline on Thales's own GitLab, which their readers cannot open.
+        public = "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/#r=66508"
+        for html in (section, page):
+            self.assertIn(f'href="{public}"', html)
+            self.assertNotIn("gitlab.thales-invia.fr", html)
 
     def test_port_trend_is_its_own_series_of_full_runs(self):
         data = render.view(self.history(), self.reference(), generated_at=NOW)

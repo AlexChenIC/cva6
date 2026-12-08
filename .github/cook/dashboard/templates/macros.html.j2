@@ -154,7 +154,7 @@ no readable evidence
 
 {# The cases of one Thales port result: the fork's verdict in its frozen
    mode, beside the Thales result of the same test on the same target. #}
-{% macro port_cases(result, pipeline_url) %}
+{% macro port_cases(result, report_url) %}
 <div class="scroll"><table class="wide">
   <thead><tr><th>Suite</th><th>Test</th><th>Stage</th><th>Mode</th><th>Fork result</th><th class="num">Fork cycles</th><th>Thales (reference)</th><th class="num">Thales cycles</th><th class="num">Compared</th><th class="num">Time</th><th>Why not PASS</th></tr></thead>
   <tbody>
@@ -162,7 +162,7 @@ no readable evidence
   {% set th = case.get("thales") or {} %}
   <tr><td>{{ case.suite }}</td><td>{{ case.test }}</td><td>{{ case.get("stage") or "-" }}</td><td>{{ case.get("mode") or "-" }}</td><td>{{ badge(case.verdict) }}</td>
     <td class="num">{{ case.get("cycles") | number }}</td>
-    <td>{% if th.get("status") %}<a href="{{ pipeline_url | https }}">{{ th.status }}</a>{% else %}-{% endif %}</td>
+    <td>{% if th.get("status") %}<a href="{{ report_url | https }}">{{ th.status }}</a>{% else %}-{% endif %}</td>
     <td class="num">{{ th.get("cycles") | number }}</td>
     <td class="num">{{ case.compared | number if case.get("mode") == "live Spike" else "N/A" }}</td>
     <td class="num">{{ case.get("seconds") | duration }}</td>
@@ -230,7 +230,7 @@ no readable evidence
       <summary>{{ row.target }}: {% if p %}{{ p.cases | length if p.cases else 0 }} cases{% else %}no port in this run{% endif %}{% if row.diagnostic %} · diagnostic {{ row.diagnostic.status }}{% endif %} · {{ gaps }} not reproduced · {{ row.tier2 | length }} run by the original Tier 2</summary>
       {% if p %}
       <p class="small">{% if p.job_url %}<a href="{{ p.job_url | https }}">job</a>{% endif %}{% if p.artifact %} · <a href="{{ p.artifact.url | https }}">artifact {{ p.artifact.name }}</a>{% endif %} · <a href="{{ pt.run | permalink }}.html#{{ ('port-' ~ row.target) | anchor }}">run page</a>{% if p.reasons %} · {{ p.reasons | join("; ") }}{% endif %}</p>
-      {{ port_cases(p, pt.source.pipeline_url) }}
+      {{ port_cases(p, pt.source.report_url) }}
       {% endif %}
       {% if row.diagnostic %}<p class="small"><strong>Diagnostic, never required:</strong> {{ badge(row.diagnostic.status) }} {% for case in row.diagnostic.cases or [] %}{{ case.test }} {{ case.verdict }}{% if case.reasons %} ({{ case.reasons | join("; ") }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
       {% for key, tests in row.gaps.items() %}<p class="small"><strong>Not reproduced, {{ key }} ({{ tests | length }}):</strong> {{ pt.categories[key] }} {{ tests | join(", ") }}</p>{% endfor %}

@@ -98,7 +98,7 @@
       {% if th.get("pipeline") %} · Thales reference: pipeline {{ th.pipeline }}, revision {{ th.revision }}{% endif %}
     </p>
     {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}
-    {{ port_cases(result, port_source.pipeline_url) }}
+    {{ port_cases(result, port_source.report_url) }}
   </div></div>
 </section>
 {% endfor %}

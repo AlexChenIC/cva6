@@ -60,6 +60,14 @@ COVERAGE = json.loads(
         encoding="utf-8"
     )
 )
+# The public report of a Thales pipeline, where the published pages link: the
+# pipeline itself is on Thales's own GitLab, which readers of the fork's pages
+# cannot open. The frozen data keep the pipeline URL they were taken from.
+THALES_PUBLIC_REPORT = "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/#r="
+PORT_SOURCE = {
+    **COVERAGE["source"],
+    "report_url": f"{THALES_PUBLIC_REPORT}{COVERAGE['source']['pipeline']}",
+}
 PORT_MODES = (PORT_MODE, DIAG_MODE)
 LOGO_NAME = "openhw-landscape.svg"
 SECTIONS = (("tier1", "Tier 1"), ("tier2", "Tier 2"), ("thales", "Thales Reference"))
@@ -886,7 +894,7 @@ def port_table(run):
         "run": run,
         "rows": rows,
         "counts": port_counts(run),
-        "source": COVERAGE["source"],
+        "source": PORT_SOURCE,
         "categories": COVERAGE["categories"],
         "revision": THALES_PORT["revision"],
         "required_sha256": THALES_PORT["required_sha256"],
@@ -1150,7 +1158,7 @@ def environment():
         breakable=breakable,
     )
     env.tests["good"] = lambda status: status in GOOD
-    env.globals.update(tip=TIP, trend_runs=TREND_RUNS, port_source=COVERAGE["source"])
+    env.globals.update(tip=TIP, trend_runs=TREND_RUNS, port_source=PORT_SOURCE)
     return env
 
 
