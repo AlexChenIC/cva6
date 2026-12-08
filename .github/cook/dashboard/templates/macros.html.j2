@@ -234,7 +234,7 @@ no readable evidence
       {% endif %}
       {% if row.diagnostic %}<p class="small"><strong>Diagnostic, never required:</strong> {{ badge(row.diagnostic.status) }} {% for case in row.diagnostic.cases or [] %}{{ case.test }} {{ case.verdict }}{% if case.reasons %} ({{ case.reasons | join("; ") }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
       {% for key, tests in row.gaps.items() %}<p class="small"><strong>Not reproduced, {{ key }} ({{ tests | length }}):</strong> {{ pt.categories[key] }} {{ tests | join(", ") }}</p>{% endfor %}
-      {% for r in (row.required.removed if row.required else []) %}<p class="small"><strong>Blocked by freeze revision {{ r.revision }}:</strong> {{ r.test }}: {{ r.diagnosis }}{% if r.get("run") %} (run {{ r.run }}){% endif %}</p>{% endfor %}
+      {% for r in (row.required.removed if row.required else []) %}<p class="small"><strong>Blocked by freeze revision {{ r.revision }}:</strong> {{ r.test }}{% if r.category %} ({{ r.category }}){% endif %}: {{ r.diagnosis }}{% if r.run %} <a href="{{ r.run }}">Failing run</a>{% if r.artifact %}, artifact {{ r.artifact }}{% endif %}.{% endif %}</p>{% endfor %}
       {% if row.tier2 %}<p class="small"><strong>Run by the original Tier 2 ({{ row.tier2 | length }}):</strong> {{ row.tier2 | join(", ") }}</p>{% endif %}
       {% if row.hello_cross_reference %}<p class="small">{{ row.hello_cross_reference }} Thales hello-world run{{ "" if row.hello_cross_reference == 1 else "s" }} (VCS) cross-referenced with the native Hello.</p>{% endif %}
     </details>

@@ -765,8 +765,27 @@ def required_counts(target):
         "stages": stages,
         "modes": modes,
         "removed": [
-            r for r in THALES_PORT.get("removed") or [] if r.get("target") == target
+            removed_item(r)
+            for r in THALES_PORT.get("removed") or []
+            if r.get("target") == target
         ],
+    }
+
+
+def removed_item(removed):
+    """An item a freeze revision removed, as the dashboard shows it: the test,
+    why it is blocked, and the failing run and artifact that showed it."""
+    item = removed.get("item") or {}
+    test = f"{removed.get('suite')}/{item.get('test')}"
+    if item.get("iteration"):
+        test += f" (iteration {item['iteration']})"
+    return {
+        "revision": removed.get("revision"),
+        "test": test,
+        "category": removed.get("category"),
+        "diagnosis": removed.get("diagnosis"),
+        "run": removed.get("run"),
+        "artifact": removed.get("artifact"),
     }
 
 
