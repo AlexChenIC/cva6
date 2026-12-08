@@ -35,12 +35,7 @@ jobs:
     if: github.repository == 'AlexChenIC/cva6'
     permissions:
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@ca04fc6831361ed856e9811104a983278453a7d3
+    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@420ea9c7ec6df56a70c34bf677420be74ad9ad5f
     with:
-      ref: ca04fc6831361ed856e9811104a983278453a7d3
-      # The three regression targets, the native Hello of the 24 AXI targets
-      # and their frozen Thales ports (AXI24 pilot; restore: launcher back to
-      # 420ea9c7 without hello and ports).
-      hello: all
-      ports: all
+      ref: 420ea9c7ec6df56a70c34bf677420be74ad9ad5f
       trigger: ${{ github.event_name == 'schedule' && 'nightly' || 'manual' }}
