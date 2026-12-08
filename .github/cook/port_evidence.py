@@ -27,8 +27,13 @@ from prepare_testlists import (
     suite_mode,
 )
 
+# The harness prints the path of the ELF it loaded, then its end. The
+# program's own output may precede it on the same line, without a newline
+# (pk-hello-world prints "Hello World !"): the ELF is read from the first
+# "/" of the line, and loaded() checks the end of that path.
 SUCCESS = re.compile(
-    r"^(?P<elf>\S+) \*\*\* SUCCESS \*\*\* \(tohost = 0\) after (?P<cycles>\d+) cycles"
+    r"(?P<elf>/\S*) \*\*\* SUCCESS \*\*\* \(tohost = 0\)"
+    r" after (?P<cycles>\d+) cycles"
 )
 FAILURE_MARKERS = (
     "*** FAILED ***",
@@ -105,7 +110,7 @@ def check_log_end(text, target, test, failures, gaps):
         failures.append(
             f"failure marker(s) in the simulation log: {', '.join(markers)}"
         )
-    ends = [m for m in map(SUCCESS.match, text.splitlines()) if m]
+    ends = [m for m in map(SUCCESS.search, text.splitlines()) if m]
     if len(ends) != 1:
         gaps.append(f"{len(ends)} tohost success lines with a cycle count")
         return None

@@ -408,7 +408,13 @@ def thales_port(
         plain = [s for s in lists if not suite_tandem(config, suites[s])]
         live = [s for s in lists if suite_tandem(config, suites[s])]
         if plain or PK_SUITE in plan:
-            built = read_yaml(notrace / "cook_report.yml")
+            # Built by the native Hello of this job, if it ran one; a port
+            # alone builds it.
+            built = (
+                read_yaml(notrace / "cook_report.yml")
+                if (notrace / "cook_report.yml").is_file()
+                else None
+            )
             if built is None:
                 run(
                     "compile-testharness",
@@ -541,7 +547,11 @@ def thales_port(
             for test in tests if suite != PK_SUITE else []:
                 elf = build / "compile" / test / f"{test}.elf"
                 elfs[test] = sha256(elf) if elf.is_file() else None
-        pk_manifest = read_yaml(build / "pk" / "cook_manifest.yml") or {}
+        pk_manifest = (
+            read_yaml(build / "pk" / "cook_manifest.yml")
+            if (build / "pk" / "cook_manifest.yml").is_file()
+            else None
+        )
         pk_options = (
             pk_manifest.get("options") if isinstance(pk_manifest, dict) else None
         )

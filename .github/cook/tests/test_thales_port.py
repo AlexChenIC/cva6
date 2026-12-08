@@ -4,6 +4,9 @@ Run from the repository root:
     python3 -m unittest discover -s .github/cook/tests
 """
 
+import importlib.util
+import io
+import contextlib
 import json
 from pathlib import Path
 import shutil
@@ -190,10 +193,13 @@ class PortWorkspace:  # pylint: disable=too-many-instance-attributes
             else f"/home/runner/work/cva6/cva6/build/{self.target}/pk/install"
             "/riscv-none-elf/bin/pk"
         )
+        # pk-hello-world prints its text with no newline: the harness's end
+        # follows it on the same line, as in the logs of the fork's runs.
+        said = "0: Hello World !" if test == PK_TEST else ""
         (run_dir / "testharness.log").write_text(
             log
             if log is not None
-            else f"{elf} *** SUCCESS *** (tohost = 0) after 4321 cycles\n"
+            else f"{said}{elf} *** SUCCESS *** (tohost = 0) after 4321 cycles\n"
         )
         compile_dir = self.build / "compile" / test
         dump(
@@ -743,6 +749,97 @@ class TargetInfoTest(InRoot):
         )
         # Nothing to build a name from: no name, never an invented one.
         self.assertIsNone(rs.target_info(self.fresh(), "summit_nowhere"))
+
+
+def load_runner():
+    "run-tier-regression.py as a module (its file name is not an identifier)."
+    spec = importlib.util.spec_from_file_location(
+        "run_tier_regression", COOK / "run-tier-regression.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FakeReport:
+    "The RecipeReport calls of the port runner, recorded."
+
+    def __init__(self):
+        self.errors = []
+
+    def step(self, _name):
+        pass
+
+    def add_context(self, _context):
+        pass
+
+    def metric(self, _name, _value=None):
+        return self
+
+    def success(self, _message):
+        pass
+
+    def error(self, message):
+        self.errors.append(message)
+
+    def end(self):
+        pass
+
+
+class RunnerIdentityTest(InRoot):
+    """The identity the runner records after a port, also when a batch
+    failed: run 48031653877 lost it on targets without pk."""
+
+    def port(self, profile, failing=("batch-",)):
+        runner = load_runner()
+        root = self.fresh()
+        output = root / "ci-results" / profile
+        output.mkdir(parents=True)
+        target = REGRESSION_CONFIG["profiles"][profile]["target"]
+        build = root / "build" / target
+        calls = []
+
+        def run(label, arguments, directory, recipe=None):
+            del arguments, recipe
+            calls.append(label)
+            if label.startswith(failing):
+                raise ValueError(f"{label}: exit=1, timed_out=False")
+            directory.mkdir(parents=True, exist_ok=True)
+            if label.startswith("compile-") and label != "compile-testharness":
+                for tests in port_plan(profile, "generic").values():
+                    for test in tests:
+                        elf = build / "compile" / f"{test}_0" / f"{test}_0.elf"
+                        elf.parent.mkdir(parents=True, exist_ok=True)
+                        elf.write_bytes(test.encode())
+            if label == "compile-testharness":
+                (directory / "Variane_testharness").write_bytes(b"model")
+
+        args = type("Args", (), {"profile": profile, "stage": "generic"})()
+        args.expect_target = target
+        report = FakeReport()
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = runner.thales_port(args, root, output, report, run)
+        identity = yaml.safe_load((output / "identity.yml").read_text())
+        return code, identity, calls, report
+
+    def test_identity_without_pk_after_a_failed_batch(self):
+        code, identity, calls, report = self.port(port_profile("summit_titlis"))
+        self.assertEqual(code, 0)  # the report's end gives the exit code
+        self.assertTrue(any(c.startswith("batch-") for c in calls))
+        self.assertTrue(report.errors)
+        self.assertNotIn("pk", identity)
+        self.assertEqual(set(identity["models"]), {"notrace"})
+        self.assertTrue(identity["elf_sha256"])
+        self.assertTrue(all(identity["elf_sha256"].values()))
+
+    def test_identity_names_pk_once_it_was_built(self):
+        _, identity, calls, _ = self.port(
+            port_profile("fpga_linux_cv32a6"), failing=("pk-run",)
+        )
+        self.assertIn("pk-build", calls)
+        self.assertIn("pk", identity)
+        self.assertIsNone(identity["pk"]["march"])  # no manifest in this fake
+        self.assertIn(PK_TEST, identity["elf_sha256"])
 
 
 class ReferenceTest(InRoot):
