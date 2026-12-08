@@ -801,7 +801,8 @@ class ToolchainTest(unittest.TestCase):
         flow = yaml.safe_load(text)
         self.assertNotIn("xpack", text.lower())
         toolchain = flow["jobs"]["toolchain"]
-        self.assertEqual(toolchain["if"], "needs.plan.outputs.hello == 'true'")
+        # Native Hello and Thales ports both compile with it.
+        self.assertEqual(toolchain["if"], "needs.plan.outputs.gcc15 == 'true'")
         self.assertLessEqual(toolchain["timeout-minutes"], 180)
         steps = {
             step.get("name") or step.get("uses"): step for step in toolchain["steps"]
@@ -833,7 +834,11 @@ class ToolchainTest(unittest.TestCase):
             "Restore GCC 15.2.0 for native Hello",
             "Install GCC 15.2.0 for native Hello",
         ):
-            self.assertEqual(steps[name]["if"], "matrix.kind == 'native-hello'")
+            # Also in the job of a Thales port; never in a regression's.
+            self.assertEqual(
+                steps[name]["if"],
+                "matrix.kind == 'native-hello' || startsWith(matrix.kind, 'thales-')",
+            )
         self.assertNotIn("build-gcc15", json.dumps(execute))
 
 

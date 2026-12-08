@@ -12,7 +12,8 @@
 # TRIGGER POLICY:
 #   workflow_dispatch -> Manual run of all Tier 2 profiles, or of a subset to
 #                        localize a problem (input: profiles, `none` for none),
-#                        and of native Hello smokes (input: hello).
+#                        of native Hello smokes (input: hello) and of Thales
+#                        ports (input: ports).
 #   workflow_call     -> Run by a scheduler, for example a nightly workflow on
 #                        the default branch, on the ref it names.
 #   There is no pull_request or push trigger: Tier 2 never delays PR feedback.
@@ -30,12 +31,25 @@
 #   only, as the Thales pipeline 66508 ran it. It is compiled with GCC 15.2.0
 #   built once from pinned release sources (.github/cook/build-gcc15.sh, then
 #   cached); the regressions keep their own toolchain.
+#   Only when asked (input ports: batches A0..A4, all or target names, each
+#   optionally @generic or @specific; diag:TARGET for diagnostic items), the
+#   Thales ports of REGRESSION_CONFIG.ports.tier2: on each AXI target, the
+#   tests Thales pipeline 66508 ran there through its UVM testlists and passed,
+#   frozen with their modes and judging rules in .github/cook/thales_port.json,
+#   run on the target's Verilator TestHarness (self-check, or live Spike where
+#   frozen so), plus pk-hello-world where Thales ran it, with pk built here.
+#   The port of a target whose native Hello is planned runs in the same job,
+#   after the Hello's evidence is uploaded and set aside, on the same model:
+#   each has its own steps, summary, artifact and check.
 #
 # RESULTS:
 #   tier2-regression-<target> -> Same evidence as the Tier 1 artifacts, with
 #     ci-results/regression-summary.json, the verdict of the evidence gate.
 #   tier2-hello-<target> -> The same for the native Hello of the target, with
 #     its ELF; never mixed with the regression of the same target.
+#   tier2-port-<target> -> The same for the Thales port of the target, each
+#     case with its mode, digests and the Thales result it is compared with;
+#     tier2-diag-<target> for diagnostic items, never coverage.
 #   native-hello-compile-probe -> hello-world compiled and linked for the
 #     planned native Hello targets, or all 24 (input hello_compile_check):
 #     whether the toolchain builds them, not a run.
@@ -46,7 +60,7 @@
 # ================================================================================
 
 name: cook-tier2-regression
-run-name: Cook Tier 2 (${{ inputs.trigger || github.event_name }}) ${{ inputs.profiles || 'all profiles' }}${{ inputs.hello && format(' + native Hello {0}', inputs.hello) || '' }}
+run-name: Cook Tier 2 (${{ inputs.trigger || github.event_name }}) ${{ inputs.profiles || 'all profiles' }}${{ inputs.hello && format(' + native Hello {0}', inputs.hello) || '' }}${{ inputs.ports && format(' + Thales ports {0}', inputs.ports) || '' }}
 
 on:
   workflow_dispatch:
@@ -63,6 +77,10 @@ on:
         description: Native Hello targets the compile check builds - planned or all
         type: string
         default: planned
+      ports:
+        description: Thales ports - A0..A4, all or targets (optionally @generic/@specific), diag:TARGET, empty for none
+        type: string
+        default: ""
   workflow_call:
     inputs:
       ref:
@@ -81,6 +99,10 @@ on:
         description: Native Hello targets the compile check builds - planned or all
         type: string
         default: planned
+      ports:
+        description: Thales ports - A0..A4, all or targets (optionally @generic/@specific), diag:TARGET, empty for none
+        type: string
+        default: ""
       trigger:
         description: Label recorded in the evidence, for example nightly
         type: string
@@ -88,7 +110,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cook-tier2-${{ inputs.ref || github.ref }}-${{ inputs.profiles || 'all' }}-${{ inputs.hello || 'no-hello' }}
+  group: cook-tier2-${{ inputs.ref || github.ref }}-${{ inputs.profiles || 'all' }}-${{ inputs.hello || 'no-hello' }}-${{ inputs.ports || 'no-ports' }}
   cancel-in-progress: false
 env:
   NUM_JOBS: "2"
@@ -103,6 +125,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
       hello: ${{ steps.plan.outputs.hello }}
+      gcc15: ${{ steps.plan.outputs.gcc15 }}
       probe: ${{ steps.plan.outputs.probe }}
     steps:
       - uses: actions/checkout@v7
@@ -121,16 +144,19 @@ jobs:
         env:
           PROFILES: ${{ inputs.profiles }}
           HELLO: ${{ inputs.hello }}
+          PORTS: ${{ inputs.ports }}
           COMPILE_CHECK: ${{ inputs.hello_compile_check || 'planned' }}
         run: |
           set -euo pipefail
           # Every matrix job tests this commit, even if the ref moves meanwhile.
           sha=$(git rev-parse HEAD)
-          matrix=$(python3 .github/cook/prepare_testlists.py matrix --tier tier2 --profiles "$PROFILES" --hello "$HELLO")
+          matrix=$(python3 .github/cook/prepare_testlists.py matrix --tier tier2 --profiles "$PROFILES" --hello "$HELLO" --ports "$PORTS")
           hello=$(python3 -c 'import json, sys; print(str(any(e.get("kind") == "native-hello" for e in json.loads(sys.argv[1])["include"])).lower())' "$matrix")
-          # The targets of the native Hello compile check: the planned ones, or all.
+          # Native Hello and Thales ports compile with GCC 15.2.0.
+          gcc15=$(python3 -c 'import json, sys; print(str(any(e.get("kind", "").startswith(("native-hello", "thales-")) for e in json.loads(sys.argv[1])["include"])).lower())' "$matrix")
+          # The targets of the compile check: the planned ones, or all 24.
           case "$COMPILE_CHECK" in
-            planned) probe=$(python3 -c 'import json, sys; print(",".join(e["core"] for e in json.loads(sys.argv[1])["include"] if e.get("kind") == "native-hello"))' "$matrix") ;;
+            planned) probe=$(python3 -c 'import json, sys; print(",".join(e["core"] for e in json.loads(sys.argv[1])["include"] if e.get("kind", "").startswith(("native-hello", "thales-"))))' "$matrix") ;;
             all) probe=all ;;
             *) echo "::error::hello_compile_check must be planned or all, not '$COMPILE_CHECK'"; exit 1 ;;
           esac
@@ -138,6 +164,7 @@ jobs:
             echo "sha=$sha"
             echo "matrix=$matrix"
             echo "hello=$hello"
+            echo "gcc15=$gcc15"
             echo "probe=$probe"
           } >> "$GITHUB_OUTPUT"
           printf 'DUT SHA: `%s`\n\nMatrix: `%s`\n' "$sha" "$matrix" >> "$GITHUB_STEP_SUMMARY"
@@ -148,11 +175,18 @@ jobs:
               printf '```\n'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [[ -n "$PORTS" && "$PORTS" != none ]]; then
+            {
+              printf '\nThales ports (batch, target, profile, stage: suites, tests):\n\n```\n'
+              python3 .github/cook/prepare_testlists.py port-plan --select "$PORTS"
+              printf '```\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   toolchain:
     name: GCC 15.2.0 for native Hello
     needs: plan
-    if: needs.plan.outputs.hello == 'true'
+    if: needs.plan.outputs.gcc15 == 'true'
     runs-on: ubuntu-24.04
     # A cold build of the toolchain (binutils, GCC, newlib for 13 multilibs)
     # takes about an hour; it is cached under its key and built once.
@@ -231,7 +265,8 @@ jobs:
             build/*/compile/hello-world/*.log
 
   execute:
-    name: ${{ matrix.core }} / ${{ matrix.mode }}
+    # A native Hello that also runs its target's Thales port names both.
+    name: ${{ matrix.core }} / ${{ matrix.job || matrix.mode }}
     needs: [plan, toolchain]
     # Also when no native Hello is planned and the toolchain job is skipped.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
@@ -256,7 +291,7 @@ jobs:
       # A native Hello job stops before its tools when its compiler is not
       # proven; the evidence steps below still report it.
       - name: Require the native Hello compile check
-        if: matrix.kind == 'native-hello' && needs.toolchain.result != 'success'
+        if: (matrix.kind == 'native-hello' || startsWith(matrix.kind, 'thales-')) && needs.toolchain.result != 'success'
         env:
           TOOLCHAIN_RESULT: ${{ needs.toolchain.result }}
         run: |
@@ -268,14 +303,14 @@ jobs:
       # Native Hello only: the compiler its compile check proved, the same
       # cached build. The regressions skip these steps.
       - name: Restore GCC 15.2.0 for native Hello
-        if: matrix.kind == 'native-hello'
+        if: matrix.kind == 'native-hello' || startsWith(matrix.kind, 'thales-')
         uses: actions/cache/restore@v6
         with:
           path: tools/gcc15
           key: ${{ needs.toolchain.outputs.key }}
           fail-on-cache-miss: true
       - name: Install GCC 15.2.0 for native Hello
-        if: matrix.kind == 'native-hello'
+        if: matrix.kind == 'native-hello' || startsWith(matrix.kind, 'thales-')
         run: |
           set -euo pipefail
           tools/gcc15/bin/riscv-none-elf-gcc --version
@@ -290,6 +325,8 @@ jobs:
         env:
           CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
           PROFILE: ${{ matrix.profile }}
+          # The stage of a Thales port that is the entry's own profile.
+          STAGE: ${{ startsWith(matrix.kind, 'thales-') && matrix.port_stage || '' }}
           TANDEM_STACK_KIB: "262144"
         run: |
           set -e -o pipefail
@@ -304,7 +341,7 @@ jobs:
             tandem_args+=(--gcc15 "$GCC15_DIR")
           fi
           python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" "${tandem_args[@]}"
-          python3 .github/cook/run-tier-regression.py --profile "$PROFILE" --expect-target "${{ matrix.core }}"
+          python3 .github/cook/run-tier-regression.py --profile "$PROFILE" --expect-target "${{ matrix.core }}" --stage "$STAGE"
 
       # ============================================================
       # Step 3: Generate reports, upload and check the evidence, even on failure
@@ -331,11 +368,12 @@ jobs:
           TIER_TRIGGER: ${{ inputs.trigger || github.event_name }}
           DUT_REF: ${{ inputs.ref || github.ref_name }}
           PLAN_SHA: ${{ needs.plan.outputs.sha }}
+          STAGE: ${{ startsWith(matrix.kind, 'thales-') && matrix.port_stage || '' }}
         run: |
           # The evidence must be of the commit the plan froze.
           python3 .github/cook/regression_summary.py summarize --profile "$PROFILE" \
             --expect-target "$CORE" --regression-outcome "$REGRESSION_STATUS" \
-            --expect-sha "$PLAN_SHA"
+            --expect-sha "$PLAN_SHA" --stage "$STAGE"
       - name: Upload available evidence, including failures
         id: evidence
         if: always()
@@ -347,6 +385,82 @@ jobs:
         if: always()
         env:
           ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          python3 .github/cook/regression_summary.py gate \
+            --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
+
+      # ============================================================
+      # Step 4, Thales port in the job of a native Hello: the Hello's evidence
+      # is uploaded and checked above; it is set aside so that the port's
+      # unified report, summary and artifact hold the port alone. The model
+      # they share stays: a failure to build it fails both.
+      # ============================================================
+      - name: Set the native Hello evidence aside
+        if: always() && matrix.port
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          python3 .github/cook/regression_summary.py set-aside --profile "$PROFILE" \
+            --to "$RUNNER_TEMP/native-hello-evidence"
+      - name: Run the Thales port
+        id: port
+        # Also after a failed Hello: its result is reported on its own.
+        if: ${{ !cancelled() && matrix.port }}
+        env:
+          CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
+          PORT: ${{ matrix.port }}
+          STAGE: ${{ matrix.port_stage }}
+          TANDEM_STACK_KIB: "262144"
+        run: |
+          set -e -o pipefail
+          # Live Spike tools metadata only if a suite of this stage is live.
+          live=$(PYTHONPATH=.github/cook python3 -c 'import os; from prepare_testlists import REGRESSION_CONFIG as C; s=os.environ["STAGE"] or None; print(any(v["tandem"] for v in C["profiles"][os.environ["PORT"]]["suites"].values() if s in (None, v["stage"])))')
+          args=(--gcc15 "${GCC15_DIR:?GCC 15.2.0 not installed}")
+          if [[ "$live" == True ]]; then
+            args+=(--tandem-enabled)
+          fi
+          python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" "${args[@]}"
+          python3 .github/cook/run-tier-regression.py --profile "$PORT" --expect-target "${{ matrix.core }}" --stage "$STAGE"
+      - name: Render the port's unified Cook reports
+        if: always() && matrix.port
+        env:
+          CI_PIPELINE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          CI_PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CI_PIPELINE_SOURCE: ${{ github.event_name }}
+          CI_COMMIT_REF_NAME: ${{ inputs.ref || github.ref_name }}
+        run: |
+          CI_COMMIT_SHA=$(git rev-parse HEAD)
+          CI_COMMIT_MESSAGE=$(git log -1 --format=%s)
+          CI_COMMIT_AUTHOR=$(git log -1 --format='%an <%ae>')
+          export CI_COMMIT_SHA CI_COMMIT_MESSAGE CI_COMMIT_AUTHOR
+          python3 cook.py merge-reports --quiet
+          python3 cook.py report-html --quiet
+      - name: Summarize the port evidence
+        if: always() && matrix.port
+        env:
+          PORT: ${{ matrix.port }}
+          CORE: ${{ matrix.core }}
+          PORT_STATUS: ${{ steps.port.outcome }}
+          TIER_TRIGGER: ${{ inputs.trigger || github.event_name }}
+          DUT_REF: ${{ inputs.ref || github.ref_name }}
+          PLAN_SHA: ${{ needs.plan.outputs.sha }}
+          STAGE: ${{ matrix.port_stage }}
+        run: |
+          python3 .github/cook/regression_summary.py summarize --profile "$PORT" \
+            --expect-target "$CORE" --regression-outcome "$PORT_STATUS" \
+            --expect-sha "$PLAN_SHA" --stage "$STAGE"
+      - name: Upload the port evidence, including failures
+        id: port_evidence
+        if: always() && matrix.port
+        uses: ./.github/cook/upload-evidence
+        with:
+          name: ${{ matrix.port_artifact }}
+          retention-days: 14
+      - name: Check the port evidence
+        if: always() && matrix.port
+        env:
+          ARTIFACT_NAME: ${{ matrix.port_artifact }}
+          ARTIFACT_URL: ${{ steps.port_evidence.outputs.artifact-url }}
         run: |
           python3 .github/cook/regression_summary.py gate \
             --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
@@ -369,7 +483,8 @@ jobs:
           python-version: "3.12"
       - name: Download the profile artifacts
         # A missing artifact is reported by the next step, as a missing profile.
-        # tier2-regression-* and tier2-hello-*; only the planned ones are read.
+        # tier2-regression-*, tier2-hello-*, tier2-port-* and tier2-diag-*;
+        # only the planned ones are read.
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:

@@ -91,7 +91,21 @@ class RegistryTest(unittest.TestCase):
                 "Install GCC 15.2.0 for native Hello",
             ],
         )
-        tier2["steps"] = [s for s in tier2["steps"] if s not in hello]
+        # Steps of a Thales port in the job of a native Hello, after the
+        # Hello's own evidence steps.
+        port = [s for s in tier2["steps"] if "matrix.port" in str(s.get("if"))]
+        self.assertEqual(
+            [s["name"] for s in port],
+            [
+                "Set the native Hello evidence aside",
+                "Run the Thales port",
+                "Render the port's unified Cook reports",
+                "Summarize the port evidence",
+                "Upload the port evidence, including failures",
+                "Check the port evidence",
+            ],
+        )
+        tier2["steps"] = [s for s in tier2["steps"] if s not in hello + port]
         names = [step.get("name") or step.get("uses") for step in tier1["steps"]]
         self.assertEqual(
             names, [s.get("name") or s.get("uses") for s in tier2["steps"]]
@@ -107,7 +121,8 @@ class RegistryTest(unittest.TestCase):
             '            tandem_args+=(--gcc15 "$GCC15_DIR")\n'
             "          fi\n"
         ).replace("          ", "")
-        self.assertEqual(runs[1].replace(added, ""), runs[0])
+        stage = ' --stage "$STAGE"'
+        self.assertEqual(runs[1].replace(added, "").replace(stage, ""), runs[0])
         allowed = {
             ("actions/checkout@v7", "with", "ref"),
             ("Render unified Cook reports", "env", "CI_COMMIT_REF_NAME"),
@@ -115,6 +130,8 @@ class RegistryTest(unittest.TestCase):
             ("Summarize evidence", "env", "DUT_REF"),
             ("Summarize evidence", "env", "PLAN_SHA"),
             ("Summarize evidence", "run", None),
+            ("Summarize evidence", "env", "STAGE"),
+            ("Run selected tests", "env", "STAGE"),
             ("Run selected tests", "run", None),  # compared above
         }
         for one, two in zip(tier1["steps"], tier2["steps"]):
@@ -216,6 +233,8 @@ class RegistryTest(unittest.TestCase):
 
     def test_atomics_are_compiled_for_a_target_with_a(self):
         for profile, config in REGRESSION_CONFIG["profiles"].items():
+            if config.get("kind") in ("thales-port", "thales-diagnostic"):
+                continue  # test_registry_ports checks the ports
             for suite, spec in config["suites"].items():
                 if "amo" not in spec["source"]:
                     continue

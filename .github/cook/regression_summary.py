@@ -23,6 +23,12 @@ Cook's unified report of the profile (pipeline_report.yml) has to agree with
 the reports it merged and name the tested commit: a failure it shows fails the
 profile, and a missing, unreadable or contradictory one leaves it incomplete.
 A run of Tier 2 also has to have tested the commit its plan froze.
+
+A Thales port profile is judged case by case with the rules frozen in
+thales_port.json (port_evidence.py), each case in its own mode. When it runs
+in the job of a native Hello, each is summarized from its own reports only:
+the workflow sets the Hello's evidence aside before the port runs, so neither
+can turn the other's verdict.
 """
 
 import argparse
@@ -31,6 +37,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 
@@ -39,14 +46,26 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # pylint: disable-next=wrong-import-position
 import native_hello  # pylint: disable=wrong-import-position
+import port_evidence  # pylint: disable=wrong-import-position
 from prepare_testlists import (  # pylint: disable=wrong-import-position
+    DIAG_KIND,
+    DIAG_MODE,
     NATIVE_HELLO_KIND,
     NATIVE_HELLO_MODE,
+    NATIVE_HELLO_TEST,
+    PK_SUITE,
+    PK_TEST,
+    PORT_KIND,
+    PORT_KINDS,
+    PORT_MODE,
     REGRESSION_CONFIG,
+    THALES_PORT,
     kind,
     materialize,
     mode,
     names,
+    planned_profiles,
+    suite_tandem,
     tier_of,
 )
 
@@ -55,9 +74,14 @@ RUN_SCHEMA = "cva6-cook-run-summary"
 # 2: native tandem YAML cross-check, "unproven" tests, required reports and SHA.
 # 3: the unified Cook report is checked against the reports it merged.
 # 4: the profile's kind, and the native Hello smoke with its identity checks.
+# 5: Thales port profiles, a mode per case and the Thales reference; written
+#    only for them and for the run summaries that plan one.
 SCHEMA_VERSION = 4
-SCHEMA_VERSIONS = (1, 2, 3, 4)
-KINDS = ("regression", NATIVE_HELLO_KIND)
+PORT_SCHEMA_VERSION = 5
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5)
+KINDS = ("regression", NATIVE_HELLO_KIND, PORT_KIND, DIAG_KIND)
+PORT_MODES = {PORT_KIND: PORT_MODE, DIAG_KIND: DIAG_MODE}
+CASE_MODES = ("self-check", "live Spike", "native")
 SUMMARY_PATH = Path("ci-results") / "regression-summary.json"
 TOHOST_SUCCESS = "*** SUCCESS *** (tohost = 0)"
 VERDICTS = ("pass", "fail", "incomplete")
@@ -66,6 +90,7 @@ CASE_VERDICTS = {
     2: ("pass", "fail", "unproven", "missing"),
     3: ("pass", "fail", "unproven", "missing"),
     4: ("pass", "fail", "unproven", "missing"),
+    5: ("pass", "fail", "unproven", "missing"),
 }
 COMMIT = re.compile(r"[0-9a-f]{40}")
 NATIVE_YAML = "testharness.log.yaml"
@@ -111,16 +136,21 @@ def seconds(report):
     return None
 
 
-def planned_tests(profile):
-    "Suites and test instances the registry plans for `profile`."
+def planned_tests(profile, stage=None):
+    """Suites and test instances the registry plans for `profile` (of one
+    stage of a Thales port, if given)."""
     if kind(profile) == NATIVE_HELLO_KIND:
         return {
             suite: list(spec["tests"])
             for suite, spec in REGRESSION_CONFIG["profiles"][profile]["suites"].items()
         }
     with tempfile.TemporaryDirectory() as scratch:
-        _, lists = materialize(profile, Path(scratch))
-        return {suite: names(read_yaml(Path(path))) for suite, path in lists.items()}
+        _, lists = materialize(profile, Path(scratch), stage)
+        plan = {suite: names(read_yaml(Path(path))) for suite, path in lists.items()}
+    config = REGRESSION_CONFIG["profiles"][profile]
+    if config.get("pk") and stage in (None, "generic"):
+        plan[PK_SUITE] = [PK_TEST]
+    return plan
 
 
 def submodules(path):
@@ -186,6 +216,48 @@ def tools_block(root):
     }
 
 
+def target_info(root, target):
+    """What a target is, from config/target/TARGET of the tested checkout:
+    the `matrix.description` of its doc.yml, or else a name generated from
+    fields that exist (the board its role names, the base ISA of isa.yml, the
+    MMU its role names, AXI if rtl_cfg_pkg.sv sets AXI widths), marked
+    `generated`; None when neither exists. Never an earlier name."""
+    base = root / "config" / "target" / target
+    doc = read_yaml(base / "doc.yml")
+    doc = doc if isinstance(doc, dict) else {}
+    matrix_doc = doc.get("matrix") if isinstance(doc.get("matrix"), dict) else {}
+    description = matrix_doc.get("description")
+    if isinstance(description, str) and description.strip():
+        return {
+            "id": target,
+            "name": description.strip(),
+            "generated": False,
+            "source": f"config/target/{target}/doc.yml matrix.description",
+        }
+    role = doc.get("role") if isinstance(doc.get("role"), str) else ""
+    isa = read_yaml(base / "isa.yml")
+    march = isa.get("march") if isinstance(isa, dict) else None
+    parts = []
+    board = re.search(r"\bon the (.+?) board", role)
+    if board:
+        parts.append(board.group(1))
+    if isinstance(march, str) and re.match(r"rv(32|64)[a-z]+", march):
+        parts.append(march.split("_")[0].upper())
+    mmu = re.search(r"\b(Sv\d\d)\b", role)
+    if mmu:
+        parts.append(mmu.group(1))
+    if "CVA6ConfigAxi" in (read_text(base / "rtl_cfg_pkg.sv") or ""):
+        parts.append("AXI")
+    if not parts:
+        return None
+    return {
+        "id": target,
+        "name": " · ".join(parts),
+        "generated": True,
+        "source": f"config/target/{target}: doc.yml role, isa.yml, rtl_cfg_pkg.sv",
+    }
+
+
 def non_empty(path):
     try:
         return path.is_file() and path.stat().st_size > 0
@@ -241,10 +313,11 @@ def check_native(run_dir, cook, failures, gaps):
 
 
 def check_case(
-    root, target, suite, test, tandem, batch_rows, hello=False
-):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    root, target, suite, test, tandem, batch_rows, hello=False, port=None, identity=None
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
     """Evidence and verdict of one planned test instance. `batch_rows` is
-    None for a test no testlist batch runs (the native Hello)."""
+    None for a test no testlist batch runs (the native Hello, pk). `port`
+    names the Thales port profile of the case, whose own checks also apply."""
     suffix = "_tandem" if tandem else ""
     run_dir = (
         root
@@ -274,6 +347,10 @@ def check_case(
         "verdict": "fail",
         "reasons": [],
     }
+    if port:
+        # Mode, stage and Thales reference are known before any evidence.
+        case["mode"] = port_evidence.case_mode(port, suite)
+        case["thales"] = port_evidence.reference(port, suite, test)
     if report is None:
         case["verdict"] = "missing"
         case["reasons"].append("no Cook run report")
@@ -317,6 +394,20 @@ def check_case(
     if hello:
         case["hello"] = native_hello.check_case(
             root, target, run_dir, report, failures, gaps
+        )
+    if port:
+        case.update(
+            port_evidence.check_case(
+                root,
+                port,
+                suite,
+                test,
+                run_dir,
+                identity or {},
+                read_yaml,
+                failures,
+                gaps,
+            )
         )
     case["reasons"] = failures + gaps
     if failures:
@@ -451,17 +542,27 @@ def check_pipeline(root, dut_sha):
 
 
 def summarize(
-    root, profile, *, regression_outcome, expect_target=None, expect_sha=None
-):
+    root,
+    profile,
+    *,
+    regression_outcome,
+    expect_target=None,
+    expect_sha=None,
+    stage=None,
+):  # pylint: disable=too-many-arguments,too-many-locals,too-many-branches,too-many-statements
     """Summary of the evidence a profile left under `root`.
 
     `expect_sha` is the commit the run had to test, for example the one the
     plan of a Tier 2 run froze; without it the checked-out commit is recorded.
+    `stage` limits a Thales port to the suites of one stage.
     """
     config = REGRESSION_CONFIG["profiles"][profile]
     target, tandem = config["target"], config["tandem_enabled"]
     hello = kind(profile) == NATIVE_HELLO_KIND
-    suffix = "_tandem" if tandem else ""
+    port = kind(profile) in PORT_KINDS
+    identity = (
+        read_yaml(root / "ci-results" / profile / "identity.yml") or {} if port else {}
+    )
     reasons = []
     source = source_block(root)
     if not COMMIT.fullmatch(str(source["dut_sha"])):
@@ -475,7 +576,7 @@ def summarize(
         reasons.append(f"no unified Cook report {PIPELINE_HTML.as_posix()}")
     cook_jobs, cook_failures, cook_problems = check_pipeline(root, source["dut_sha"])
     reasons += cook_failures + cook_problems
-    plan = planned_tests(profile)
+    plan = planned_tests(profile, stage)
     runner = read_yaml(root / "build" / "tier-regression" / profile / "cook_report.yml")
     if runner is None:
         reasons.append("no runner report")
@@ -485,6 +586,8 @@ def summarize(
             reasons.append("the runner selected other tests than the registry plans")
         if runner.get("status") != "pass":
             reasons.append(f"runner status {runner.get('status')!r}")
+        if port and ((runner.get("context") or {}).get("stage") or None) != stage:
+            reasons.append("the runner ran another stage than the plan")
     if expect_target and expect_target != target:
         reasons.append(f"matrix target {expect_target} is not {target}")
     if regression_outcome != "success":
@@ -492,11 +595,21 @@ def summarize(
 
     cases, suites = [], []
     for suite, tests in plan.items():
-        spec = config["suites"][suite]
-        # The native Hello runs its one test on its own, without a testlist.
+        # pk runs on its own, without a testlist, like the native Hello.
+        single = hello or suite == PK_SUITE
+        spec = (
+            config["suites"][suite]
+            if suite != PK_SUITE
+            else {
+                "source": "flows/patterns/pk_hello_world.py",
+                "basis": "thales-observed",
+            }
+        )
+        suite_live = suite != PK_SUITE and suite_tandem(config, spec)
+        suffix = "_tandem" if suite_live else ""
         batch = (
             None
-            if hello
+            if single
             else read_yaml(
                 root
                 / "build"
@@ -508,27 +621,46 @@ def summarize(
         )
         rows = (
             None
-            if hello
+            if single
             else {
                 row.get("test"): row.get("status")
                 for row in metric(batch, "Test results") or []
                 if isinstance(row, dict)
             }
         )
-        suites.append(
-            {
-                "name": suite,
-                "source": spec["source"],
-                "basis": spec["basis"],
-                "planned": len(tests),
-                "batch": None if hello else (batch or {}).get("label", "missing"),
-            }
-        )
+        record = {
+            "name": suite,
+            "source": spec["source"],
+            "basis": spec["basis"],
+            "planned": len(tests),
+            "batch": None if single else (batch or {}).get("label", "missing"),
+        }
+        if port:
+            record["mode"] = port_evidence.case_mode(profile, suite)
+            record["stage"] = "generic" if suite == PK_SUITE else spec["stage"]
+        suites.append(record)
         for test in tests:
-            case = check_case(root, target, suite, test, tandem, rows, hello=hello)
+            case = check_case(
+                root,
+                target,
+                suite,
+                test,
+                suite_live,
+                rows,
+                hello=hello,
+                port=profile if port else None,
+                identity=identity,
+            )
             case["basis"] = spec["basis"]
             cases.append(case)
 
+    if port:
+        unplanned = unplanned_runs(root, target, plan)
+        if unplanned:
+            reasons.append(
+                f"{len(unplanned)} unplanned run(s) in the evidence,"
+                f" such as {unplanned[0]}"
+            )
     counts = {
         "planned": len(cases),
         "executed": sum(case["verdict"] != "missing" for case in cases),
@@ -552,18 +684,49 @@ def summarize(
         verdict = "incomplete"
 
     totals = {}
-    if tandem:
+    live_cases = (
+        [case for case in cases if case.get("mode") == "live Spike"] if port else cases
+    )
+    if tandem or (port and live_cases):
         for field in ("compared", "mismatches"):
-            values = [case[field] for case in cases]
+            values = [case[field] for case in live_cases]
             totals[field] = sum(values) if all(v is not None for v in values) else None
+    extra = {}
+    if port:
+        extra = {
+            "stage": stage or "all",
+            "batch": config["batch"],
+            "thales": {
+                "pipeline": THALES_PORT["source"]["pipeline"],
+                "data_sha256": THALES_PORT["source"]["data_sha256"],
+                "cva6": THALES_PORT["source"]["cva6"],
+                "revision": THALES_PORT["revision"],
+                "required_sha256": THALES_PORT["required_sha256"],
+            },
+            "identity": {
+                "models": identity.get("models") or {},
+                "pk": identity.get("pk"),
+            },
+            "by_mode": {
+                case_mode: {
+                    "planned": sum(c["mode"] == case_mode for c in cases),
+                    "passed": sum(
+                        c["mode"] == case_mode and c["verdict"] == "pass" for c in cases
+                    ),
+                }
+                for case_mode in CASE_MODES
+                if any(c["mode"] == case_mode for c in cases)
+            },
+        }
     return {
         "schema": SCHEMA,
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": PORT_SCHEMA_VERSION if port else SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tier": tier_of(profile),
         "kind": kind(profile),
         "profile": profile,
         "target": target,
+        "target_info": target_info(root, target),
         "mode": mode(profile),
         "tandem": tandem,
         "source": source,
@@ -580,7 +743,60 @@ def summarize(
         "cases": cases,
         "verdict": verdict,
         "reasons": reasons,
+        **extra,
     }
+
+
+def unplanned_runs(root, target, plan):
+    """Runs of the target the plan does not list: a run directory with a
+    report, or a testlist row, of another test. Each makes a Thales port
+    incomplete, as evidence it cannot account for."""
+    planned = {test for tests in plan.values() for test in tests}
+    simulation = root / "build" / target / "simulation"
+    found = set()
+    for report in simulation.glob("sim_rtl_verilator_testharness*/*/cook_report.yml"):
+        found.add(report.parent.name)
+    for report in simulation.glob("testharness_verilator_*/cook_report.yml"):
+        for row in metric(read_yaml(report), "Test results") or []:
+            if isinstance(row, dict) and isinstance(row.get("test"), str):
+                found.add(row["test"])
+    return sorted(found - planned)
+
+
+def hello_paths(profile):
+    """What only the native Hello `profile` leaves in its job: set aside
+    once its evidence is uploaded, before a Thales port runs in the same job,
+    so that the port's unified report and summary never see it. The
+    TestHarness model they share stays, with its report."""
+    target = REGRESSION_CONFIG["profiles"][profile]["target"]
+    build = Path("build")
+    return [
+        build / target / "compile" / NATIVE_HELLO_TEST,
+        build
+        / target
+        / "simulation"
+        / "sim_rtl_verilator_testharness"
+        / NATIVE_HELLO_TEST,
+        build / "tier-regression" / profile,
+        Path("ci-results") / profile,
+        SUMMARY_PATH,
+        *REPORTS,
+    ]
+
+
+def set_aside(root, profile, destination):
+    "Move the paths of hello_paths under `destination`; the ones moved."
+    if kind(profile) != NATIVE_HELLO_KIND:
+        raise ValueError(f"{profile} is not a native Hello profile")
+    moved = []
+    for relative in hello_paths(profile):
+        source = root / relative
+        if source.exists() or source.is_symlink():
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(source), str(target))
+            moved.append(relative.as_posix())
+    return moved
 
 
 def summary_kind(summary):
@@ -610,6 +826,14 @@ def validate(summary):
         summary["mode"] != NATIVE_HELLO_MODE or summary.get("tandem") is not False
     ):
         raise ValueError("a native Hello summary is neither tandem nor another mode")
+    if summary_kind(summary) in PORT_KINDS:
+        if version < 5 or summary["mode"] != PORT_MODES[summary_kind(summary)]:
+            raise ValueError("a Thales port summary of another mode or schema")
+        if any(
+            not isinstance(case, dict) or case.get("mode") not in CASE_MODES
+            for case in summary.get("cases") or []
+        ):
+            raise ValueError("a Thales port case without a known mode")
     fields = ("planned", "executed", "passed", "failed", "missing")
     if version >= 2:
         fields += ("unproven",)
@@ -689,7 +913,12 @@ def markdown(summary, artifact_name=None, artifact_url=None):
         header += " Spike tandem |"
         rule += "---|"
         hello = summary_kind(summary) == NATIVE_HELLO_KIND
-        row += " N/A (native Hello, RTL only) |" if hello else " N/A (self-check) |"
+        if hello:
+            row += " N/A (native Hello, RTL only) |"
+        elif summary_kind(summary) in PORT_KINDS:
+            row += " per case |"
+        else:
+            row += " N/A (self-check) |"
     lines += [header, rule, row, ""]
     for case in summary["cases"]:
         if case.get("hello"):
@@ -708,6 +937,20 @@ def markdown(summary, artifact_name=None, artifact_url=None):
         lines += ["Why not PASS:", ""]
         lines += [f"- {reason}" for reason in summary["reasons"]]
         lines.append("")
+    port = summary_kind(summary) in PORT_KINDS
+    if port:
+        thales = summary.get("thales") or {}
+        lines += [
+            f"Thales port of pipeline {thales.get('pipeline')} (required set revision"
+            f" {thales.get('revision')}, `{str(thales.get('required_sha256'))[:12]}`),"
+            f" stage {summary.get('stage')}: "
+            + ", ".join(
+                f"{name} {value['passed']}/{value['planned']}"
+                for name, value in (summary.get("by_mode") or {}).items()
+            )
+            + ". Thales results are references, never fork results.",
+            "",
+        ]
     lines += [
         f"<details>\n<summary>Tests ({counts['planned']})</summary>\n",
         "| Suite | Test | Verdict | Cook | Compared | Mismatches | End | Detail |",
@@ -715,7 +958,8 @@ def markdown(summary, artifact_name=None, artifact_url=None):
     ]
     for case in summary["cases"]:
         lines.append(
-            f"| {case['suite']} | {case['test']} | {case['verdict']} | {case['cook']}"
+            f"| {case['suite']}{' (' + case['mode'] + ')' if port else ''}"
+            f" | {case['test']} | {case['verdict']} | {case['cook']}"
             f" | {'—' if case['compared'] is None else case['compared']}"
             f" | {'—' if case['mismatches'] is None else case['mismatches']}"
             f" | {case['end'] or ('tohost' if case['tohost'] else '—')}"
@@ -794,32 +1038,39 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
     profiles, reasons = [], []
     if not COMMIT.fullmatch(str(expect_sha or "")):
         reasons.append(f"the plan froze no commit SHA ({expect_sha!r})")
-    for entry in plan.get("include", []):
-        path = artifacts_dir / entry["artifact"] / SUMMARY_PATH
+    planned = [
+        (entry, *item)
+        for entry in plan.get("include", [])
+        for item in planned_profiles(entry)
+    ]
+    for entry, profile, profile_kind, profile_mode, artifact, stage in planned:
+        path = artifacts_dir / artifact / SUMMARY_PATH
         record = {
-            "profile": entry["profile"],
-            "kind": entry.get("kind", "regression"),
+            "profile": profile,
+            "kind": profile_kind,
             "target": entry["core"],
-            "mode": entry["mode"],
-            "artifact": entry["artifact"],
+            "mode": profile_mode,
+            "artifact": artifact,
         }
+        if profile_kind in PORT_KINDS:
+            record["stage"] = stage or "all"
         try:
             summary = validate(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError) as error:
             record.update(status="missing", detail=str(error))
-            reasons.append(f"{entry['profile']}: no valid summary ({error})")
+            reasons.append(f"{profile}: no valid summary ({error})")
             profiles.append(record)
             continue
         source = summary.get("source") or {}
         wrong = []
-        if summary["profile"] != entry["profile"] or summary["target"] != entry["core"]:
+        if summary["profile"] != profile or summary["target"] != entry["core"]:
             wrong.append("summary of another profile")
         if summary_kind(summary) != record["kind"]:
             wrong.append(f"summary of a {summary_kind(summary)} profile")
-        if summary["mode"] != entry["mode"] or summary["tier"] != tier_of(
-            entry["profile"]
-        ):
+        if summary["mode"] != profile_mode or summary["tier"] != tier_of(profile):
             wrong.append(f"summary of {summary['tier']} / {summary['mode']}")
+        if profile_kind in PORT_KINDS and summary.get("stage") != record["stage"]:
+            wrong.append(f"summary of stage {summary.get('stage')!r}")
         if source.get("dut_sha") != expect_sha:
             wrong.append(
                 f"tested {source.get('dut_sha') or 'an unrecorded commit'},"
@@ -829,11 +1080,11 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
             wrong.append("summary of another run or attempt")
         if wrong:
             record.update(status="fail", detail="; ".join(wrong), summary=summary)
-            reasons += [f"{entry['profile']}: {text}" for text in wrong]
+            reasons += [f"{profile}: {text}" for text in wrong]
         else:
             record.update(status=summary["verdict"], summary=summary)
             if summary["verdict"] != "pass":
-                reasons.append(f"{entry['profile']}: {summary['verdict']}")
+                reasons.append(f"{profile}: {summary['verdict']}")
         profiles.append(record)
     if not profiles:
         reasons.append("empty plan")
@@ -859,9 +1110,10 @@ def aggregate(plan, artifacts_dir, execute_result, expect_sha, run=None):
         found = (record.get("summary") or {}).get("counts") or {}
         count["tests_planned"] += found.get("planned", 0)
         count["tests_passed"] += found.get("passed", 0)
+    ported = any(record["kind"] in PORT_KINDS for record in profiles)
     return {
         "schema": RUN_SCHEMA,
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": PORT_SCHEMA_VERSION if ported else SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "execute_result": execute_result,
         "planned_sha": expect_sha,
@@ -911,11 +1163,15 @@ def main(argv=None):
     one.add_argument("--expect-target")
     one.add_argument("--regression-outcome", default="")
     one.add_argument("--expect-sha", help="commit the run had to test")
+    one.add_argument("--stage", default="", help="Thales port: the stage it ran")
     one.add_argument("--output", type=Path, default=SUMMARY_PATH)
     gate = commands.add_parser("gate")
     gate.add_argument("--summary", type=Path, default=SUMMARY_PATH)
     gate.add_argument("--artifact-name")
     gate.add_argument("--artifact-url")
+    aside = commands.add_parser("set-aside")
+    aside.add_argument("--profile", required=True, help="the native Hello profile")
+    aside.add_argument("--to", required=True, type=Path)
     run = commands.add_parser("aggregate")
     run.add_argument("--plan", required=True, help="matrix JSON of the plan job")
     run.add_argument("--artifacts", required=True, type=Path)
@@ -933,10 +1189,16 @@ def main(argv=None):
             regression_outcome=args.regression_outcome,
             expect_target=args.expect_target,
             expect_sha=args.expect_sha,
+            stage=args.stage or None,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         print(f"{args.profile}: {summary['verdict']} {summary['counts']}")
+        return 0
+
+    if args.command == "set-aside":
+        for path in set_aside(Path.cwd(), args.profile, args.to):
+            print(f"set aside: {path}")
         return 0
 
     if args.command == "gate":

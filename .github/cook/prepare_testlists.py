@@ -16,6 +16,7 @@ Each suite records its `basis`, the evidence it was selected on:
 
 import argparse
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -371,6 +372,129 @@ def _native_hello_profile(target):
     }
 
 
+# Thales ports: on each AXI target, the tests that the Thales pipeline 66508
+# ran there through its UVM testlists (VCS) and passed, run here on the
+# Verilator TestHarness of the same target: self-checking, or live Spike on
+# fpga_linux_cv32a6 where the freeze says so; and pk-hello-world on the two
+# FPGA targets, where Thales ran it. A port is not a UVM run: no UVM
+# scoreboard, interrupt agent or memory model. thales_port.json freezes the
+# selection, each suite's mode and the judging rules before any run
+# (required_sha256); a later revision may only remove items, each with its
+# failing run and a diagnosis, never add one or relax a rule. Its diagnostic
+# items run only when asked for (diag:TARGET) and are never coverage.
+THALES_PORT_PATH = Path(__file__).resolve().parent / "thales_port.json"
+THALES_PORT_SCHEMA = "cva6-cook-thales-port"
+PORT_KIND = "thales-port"
+PORT_MODE = "Thales port"
+DIAG_KIND = "thales-diagnostic"
+DIAG_MODE = "Thales diagnostic"
+PORT_KINDS = (PORT_KIND, DIAG_KIND)
+PORT_STAGES = ("generic", "specific")
+PK_SUITE = "pk"
+PK_TEST = "pk-hello-world"
+# pk runs about 2.6M cycles; the wall clock limit of its one run.
+PK_SIM_TIMEOUT = 1200
+# The stage of the pk item: it runs with the generic suites.
+PK_STAGE = "generic"
+
+
+def canonical_json(value):
+    "The JSON whose SHA-256 thales_port.json records."
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def required_sha256(targets):
+    "SHA-256 of the required set `targets` of thales_port.json."
+    return hashlib.sha256(canonical_json({"targets": targets}).encode()).hexdigest()
+
+
+def load_thales_port(path=THALES_PORT_PATH):
+    "The frozen selection, checked against its own digest."
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != THALES_PORT_SCHEMA or data.get("schema_version") != 1:
+        raise ValueError(f"{path}: unknown schema")
+    if required_sha256(data["targets"]) != data.get("required_sha256"):
+        raise ValueError(f"{path}: the required set differs from its required_sha256")
+    return data
+
+
+THALES_PORT = load_thales_port()
+
+
+def port_profile(target):
+    "Name of the Thales port profile of `target`."
+    return f"port-{target}"
+
+
+def diag_profile(target):
+    "Name of the profile of the diagnostic items of `target`."
+    return f"diag-{target}"
+
+
+def _port_suite(spec, tests):
+    suite = {
+        "source": spec["source"],
+        "tests": tests,
+        "enabled": len(tests),
+        "basis": "thales-observed",
+        "stage": spec["stage"],
+        "mode": spec["mode"],
+        "tandem": spec["mode"] == "live Spike",
+    }
+    if "march" in spec:
+        suite["march"] = spec["march"]
+    return suite
+
+
+def _port_profile(target, diagnostic=False):
+    spec = THALES_PORT["targets"][target]
+    if diagnostic:
+        suites = {}
+        for item in THALES_PORT["diagnostic"]:
+            if item["target"] != target:
+                continue
+            name = Path(item["source"]).stem
+            suite = suites.setdefault(
+                name,
+                {
+                    "source": item["source"],
+                    "stage": "diagnostic",
+                    "mode": item["mode"],
+                    "tests": [],
+                },
+            )
+            if suite["mode"] != item["mode"]:
+                raise ValueError(f"{target}/{name}: diagnostic items of two modes")
+            suite["tests"].append(item["test"])
+        suites = {name: _port_suite(s, s["tests"]) for name, s in suites.items()}
+    else:
+        suites = {
+            name: _port_suite(s, [test["test"] for test in s["tests"]])
+            for name, s in spec["suites"].items()
+        }
+    return {
+        "kind": DIAG_KIND if diagnostic else PORT_KIND,
+        "tandem_enabled": False,
+        "target": target,
+        # config/target/TARGET/isa.yml of the tested tree, as frozen.
+        "march": spec["march"],
+        "mabi": spec["mabi"],
+        # GCC 15.2.0 built from the pinned sources, as for the native Hello.
+        "toolchain": "default_toolchain",
+        "environment": "thales-port",
+        "batch": spec["batch"],
+        "pk": bool(spec["pk"]) and not diagnostic,
+        "suites": suites,
+    }
+
+
+DIAG_TARGETS = [
+    target
+    for target in THALES_PORT["targets"]
+    if any(item["target"] == target for item in THALES_PORT["diagnostic"])
+]
+
+
 REGRESSION_CONFIG = {
     "schema_version": 2,
     "tiers": {
@@ -381,6 +505,11 @@ REGRESSION_CONFIG = {
     # tier's own: they never change what "all profiles" of the tier means.
     "smoke": {
         "tier2": [hello_profile(target) for target in NATIVE_HELLO],
+    },
+    # Thales ports, likewise only when asked for (input `ports`).
+    "ports": {
+        "tier2": [port_profile(target) for target in THALES_PORT["targets"]]
+        + [diag_profile(target) for target in DIAG_TARGETS],
     },
     "profiles": {
         "rv32-scalar": _RV32_PROFILE,
@@ -399,26 +528,52 @@ REGRESSION_CONFIG = {
             hello_profile(target): _native_hello_profile(target)
             for target in NATIVE_HELLO
         },
+        **{
+            port_profile(target): _port_profile(target)
+            for target in THALES_PORT["targets"]
+        },
+        **{
+            diag_profile(target): _port_profile(target, True) for target in DIAG_TARGETS
+        },
     },
 }
+GROUPS = ("tiers", "smoke", "ports")
 
 
 def kind(profile):
-    "Kind of a profile: `regression` (testlists) or `native-hello`."
+    """Kind of a profile: `regression` (testlists), `native-hello`,
+    `thales-port` or `thales-diagnostic`."""
     return REGRESSION_CONFIG["profiles"][profile].get("kind", "regression")
 
 
 def mode(profile):
-    "Validation mode of a profile, as the workflows and reports name it."
+    """Validation mode of a profile, as the workflows and reports name it. A
+    Thales port names the mode of each suite apart (suite_mode)."""
     config = REGRESSION_CONFIG["profiles"][profile]
     if config.get("kind") == NATIVE_HELLO_KIND:
         return NATIVE_HELLO_MODE
+    if config.get("kind") == PORT_KIND:
+        return PORT_MODE
+    if config.get("kind") == DIAG_KIND:
+        return DIAG_MODE
+    return "live Spike" if config["tandem_enabled"] else "self-check"
+
+
+def suite_tandem(config, spec):
+    "Whether a suite of a profile runs with live Spike."
+    return spec.get("tandem", config["tandem_enabled"])
+
+
+def suite_mode(config, spec):
+    "Validation mode of one suite of a profile."
+    if "mode" in spec:
+        return spec["mode"]
     return "live Spike" if config["tandem_enabled"] else "self-check"
 
 
 def tier_of(profile):
     "The tier that runs `profile`."
-    for group in ("tiers", "smoke"):
+    for group in GROUPS:
         for tier, profiles in REGRESSION_CONFIG[group].items():
             if profile in profiles:
                 return tier
@@ -430,6 +585,10 @@ def artifact_name(tier, profile):
     target = REGRESSION_CONFIG["profiles"][profile]["target"]
     if kind(profile) == NATIVE_HELLO_KIND:
         return f"{tier}-hello-{target}"
+    if kind(profile) == PORT_KIND:
+        return f"{tier}-port-{target}"
+    if kind(profile) == DIAG_KIND:
+        return f"{tier}-diag-{target}"
     # One regression profile per target in a tier: named like Tier 1's.
     return f"{tier}-regression-{target}"
 
@@ -458,6 +617,69 @@ def hello_targets(selected):
     return [target for target in NATIVE_HELLO if target in chosen]
 
 
+def port_targets(selected):
+    """Thales ports that `selected` names, in registry order, as (target,
+    profile, stage): empty or `none` for none; `all`, batch names (A0..A4)
+    or target names, each optionally `@generic` or `@specific` for the
+    suites of that stage only; `diag:TARGET` for the diagnostic items of a
+    target instead of its port. Comma-separated."""
+    wanted = [item.strip() for item in (selected or "").split(",") if item.strip()]
+    if wanted in ([], ["none"]):
+        return []
+    if "none" in wanted:
+        raise ValueError("`none` cannot be combined with other Thales port items")
+    chosen = {}
+    for item in wanted:
+        base, at, stage = item.partition("@")
+        if at and stage not in PORT_STAGES:
+            raise ValueError(f"Not a Thales port stage: {item}")
+        if base.startswith("diag:"):
+            if at:
+                raise ValueError(f"A diagnostic selection has no stage: {item}")
+            if base[5:] not in DIAG_TARGETS:
+                raise ValueError(f"No diagnostic items on: {base[5:]}")
+            picks = {base[5:]: (diag_profile(base[5:]), None)}
+        elif base == "all":
+            picks = {
+                t: (port_profile(t), stage or None) for t in THALES_PORT["targets"]
+            }
+        elif base in HELLO_BATCHES:
+            picks = {
+                t: (port_profile(t), stage or None)
+                for t, spec in THALES_PORT["targets"].items()
+                if spec["batch"] == base
+            }
+        elif base in THALES_PORT["targets"]:
+            picks = {base: (port_profile(base), stage or None)}
+        else:
+            raise ValueError(f"Not a Thales port batch or target: {item}")
+        for target, pick in picks.items():
+            if chosen.setdefault(target, pick) != pick:
+                raise ValueError(f"{target}: two different Thales port selections")
+    return [
+        (target, *chosen[target])
+        for target in THALES_PORT["targets"]
+        if target in chosen and port_plan(*chosen[target])
+    ]
+
+
+def port_plan(profile, stage=None):
+    """Suites and tests of a Thales port profile, limited to one stage, in
+    the order they run: {suite: [test, ...]}, with PK_SUITE last when pk
+    runs. Generic suites run first."""
+    config = REGRESSION_CONFIG["profiles"][profile]
+    if stage is not None and stage not in PORT_STAGES:
+        raise ValueError(f"Not a Thales port stage: {stage}")
+    plan = {
+        suite: list(spec["tests"])
+        for suite, spec in config["suites"].items()
+        if stage is None or spec["stage"] == stage
+    }
+    if config.get("pk") and stage in (None, PK_STAGE):
+        plan[PK_SUITE] = [PK_TEST]
+    return plan
+
+
 def names(data):
     if not isinstance(data, dict) or not isinstance(data.get("testlist"), list):
         raise ValueError("Expected a testlist sequence")
@@ -479,14 +701,19 @@ def names(data):
     return result
 
 
-def materialize(profile, output):
-    "Write the testlists of a regression profile; return (config, lists)."
+def materialize(profile, output, stage=None):
+    """Write the testlists of a regression or Thales port profile, of one
+    stage only if `stage` is given; return (config, lists)."""
     config = copy.deepcopy(REGRESSION_CONFIG["profiles"][profile])
     if config.get("kind") == NATIVE_HELLO_KIND:
         raise ValueError(f"{profile} builds its program with a pattern, not testlists")
+    if stage is not None and config.get("kind") not in PORT_KINDS:
+        raise ValueError(f"{profile} has no stages")
     output.mkdir(parents=True, exist_ok=True)
     lists, seen = {}, set()
     for suite, spec in config["suites"].items():
+        if stage is not None and spec["stage"] != stage:
+            continue
         path = Path(spec["source"])
         entries = yaml.safe_load(path.read_text())["testlist"]
         if "tests" in spec:
@@ -514,6 +741,7 @@ def materialize(profile, output):
                 profile=profile,
                 config=config,
                 lists=lists,
+                **({"stage": stage} if stage is not None else {}),
             ),
             sort_keys=False,
         )
@@ -526,21 +754,22 @@ def check_config():
     profiles = REGRESSION_CONFIG["profiles"]
     listed = [
         p
-        for group in ("tiers", "smoke")
+        for group in GROUPS
         for tier in REGRESSION_CONFIG[group].values()
         for p in tier
     ]
     if sorted(listed) != sorted(profiles) or len(set(listed)) != len(listed):
         raise ValueError("Every profile must belong to exactly one tier")
-    if not set(REGRESSION_CONFIG["smoke"]) <= set(REGRESSION_CONFIG["tiers"]):
-        raise ValueError("Smoke profiles of an unknown tier")
+    for group in ("smoke", "ports"):
+        if not set(REGRESSION_CONFIG[group]) <= set(REGRESSION_CONFIG["tiers"]):
+            raise ValueError(f"{group} profiles of an unknown tier")
     for profile, config in profiles.items():
         for suite, spec in config["suites"].items():
             if spec.get("basis") not in BASES:
                 raise ValueError(f"{profile}/{suite}: unknown basis")
             if len(spec["tests"]) != spec["enabled"]:
                 raise ValueError(f"{profile}/{suite}: enabled differs from tests")
-    for group in ("tiers", "smoke"):
+    for group in GROUPS:
         for tier, members in REGRESSION_CONFIG[group].items():
             # Artifacts are named by kind and target: one of each per tier.
             keys = [(kind(p), profiles[p]["target"]) for p in members]
@@ -551,12 +780,32 @@ def check_config():
             raise ValueError(f"{target}: unknown batch or XLEN")
         if not spec["march"].startswith(f"rv{spec['xlen']}"):
             raise ValueError(f"{target}: march of another XLEN")
+    if list(THALES_PORT["targets"]) != list(NATIVE_HELLO):
+        raise ValueError("The Thales ports and the native Hello name other targets")
+    for target, spec in THALES_PORT["targets"].items():
+        hello = NATIVE_HELLO[target]
+        if (spec["batch"], spec["march"], spec["mabi"]) != (
+            hello["batch"],
+            hello["march"],
+            hello["mabi"],
+        ):
+            raise ValueError(f"{target}: the port and the native Hello disagree")
+        for suite, data in spec["suites"].items():
+            if data["stage"] not in PORT_STAGES or data["mode"] not in (
+                "self-check",
+                "live Spike",
+            ):
+                raise ValueError(f"{target}/{suite}: unknown stage or mode")
 
 
-def matrix(tier, selected="", hello=""):
+def matrix(tier, selected="", hello="", ports=""):
     """GitHub Actions matrix of a tier, optionally restricted to some profiles
     (`none` for none), plus the native Hello smoke of the targets `hello`
-    names (see hello_targets)."""
+    names (see hello_targets) and the Thales ports `ports` names (see
+    port_targets). The port of a target with a native Hello runs in the same
+    job, after the Hello and on its TestHarness model, with its own summary,
+    artifact and check (`port`, `port_artifact`); without `ports` the plan is
+    the one without Thales ports, entry for entry."""
     check_config()
     if tier not in REGRESSION_CONFIG["tiers"]:
         raise ValueError(f"Unknown tier: {tier}")
@@ -579,23 +828,79 @@ def matrix(tier, selected="", hello=""):
             }
         )
     smoke = REGRESSION_CONFIG["smoke"].get(tier, [])
+    port_group = REGRESSION_CONFIG["ports"].get(tier, [])
+    chosen_ports = {target: (p, s) for target, p, s in port_targets(ports)}
+    if chosen_ports and not port_group:
+        raise ValueError(f"{tier} runs no Thales port")
+
+    def port_fields(profile, stage):
+        return {
+            "port": profile,
+            "port_kind": kind(profile),
+            "port_mode": mode(profile),
+            "port_artifact": artifact_name(tier, profile),
+            **({"port_stage": stage} if stage else {}),
+        }
+
     for target in hello_targets(hello):
         profile = hello_profile(target)
         if profile not in smoke:
             raise ValueError(f"{tier} runs no native Hello smoke")
+        entry = {
+            "profile": profile,
+            "core": target,
+            "mode": mode(profile),
+            "kind": NATIVE_HELLO_KIND,
+            "batch": NATIVE_HELLO[target]["batch"],
+            "artifact": artifact_name(tier, profile),
+        }
+        if target in chosen_ports:
+            port, stage = chosen_ports.pop(target)
+            entry["job"] = f"{NATIVE_HELLO_MODE} + {mode(port)}"
+            entry.update(port_fields(port, stage))
+        include.append(entry)
+    for target, (profile, stage) in chosen_ports.items():
         include.append(
             {
                 "profile": profile,
                 "core": target,
                 "mode": mode(profile),
-                "kind": NATIVE_HELLO_KIND,
-                "batch": NATIVE_HELLO[target]["batch"],
+                "kind": kind(profile),
+                "batch": THALES_PORT["targets"][target]["batch"],
                 "artifact": artifact_name(tier, profile),
+                **({"port_stage": stage} if stage else {}),
             }
         )
     if not include:
-        raise ValueError("Empty plan: no profile and no native Hello target")
+        raise ValueError("Empty plan: no profile, native Hello or Thales port")
     return {"include": include}
+
+
+def planned_profiles(entry):
+    """The profiles a matrix entry runs, as (profile, kind, mode, artifact,
+    stage): its own, then the Thales port it also runs, if any."""
+    stage = entry.get("port_stage")
+    own_kind = entry.get("kind", "regression")
+    result = [
+        (
+            entry["profile"],
+            own_kind,
+            entry["mode"],
+            entry["artifact"],
+            stage if own_kind in PORT_KINDS else None,
+        )
+    ]
+    if entry.get("port"):
+        result.append(
+            (
+                entry["port"],
+                entry["port_kind"],
+                entry["port_mode"],
+                entry["port_artifact"],
+                stage,
+            )
+        )
+    return result
 
 
 def main(argv=None):
@@ -609,21 +914,47 @@ def main(argv=None):
     plan.add_argument(
         "--hello", default="", help="native Hello: A0..A4, all or targets"
     )
+    plan.add_argument(
+        "--ports",
+        default="",
+        help="Thales ports: A0..A4, all or targets, optionally @generic or"
+        " @specific; diag:TARGET for diagnostic items",
+    )
     describe = commands.add_parser("describe", help="print a profile as JSON")
     describe.add_argument("--profile", required=True)
     preview = commands.add_parser(
         "hello-plan", help="print the native Hello targets a selection names"
     )
     preview.add_argument("--select", required=True)
+    ported = commands.add_parser(
+        "port-plan", help="print the Thales ports a selection names"
+    )
+    ported.add_argument("--select", required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "matrix":
             print(
                 json.dumps(
-                    matrix(args.tier, args.profiles, args.hello),
+                    matrix(args.tier, args.profiles, args.hello, args.ports),
                     separators=(",", ":"),
                 )
             )
+        elif args.command == "port-plan":
+            for target, profile, stage in port_targets(args.select):
+                plan = port_plan(profile, stage)
+                tests = sum(len(t) for s, t in plan.items() if s != PK_SUITE)
+                suites = REGRESSION_CONFIG["profiles"][profile]["suites"]
+                live = sum(
+                    len(t)
+                    for s, t in plan.items()
+                    if s != PK_SUITE and suites[s]["tandem"]
+                )
+                print(
+                    f"{THALES_PORT['targets'][target]['batch']} {target} {profile}"
+                    f" {stage or 'all'}: {len(plan) - (PK_SUITE in plan)} suite(s),"
+                    f" {tests} test(s), {live} live"
+                    + (", pk" if PK_SUITE in plan else "")
+                )
         elif args.command == "hello-plan":
             for target in hello_targets(args.select):
                 spec = NATIVE_HELLO[target]
