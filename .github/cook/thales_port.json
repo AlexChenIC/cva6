@@ -1,7 +1,7 @@
 {
  "schema": "cva6-cook-thales-port",
  "schema_version": 1,
- "revision": 1,
+ "revision": 2,
  "source": {
   "pipeline": 66508,
   "data": "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data/p/66508.json.gz",
@@ -43,14 +43,6 @@
    "march": "rv32imac_zicsr_zbkb_zifencei",
    "mabi": "ilp32",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2006}}
-     ]
-    },
     "base_rv32_ma_fetch": {
      "source": "verif/tests/base_rv32_ma_fetch.yaml",
      "stage": "generic",
@@ -76,7 +68,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4130}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1818}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1890}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2601}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2098}}
      ]
     },
@@ -213,14 +204,6 @@
    "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb",
    "mabi": "ilp32",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1560}}
-     ]
-    },
     "base_rv32_p": {
      "source": "verif/tests/base_rv32_p.yaml",
      "stage": "generic",
@@ -263,14 +246,6 @@
    "march": "rv64imafdc_zicsr_zifencei_zcb",
    "mabi": "lp64d",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}}
-     ]
-    },
     "base_pmp": {
      "source": "verif/tests/base_pmp.yaml",
      "stage": "specific",
@@ -280,7 +255,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6144}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3472}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3533}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4280}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3762}}
      ]
     },
@@ -347,7 +321,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5276}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5562}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3974}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4678}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4713}}
      ]
@@ -407,14 +380,6 @@
    "march": "rv64gc_zba_zbb_zbs_zbc_zbkb",
    "mabi": "lp64d",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -454,7 +419,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6834}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4080}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4140}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4907}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4379}}
      ]
     },
@@ -530,7 +494,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5955}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 6222}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4504}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5270}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5372}}
      ]
@@ -693,14 +656,6 @@
    "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb",
    "mabi": "lp64d",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3397}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -740,7 +695,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5506}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3237}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3290}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7856}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7362}}
      ]
     },
@@ -816,7 +770,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 4902}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5226}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4316}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4382}}
      ]
@@ -876,14 +829,6 @@
    "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
    "mabi": "lp64d",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3659}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -923,7 +868,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6129}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3474}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3542}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4282}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3747}}
      ]
     },
@@ -999,7 +943,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5285}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5553}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3976}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4669}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4721}}
      ]
@@ -1059,14 +1002,6 @@
    "march": "rv32im_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb",
    "mabi": "ilp32",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1621}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -1152,7 +1087,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3339}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1357}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1416}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2057}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1705}}
      ]
     },
@@ -1242,9 +1176,7 @@
       {"test": "decreasing_entries_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1634}},
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3452}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1455}},
-      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1532}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2096}},
-      {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1643}}
+      {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1532}}
      ]
     },
     "base_rv32_fp_p": {
@@ -1444,14 +1376,6 @@
    "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt",
    "mabi": "ilp32",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1452}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -1491,7 +1415,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3511}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1265}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1323}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1933}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1585}}
      ]
     },
@@ -1543,14 +1466,6 @@
    "march": "rv32imc_zicsr_zifencei_zcb_zcmt",
    "mabi": "ilp32",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1503}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -1590,7 +1505,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3628}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1307}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1384}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1955}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1658}}
      ]
     },
@@ -1640,14 +1554,6 @@
      "mode": "self-check",
      "tests": [
       {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2615}}
-     ]
-    },
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2521}}
      ]
     },
     "base_rv64_ma_fetch": {
@@ -1743,14 +1649,6 @@
      "mode": "self-check",
      "tests": [
       {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3499}}
-     ]
-    },
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3392}}
      ]
     },
     "base_rv64_ma_fetch": {
@@ -1917,14 +1815,6 @@
       {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3210}}
      ]
     },
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3143}}
-     ]
-    },
     "base_rv64_ma_fetch": {
      "source": "verif/tests/base_rv64_ma_fetch.yaml",
      "stage": "generic",
@@ -1982,14 +1872,6 @@
      "mode": "self-check",
      "tests": [
       {"test": "be_swap_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3077}}
-     ]
-    },
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3003}}
      ]
     },
     "base_rv64_ma_fetch": {
@@ -2102,14 +1984,6 @@
    "march": "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt",
    "mabi": "lp64",
    "suites": {
-    "base_csr": {
-     "source": "verif/tests/base_csr.yaml",
-     "stage": "generic",
-     "mode": "self-check",
-     "tests": [
-      {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4188}}
-     ]
-    },
     "base_le": {
      "source": "verif/tests/base_le.yaml",
      "stage": "generic",
@@ -2261,7 +2135,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 6199}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3476}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3545}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 3733}}
      ]
     },
@@ -2324,7 +2197,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 3774}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 4175}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 3576}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 3624}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 10616}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 7702}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 655}},
@@ -2381,7 +2253,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 5291}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 5816}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4106}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4650}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 4765}}
      ]
@@ -2499,7 +2370,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4933}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5305}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4491}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4569}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 8269}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 6337}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 681}},
@@ -2651,7 +2521,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4671}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5069}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4239}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4313}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 12399}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 8313}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 657}},
@@ -2799,7 +2668,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4778}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5016}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4594}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4684}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 7459}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 5634}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 683}},
@@ -2929,7 +2797,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 5184}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5593}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4746}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4820}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 12429}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 8368}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 656}},
@@ -3056,7 +2923,6 @@
       {"test": "exact_csrr_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7276}},
       {"test": "granularity_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4600}},
       {"test": "locked_outside_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4697}},
-      {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5419}},
       {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4902}}
      ]
     },
@@ -3089,7 +2955,6 @@
       {"test": "mprv-mpv-mpp-m", "iteration": 0, "thales": {"status": "pass", "cycles": 4932}},
       {"test": "mprv-mpv-vsatp", "iteration": 0, "thales": {"status": "pass", "cycles": 5333}},
       {"test": "mret-mpv", "iteration": 0, "thales": {"status": "pass", "cycles": 4743}},
-      {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4826}},
       {"test": "rv64-hypervisor-insn", "iteration": 0, "thales": {"status": "pass", "cycles": 10618}},
       {"test": "rv64h-p-gstage-store-pt-ro", "iteration": 0, "thales": {"status": "pass", "cycles": 7715}},
       {"test": "rv64h-p-hgatp-mode-warl", "iteration": 0, "thales": {"status": "pass", "cycles": 655}},
@@ -3146,7 +3011,6 @@
      "tests": [
       {"test": "lr-exception-cause", "iteration": 0, "thales": {"status": "pass", "cycles": 6609}},
       {"test": "pmp-lr-load-permission", "iteration": 0, "thales": {"status": "pass", "cycles": 7046}},
-      {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 5103}},
       {"test": "pmp-misaligned-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5833}},
       {"test": "pmp-page-fault-priority", "iteration": 0, "thales": {"status": "pass", "cycles": 5947}}
      ]
@@ -3248,7 +3112,46 @@
   {"target": "summit_toedi", "source": "verif/tests/base_rv32_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 1453}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"},
   {"target": "summit_weisshorn", "source": "verif/tests/base_rv64_p.yaml", "test": "mcause_warl", "iteration": 0, "mode": "self-check", "thales": {"status": "pass", "cycles": 4812}, "reason": "有具体阻碍：main 改写被调用者保存的 s0 且不恢复，返回后未优化的启动代码在 TestHarness 上收到 AXI 错误响应并以 tohost 1337 结束（已在 profile_rva20s64 实测，见 TIER2_EXCLUSIONS）；UVM 内存模型应答任意地址。作为诊断项保留"}
  ],
- "removed": [],
- "required_sha256": "d3a03a3412cd92fcf913883cbc24642c1ccd5cd3bf3c3cffbd6401b951b17760",
+ "removed": [
+  {"revision": 2, "target": "fpga_linux_cv32a6", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2006}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-fpga_linux_cv32a6", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "fpga_linux_cv32a6", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2601}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-fpga_linux_cv32a6", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "fpga_linux_cv64a6", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-fpga_linux_cv64a6", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "fpga_linux_cv64a6", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4907}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-fpga_linux_cv64a6", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "fpga_linux_cv64a6", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4504}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-fpga_linux_cv64a6", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."},
+  {"revision": 2, "target": "profile_perf64_axi", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3397}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_perf64_axi", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "profile_perf64_axi", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 7856}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_perf64_axi", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "profile_perf64_axi", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_perf64_axi", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."},
+  {"revision": 2, "target": "profile_rva20s64", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3676}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-profile_rva20s64", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "profile_rva20s64", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4280}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-profile_rva20s64", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "profile_rva20s64", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3974}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-profile_rva20s64", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."},
+  {"revision": 2, "target": "profile_rva22s64", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3659}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_rva22s64", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "profile_rva22s64", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4282}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_rva22s64", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "profile_rva22s64", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 3976}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092194449", "artifact": "tier2-port-profile_rva22s64", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."},
+  {"revision": 2, "target": "profile_rva23s64", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 4284}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-profile_rva23s64", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "profile_rva23s64", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 3624}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-profile_rva23s64", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "profile_rva23s64", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 4106}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-profile_rva23s64", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."},
+  {"revision": 2, "target": "summit_dentblanche", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4569}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_dentblanche", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_dom", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4313}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_dom", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_eiger", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1621}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_eiger", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_finsteraarhorn", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3143}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099859290", "artifact": "tier2-port-summit_finsteraarhorn", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_galenstock", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1452}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_galenstock", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_galenstock", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1933}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_galenstock", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_grandcombin", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3392}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099859290", "artifact": "tier2-port-summit_grandcombin", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_grandesjorasses", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4684}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_grandesjorasses", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_lyskamm", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 4188}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099859290", "artifact": "tier2-port-summit_lyskamm", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_matterhorn", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4820}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_matterhorn", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_monterosa", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 3003}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099859290", "artifact": "tier2-port-summit_monterosa", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_nadelhorn", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 2521}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099859290", "artifact": "tier2-port-summit_nadelhorn", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_pilatus", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2057}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_pilatus", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_pizpalue", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 2096}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_pizpalue", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_pizpalue", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mmode_unlocked_priority_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1643}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_pizpalue", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_titlis", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1560}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48092186094", "artifact": "tier2-port-summit_titlis", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_toedi", "suite": "base_csr", "suite_spec": {"source": "verif/tests/base_csr.yaml", "stage": "generic", "mode": "self-check", "tests": []}, "item": {"test": "mstatus_wpri", "iteration": 0, "thales": {"status": "pass", "cycles": 1503}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_toedi", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_toedi", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 1955}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48099851918", "artifact": "tier2-port-summit_toedi", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_weisshorn", "suite": "base_pmp", "suite_spec": {"source": "verif/tests/base_pmp.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "lsu_tor_test", "iteration": 0, "thales": {"status": "pass", "cycles": 5419}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_weisshorn", "category": "thales-config", "diagnosis": "Thales builds the UVM testbench with HPDCACHE_ASSERT_OFF=1 (flows/recipes/vcs_uvm_comp.py); the Verilator TestHarness keeps the HPDcache assertions, and forward_one_request_assert of cva6_hpicache_if_adapter.sv fails (a fetch and an I-cache flush forwarded in the same cycle around fence.i), stopping the simulation. Depends on the configuration; the model is not rebuilt with other parameters."},
+  {"revision": 2, "target": "summit_weisshorn", "suite": "base_rv64_h", "suite_spec": {"source": "verif/tests/base_rv64_h.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "mstatus-wpri-h", "iteration": 0, "thales": {"status": "pass", "cycles": 4826}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_weisshorn", "category": "memory-map", "diagnosis": "TestHarness memory map: main overwrites the callee-saved s0 with mstatus (csrr s0, mstatus) and never restores it; after main returns, the unoptimised code of syscalls.c uses s0 as its frame pointer, the TestHarness answers those addresses with AXI error responses and the program ends with tohost 1337. The Thales UVM memory model answers every address."},
+  {"revision": 2, "target": "summit_weisshorn", "suite": "base_rv64_pmp_mmu_tval", "suite_spec": {"source": "verif/tests/base_rv64_pmp_mmu_tval.yaml", "stage": "specific", "mode": "self-check", "tests": []}, "item": {"test": "pmp-lsu-transaction", "iteration": 0, "thales": {"status": "pass", "cycles": 5103}}, "run": "https://github.com/AlexChenIC/cva6/actions/runs/48100890914", "artifact": "tier2-port-summit_weisshorn", "category": "memory-map", "diagnosis": "TestHarness memory map: after the denied store traps, handle_trap clears MPRV and returns to the paired lw, which then reads ALLOWED_VADDR 0x40000000 untranslated in M-mode; the TestHarness maps 0x40000000 to the GPIO axi_err_slv, the R error becomes a load access fault and trap_fail exits 1. The Thales UVM memory model answers 0x40000000."}
+ ],
+ "required_sha256": "5af1cf86ef02afcb0f854c12bc800df4f2cc4a94c30e66c0864d47f4e2ab1546",
  "v1_required_sha256": "d3a03a3412cd92fcf913883cbc24642c1ccd5cd3bf3c3cffbd6401b951b17760"
 }

@@ -491,7 +491,7 @@ class PortEvidenceTest(InRoot):
         self.assertEqual(pk["pk"]["build"], "pass")
 
     def test_a_stage_plans_its_own_suites(self):
-        work = self.workspace("profile_rva20s64", stage="generic")
+        work = self.workspace("profile_rva22s64", stage="generic")
         summary = work.summarize()
         self.assertEqual(summary["verdict"], "pass", summary["reasons"])
         self.assertEqual(summary["stage"], "generic")
@@ -668,7 +668,8 @@ class MaskingTest(InRoot):
 
 
 class PortAggregateTest(InRoot):
-    TARGET = "profile_rva20s64"
+    # A target with suites of both stages in the frozen set.
+    TARGET = "profile_rva22s64"
 
     def write(self, artifacts, entry, summary):
         for _, kind, _, artifact, _ in planned_profiles(entry):

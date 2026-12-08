@@ -395,8 +395,22 @@ class PortRenderTest(HelloCase):
         pending = {row["target"]: row["pending"] for row in rows}
         # Planned without evidence: not known; not selected: all of them.
         self.assertIsNone(pending["summit_titlis"])
-        self.assertEqual(pending["fpga_linux_cv32a6"], 82 - 3)
-        self.assertEqual(pending["summit_eiger"], 10)
+        required = {t: render.required_counts(t)["total"] for t in pending}
+        self.assertEqual(
+            pending["fpga_linux_cv32a6"], required["fpga_linux_cv32a6"] - 3
+        )
+        self.assertEqual(pending["summit_eiger"], required["summit_eiger"])
+        # An item a freeze revision removed is shown blocked, with its run.
+        removed = [
+            r for r in render.THALES_PORT["removed"] if r["target"] == "summit_titlis"
+        ]
+        if removed:
+            self.assertIn(
+                f"Blocked by freeze revision {removed[0]['revision']}:</strong> "
+                f"{removed[0]['suite']}/{removed[0]['item']['test']}",
+                index,
+            )
+            self.assertIn(f'<a href="{removed[0]["run"]}">Failing run</a>', index)
         # The regression counts and rate are the regressions' only.
         data = render.view(self.history(), self.reference(), generated_at=NOW)
         self.assertEqual(data["tier2"]["card"]["planned"], 3)
