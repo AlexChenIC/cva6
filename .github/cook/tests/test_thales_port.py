@@ -686,7 +686,8 @@ class PortAggregateTest(InRoot):
 
     def test_each_kind_is_checked_from_its_own_artifact(self):
         plan = matrix("tier2", "none", self.TARGET, self.TARGET)
-        (entry,) = plan["include"]
+        self.assertEqual(len(plan["include"]), 1)
+        entry = plan["include"][0]
         artifacts = self.fresh()
         summaries = self.summaries()
         self.write(artifacts, entry, summaries)
@@ -717,7 +718,8 @@ class PortAggregateTest(InRoot):
 
     def test_regression_runs_keep_schema_4(self):
         plan = matrix("tier2", "none", self.TARGET)
-        (entry,) = plan["include"]
+        self.assertEqual(len(plan["include"]), 1)
+        entry = plan["include"][0]
         artifacts = self.fresh()
         self.write(artifacts, entry, self.summaries())
         result = rs.aggregate(plan, artifacts, "success", SHA, (7, 1))
