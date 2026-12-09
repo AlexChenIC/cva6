@@ -1,5 +1,26 @@
 [
   {
+    "id": 48251934731,
+    "source": "github-actions",
+    "simulator": "verilator",
+    "run_number": 244,
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/48251934731",
+    "head_branch": "master",
+    "head_sha": "2fc732b4",
+    "event": "schedule",
+    "created_at": "2026-12-09T07:25:52Z",
+    "updated_at": "2026-12-09T07:40:14Z",
+    "run_started_at": "2026-12-09T07:25:52Z",
+    "duration_seconds": 862,
+    "total_jobs": 0,
+    "passed_jobs": 0,
+    "failed_jobs": 0,
+    "skipped_jobs": 0,
+    "jobs": []
+  },
+  {
     "id": 48015349164,
     "source": "github-actions",
     "simulator": "verilator",
