@@ -1,0 +1,44 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# The evidence of one tier profile, uploaded by Tier 1 and Tier 2 alike: the
+# one list of what an artifact keeps. Call it with `if: always()`, so that a
+# failed run keeps its evidence too.
+name: Upload Cook tier evidence
+description: Upload the reports, diagnostics and native tandem YAML of one profile
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  retention-days:
+    description: Days the artifact is kept
+    default: "14"
+outputs:
+  artifact-url:
+    description: URL of the uploaded artifact
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@v4
+      id: upload
+      # Also when an earlier step of the job failed.
+      if: always()
+      with:
+        name: ${{ inputs.name }}
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error
+        # Keep reports and diagnostics without archiving complete build directories.
+        # Native tandem YAML needs its own pattern; spike_dasm.log is a trace.
+        path: |
+          ci-results/
+          artifacts/reports/pipeline_report.html
+          artifacts/reports/pipeline_report.yml
+          config/target/*/spike.yaml
+          build/**/cook_report.yml
+          build/**/cook_manifest.yml
+          build/**/*.log
+          build/**/testharness.log.yaml
+          build/**/compilation.command
+          build/**/Flist.live
+          build/**/verilator.version
+          !build/**/spike_dasm.log

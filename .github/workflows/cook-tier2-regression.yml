@@ -1,0 +1,252 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# ================================================================================
+# OpenHW CVA6 CI - Tier 2: Bounded Extended Verilator Regression
+# ================================================================================
+#
+# PURPOSE:
+#   Run more upstream tests on the Tier 1 targets, in the same modes, with the
+#   same Cook recipes, runner, unified reports and evidence gate as Tier 1.
+#   RV32 targets keep live Spike tandem; RV64 stays self-checking.
+#
+# TRIGGER POLICY:
+#   workflow_dispatch -> Manual run of all Tier 2 profiles, or of a subset to
+#                        localize a problem (input: profiles).
+#   workflow_call     -> Run by a scheduler, for example a nightly workflow on
+#                        the default branch, on the ref it names.
+#   There is no pull_request, push or schedule trigger: Tier 2 never delays PR
+#   feedback, and a nightly run is a separate workflow that calls this one.
+#   A run is never cancelled by a newer one and never retried automatically.
+#
+# COVERED CONFIGURATIONS AND TESTS:
+#   .github/cook/prepare_testlists.py -> REGRESSION_CONFIG.tiers.tier2: one
+#   profile per Tier 1 target, its Tier 1 suites plus more upstream tests.
+#
+# RESULTS:
+#   tier2-regression-<target> -> Same evidence as the Tier 1 artifacts, with
+#     ci-results/regression-summary.json, the verdict of the evidence gate.
+#   tier2-run-summary -> Planned matrix against the summaries actually present,
+#     each of the commit the plan froze and of this run; the run's one
+#     machine-readable verdict. The launcher (the commit of the workflow and of
+#     the event) and the DUT (the commit tested) are recorded separately.
+# ================================================================================
+
+name: cook-tier2-regression
+run-name: Cook Tier 2 (${{ inputs.trigger || github.event_name }}) ${{ inputs.profiles || 'all profiles' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: Comma-separated Tier 2 profiles, empty for all of them
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to test, empty for the calling commit
+        type: string
+        default: ""
+      profiles:
+        description: Comma-separated Tier 2 profiles, empty for all of them
+        type: string
+        default: ""
+      trigger:
+        description: Label recorded in the evidence, for example nightly
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: cook-tier2-${{ inputs.ref || github.ref }}-${{ inputs.profiles || 'all' }}
+  cancel-in-progress: false
+env:
+  NUM_JOBS: "2"
+  NO_COLOR: "1"
+  TERM: dumb
+jobs:
+  plan:
+    name: Plan Tier 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check the test registry and the evidence checks
+        run: |
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          python3 -m unittest discover -s .github/cook/tests
+      - name: Plan the matrix
+        id: plan
+        env:
+          PROFILES: ${{ inputs.profiles }}
+        run: |
+          set -euo pipefail
+          # Every matrix job tests this commit, even if the ref moves meanwhile.
+          sha=$(git rev-parse HEAD)
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No full commit SHA to test: $sha"
+            exit 1
+          fi
+          matrix=$(python3 .github/cook/prepare_testlists.py matrix --tier tier2 --profiles "$PROFILES")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          # shellcheck disable=SC2016 # Markdown backticks, not expansions.
+          printf 'DUT SHA: `%s`\n\nMatrix: `%s`\n' "$sha" "$matrix" >> "$GITHUB_STEP_SUMMARY"
+
+  execute:
+    name: ${{ matrix.core }} / ${{ matrix.mode }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    # Cold tool builds take about 31 min; live lrsc alone takes minutes.
+    timeout-minutes: 150
+    env:
+      ARTIFACT_NAME: ${{ matrix.artifact }}
+      EXPECT_SHA: &dut_sha ${{ needs.plan.outputs.sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      # ============================================================
+      # Step 1: Prepare source, verification dependencies and tools
+      # ============================================================
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          submodules: recursive
+          persist-credentials: false
+      # Record the checkout, install Cook, prepare dependencies and tools.
+      - name: Prepare source, Cook and tools
+        uses: ./.github/cook/prepare-job
+
+      # ============================================================
+      # Step 2: Run the selected regression through Cook
+      # ============================================================
+      - name: Run selected tests
+        id: regression
+        env:
+          CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
+          PROFILE: ${{ matrix.profile }}
+          TANDEM_STACK_KIB: "262144"
+        run: |
+          set -e -o pipefail
+          # Use the profile's mode for both tool metadata and the Cook runner.
+          tandem_enabled=$(PYTHONPATH=.github/cook python3 -c 'import os; from prepare_testlists import REGRESSION_CONFIG; print(REGRESSION_CONFIG["profiles"][os.environ["PROFILE"]]["tandem_enabled"])')
+          tandem_args=()
+          if [[ "$tandem_enabled" == True ]]; then
+            tandem_args+=(--tandem-enabled)
+          fi
+          python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" "${tandem_args[@]}"
+          python3 .github/cook/run-tier-regression.py --profile "$PROFILE" --expect-target "${{ matrix.core }}"
+
+      # ============================================================
+      # Step 3: Generate reports, upload and check the evidence, even on failure
+      # ============================================================
+      - name: Render unified Cook reports
+        if: always()
+        env:
+          CI_PIPELINE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          CI_PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CI_PIPELINE_SOURCE: ${{ github.event_name }}
+          CI_COMMIT_REF_NAME: ${{ inputs.ref || github.ref_name }}
+        run: |
+          export CI_COMMIT_SHA="$(git rev-parse HEAD)"
+          export CI_COMMIT_MESSAGE="$(git log -1 --format=%s)"
+          export CI_COMMIT_AUTHOR="$(git log -1 --format='%an <%ae>')"
+          python3 cook.py merge-reports --quiet
+          python3 cook.py report-html --quiet
+      - name: Summarize evidence
+        if: always()
+        env:
+          PROFILE: ${{ matrix.profile }}
+          CORE: ${{ matrix.core }}
+          REGRESSION_STATUS: ${{ steps.regression.outcome }}
+          TIER_TRIGGER: ${{ inputs.trigger || github.event_name }}
+          # The commit the plan froze, which this job checked out.
+          EXPECT_SHA: *dut_sha
+          DUT_REF: ${{ inputs.ref || github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The evidence must be of the commit this job had to test.
+          python3 .github/cook/regression_summary.py summarize --profile "$PROFILE" \
+            --expect-target "$CORE" --regression-outcome "$REGRESSION_STATUS" \
+            --expect-sha "$EXPECT_SHA"
+      - name: Upload available evidence, including failures
+        id: evidence
+        if: always()
+        uses: ./.github/cook/upload-evidence
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          retention-days: 14
+      - name: Check evidence
+        if: always()
+        env:
+          PROFILE: ${{ matrix.profile }}
+          CORE: ${{ matrix.core }}
+          ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          python3 .github/cook/regression_summary.py gate \
+            --expect-profile "$PROFILE" --expect-target "$CORE" --expect-sha "$EXPECT_SHA" \
+            --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
+
+  aggregate:
+    name: Tier 2 evidence
+    needs: [plan, execute]
+    # A failed, cancelled or skipped matrix job is reported, never hidden.
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          # The registry and the testlists it selects from, to re-derive the plan.
+          sparse-checkout: |
+            .github/cook
+            verif/tests
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Download the profile artifacts
+        # A missing artifact is reported by the next step, as a missing profile.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tier2-regression-*
+          path: tier2-artifacts
+      - name: Check every planned profile
+        if: always()
+        env:
+          PLAN: ${{ needs.plan.outputs.matrix }}
+          PLAN_SHA: ${{ needs.plan.outputs.sha }}
+          EXECUTE_RESULT: ${{ needs.execute.result }}
+          TIER_TRIGGER: ${{ inputs.trigger || github.event_name }}
+          DUT_REF: ${{ inputs.ref || github.ref_name }}
+        run: |
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          mkdir -p tier2-artifacts
+          # Every planned profile must have passed on the commit the plan froze,
+          # in this run and attempt, with the tests the registry plans.
+          python3 .github/cook/regression_summary.py aggregate --plan "$PLAN" \
+            --artifacts tier2-artifacts --execute-result "$EXECUTE_RESULT" \
+            --expect-sha "$PLAN_SHA" --output tier2-run/tier2-run-summary.json
+      - name: Upload the run summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tier2-run-summary
+          retention-days: 90
+          if-no-files-found: error
+          path: tier2-run/

@@ -26,6 +26,11 @@
 # CONFIGURATION AND RESULTS:
 #   .github/cook/prepare_testlists.py -> REGRESSION_CONFIG selects tests/targets.
 #   .github/cook/run-tier-regression.py -> Calls the existing Cook recipes.
+#   .github/cook/regression_summary.py -> Evidence summary and gate: the job
+#     fails unless every planned test passed with the evidence of its mode.
+#   .github/cook/prepare-job, .github/cook/upload-evidence -> Preparation and
+#     evidence upload of a matrix job, the one list of what an artifact keeps.
+#   Tier 2 (.github/workflows/cook-tier2-regression.yml) reuses all of them.
 #   build/**/cook_report.yml -> Per-recipe results and the runner's verdict.
 #   artifacts/reports/pipeline_report.{html,yml} -> Unified Cook reports.
 #   ci-results/ -> Testlists, provenance, command logs, checkout SHA and submodule IDs.
@@ -57,10 +62,12 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       ARTIFACT_NAME: tier1-regression-${{ matrix.core }}
+      EXPECT_SHA: &dut_sha ${{ github.sha }}
     strategy:
       fail-fast: false
       matrix:
-        # All triggers use these entries from REGRESSION_CONFIG.profiles.
+        # All triggers use these entries from REGRESSION_CONFIG.tiers.tier1;
+        # .github/cook/tests checks that they agree.
         include:
           - profile: rv32-scalar
             core: fpga_linux_cv32a6
@@ -79,25 +86,9 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Record source
-        run: |
-          mkdir -p ci-results
-          git rev-parse HEAD > ci-results/source-revision.txt
-          git submodule status --recursive > ci-results/submodules-before.txt
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Install Cook dependencies
-        run: |
-          python3 -m pip install -c .github/cook/constraints.txt -r flows/requirements.txt
-          python3 -m pip freeze > ci-results/python-packages.txt
-      - name: Prepare verification dependencies and submodule patches
-        run: |
-          set -o pipefail
-          env -u CONFIG_DIR python3 cook.py git-dependencies 2>&1 | tee ci-results/prepare-dependencies.log
-          git submodule status --recursive > ci-results/submodules-after.txt
-      - name: Prepare tools
-        uses: ./.github/cook/setup
+      # Record the checkout, install Cook, prepare dependencies and tools.
+      - name: Prepare source, Cook and tools
+        uses: ./.github/cook/prepare-job
 
       # ============================================================
       # Step 2: Run the selected regression through Cook
@@ -119,7 +110,7 @@ jobs:
             tandem_args+=(--tandem-enabled)
           fi
           python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" "${tandem_args[@]}"
-          python3 .github/cook/run-tier-regression.py --profile "$PROFILE"
+          python3 .github/cook/run-tier-regression.py --profile "$PROFILE" --expect-target "${{ matrix.core }}"
 
       # ============================================================
       # Step 3: Generate reports and upload available results, even on failure
@@ -138,113 +129,39 @@ jobs:
           export CI_COMMIT_AUTHOR="$(git log -1 --format='%an <%ae>')"
           python3 cook.py merge-reports --quiet
           python3 cook.py report-html --quiet
-      - name: Upload available evidence, including failures
-        id: evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ARTIFACT_NAME }}
-          retention-days: 14
-          if-no-files-found: error
-          # Keep reports and diagnostics without archiving complete build directories.
-          # Native tandem YAML needs its own pattern; spike_dasm.log is a trace.
-          path: |
-            ci-results/
-            artifacts/reports/pipeline_report.html
-            artifacts/reports/pipeline_report.yml
-            config/target/*/spike.yaml
-            build/**/cook_report.yml
-            build/**/cook_manifest.yml
-            build/**/*.log
-            build/**/testharness.log.yaml
-            build/**/compilation.command
-            build/**/Flist.live
-            build/**/verilator.version
-            !build/**/spike_dasm.log
-
-      - name: Summarize regression results
+      - name: Summarize evidence
         if: always()
         env:
           PROFILE: ${{ matrix.profile }}
-          MODE: ${{ matrix.mode }}
+          CORE: ${{ matrix.core }}
           REGRESSION_STATUS: ${{ steps.regression.outcome }}
+          TIER_TRIGGER: ${{ github.event_name }}
+          # The commit checkout tests: for a pull request, the merge commit.
+          EXPECT_SHA: *dut_sha
+          DUT_REF: ${{ github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The evidence must be of the commit this job had to test.
+          python3 .github/cook/regression_summary.py summarize --profile "$PROFILE" \
+            --expect-target "$CORE" --regression-outcome "$REGRESSION_STATUS" \
+            --expect-sha "$EXPECT_SHA"
+      - name: Upload available evidence, including failures
+        id: evidence
+        if: always()
+        uses: ./.github/cook/upload-evidence
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          retention-days: 14
+
+      - name: Check evidence
+        if: always()
+        env:
+          PROFILE: ${{ matrix.profile }}
+          CORE: ${{ matrix.core }}
           ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          try:
-              import yaml
-          except ImportError:
-              yaml = None
-
-          def read_report(path):
-              if yaml is None:
-                  return {}
-              try:
-                  data = yaml.safe_load(path.read_text())
-                  return data if isinstance(data, dict) else {}
-              except (OSError, yaml.YAMLError):
-                  return {}
-
-          def metric(report, name):
-              return next((m["data"] for m in report.get("metrics", []) if m["name"] == name), {})
-
-          profile = os.environ["PROFILE"]
-          report = read_report(Path("build/tier-regression") / profile / "cook_report.yml")
-          context = report.get("context", {})
-          target = context.get("target", "not recorded")
-          tandem_enabled = context.get("tandem_enabled", os.environ["MODE"] == "live Spike")
-          mode = "live Spike" if tandem_enabled else "self-check"
-          if "tandem_enabled" not in context:
-              mode += " (configured; no run report)"
-          suffix = "_tandem" if tandem_enabled else ""
-          tests = [test for suite in metric(report, "Selected tests").values() for test in suite]
-          rows, results, native = [], [], []
-          for test in tests:
-              path = Path("build") / target / f"simulation/sim_rtl_verilator_testharness{suffix}" / test
-              result = read_report(path / "cook_report.yml")
-              tandem = metric(result, "Tandem report")
-              status = result.get("status", "no report")
-              results.append(result)
-              native.append(tandem)
-              compared = tandem.get("instr_count")
-              mismatches = tandem.get("mismatches_count")
-              end = tandem.get("exit_cause") or "—"
-              if tandem_enabled:
-                  rows.append(f"| {test} | {status} | {compared if compared is not None else '—'} | "
-                              f"{mismatches if mismatches is not None else '—'} | {end} |")
-              else:
-                  rows.append(f"| {test} | {status} |")
-
-          passed = sum(result.get("status") == "pass" for result in results)
-          missing = sum(not result for result in results)
-          cook = f"{passed}/{len(tests)} passed" if results and missing < len(tests) else "unavailable"
-          if missing and missing < len(tests):
-              cook += f"; {missing} no report"
-
-          def total(field):
-              values = [data.get(field) for data in native]
-              return str(sum(values)) if values and all(type(value) is int for value in values) else "unavailable"
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              columns = "| Mode | Regression | Cook tests |"
-              separator = "|---|---|---|"
-              values = f"| {mode} | {os.environ.get('REGRESSION_STATUS') or 'not recorded'} | {cook} |"
-              if tandem_enabled:
-                  columns += " Spike comparisons | Mismatches |"
-                  separator += "---:|---:|"
-                  values += f" {total('instr_count')} | {total('mismatches_count')} |"
-              summary.write(f"{columns}\n{separator}\n{values}\n\n")
-              artifact = os.environ.get("ARTIFACT_URL")
-              summary.write(f"[Download artifact: {os.environ['ARTIFACT_NAME']}]({artifact})\n\n" if artifact else "Artifact unavailable; see the upload step.\n\n")
-              if tests:
-                  summary.write(f"<details>\n<summary>Testcases ({len(tests)})</summary>\n\n")
-                  if tandem_enabled:
-                      summary.write("| Testcase | Cook | Spike comparisons | Mismatches | Tandem end |\n")
-                      summary.write("|---|---|---:|---:|---|\n")
-                  else:
-                      summary.write("| Testcase | Cook self-check |\n|---|---|\n")
-                  summary.write("\n".join(rows) + "\n\n</details>\n")
-          PY
+          python3 .github/cook/regression_summary.py gate \
+            --expect-profile "$PROFILE" --expect-target "$CORE" --expect-sha "$EXPECT_SHA" \
+            --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
