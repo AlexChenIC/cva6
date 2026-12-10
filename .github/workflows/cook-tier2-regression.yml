@@ -82,7 +82,7 @@ jobs:
           python-version: "3.12"
       - name: Check the test registry and the evidence checks
         run: |
-          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml jinja2
           python3 -m unittest discover -s .github/cook/tests
       - name: Plan the matrix
         id: plan

@@ -1,0 +1,88 @@
+{% extends "base.html.j2" %}
+{% from "macros.html.j2" import badge, evidence, results_table, group_line, group_table %}
+{% block title %}{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}.{{ run.attempt }} · CVA6 Github Action Tier CI Dashboard{% endblock %}
+{% block home %}../index.html{% endblock %}
+{% block assets %}../{% endblock %}
+{% block body %}
+<main class="page">
+<section class="block">
+  <div class="head-row">
+    <h2>{{ "Tier 1" if run.tier == "tier1" else "Tier 2" }} run {{ run.run_id }}, attempt {{ run.attempt }}</h2>
+    {{ badge(run.status) }}
+  </div>
+  <p class="small"><a href="../index.html">Dashboard</a> · <a href="{{ run.run_id }}-{{ run.attempt }}.json">this record as JSON</a> · <a href="{{ run.url | https }}">GitHub Actions run</a></p>
+  <div class="card"><div class="card-body">
+    <div class="scroll"><table>
+      <tbody>
+        <tr><th>Started</th><td>{{ run.created_at | when }}</td></tr>
+        <tr><th>Trigger</th><td>{{ run.trigger | trigger }} ({{ run.event }}){% if run.rerun %}, rerun: attempt {{ run.attempt }} of a scheduled run, not a window of its own{% endif %}{% if run.matrix == "subset" %}, subset of the matrix{% endif %}</td></tr>
+        <tr><th>Workflow</th><td>{{ run.workflow }} on {{ run.branch }}</td></tr>
+        <tr><th>Tested commit (DUT)</th><td>{% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha }}</code></a>{% else %}not proven{% endif %}</td></tr>
+        {% if run.planned_sha %}<tr><th>Planned commit</th><td><code>{{ run.planned_sha }}</code> <span class="small">(the commit the plan of the run froze)</span></td></tr>{% endif %}
+        {% if run.launcher and run.launcher.workflow_ref %}<tr><th>Launcher</th><td><code>{{ run.launcher.workflow_ref }}</code></td></tr>{% endif %}
+        <tr><th>Workflow commit</th><td><a href="{{ run | commit_url("head_sha") | https }}"><code>{{ run.head_sha or "-" }}</code></a> <span class="small">(the commit of the workflow run; for a scheduled launcher it is not the tested commit)</span></td></tr>
+        <tr><th>Run conclusion</th><td>{{ run.conclusion }}{% if run.aggregate %} · run summary {{ badge(run.aggregate.verdict) }}{% if run.aggregate.url %} (<a href="{{ run.aggregate.url | https }}">artifact</a>){% endif %}{% endif %}</td></tr>
+        <tr><th>Time</th><td>{{ run.runner_seconds | minutes }} of runner time over the target jobs · {{ run | wall_seconds | minutes }} wall clock</td></tr>
+      </tbody>
+    </table></div>
+    {% for problem in run.problems or [] %}<div class="note">{{ problem }}</div>{% endfor %}
+    {% if run.aggregate and run.aggregate.reasons %}<div class="note">Run summary: {{ run.aggregate.reasons | join("; ") }}</div>{% endif %}
+  </div></div>
+</section>
+
+{% set groups = run | groups %}
+{% if run.tier == "tier2" %}
+<section class="block">
+  <h2>Groups</h2>
+  <div class="card"><div class="card-body">
+    {% for g in groups %}
+    <details class="group"{% if g.key != "base" and g.selected %} open{% endif %}>
+      <summary><strong>{{ g.label }}</strong> · {{ group_line(g) }}</summary>
+      <div class="group-body">
+      {% if g.key == "base" %}<p class="small">The base regression, target by target, is below.</p>
+      {% elif g.selected %}{{ group_table(g) }}
+      {% else %}<p class="small">This run did not plan this group.</p>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div></div>
+</section>
+{% endif %}
+
+<section class="block">
+  <h2>Targets</h2>
+  <div class="card"><div class="card-body">{{ results_table(run, "../") }}</div></div>
+</section>
+
+{% for result in run.results %}
+<section class="block" id="{{ result.target | anchor }}">
+  <div class="head-row"><h2>{{ result.target }} · {{ result.mode }}</h2>{{ badge(result.status) }}</div>
+  <div class="card"><div class="card-body">
+    <p>{{ evidence(result) }}</p>
+    <p class="small">
+      job {{ result.seconds | duration }} · <a href="{{ result.job_url | https }}">job log</a>
+      {% if result.artifact %} · <a href="{{ result.artifact.url | https }}">artifact {{ result.artifact.name }}</a> (Cook pipeline report, logs{% if result.tandem %}, native tandem YAML{% endif %}){% if result.artifact.digest %} · <code>{{ result.artifact.digest }}</code>{% endif %}{% endif %}
+      {% if result.tools %} · tools: {{ result.tools.gcc or "GCC unknown" }}; {{ result.tools.verilator or "Verilator unknown" }}{% endif %}
+      {% if result.evidence_version == 1 %} · checked by evidence gate v1, before the native tandem YAML cross-check and the unified Cook report check{% elif result.evidence_version == 2 %} · checked by evidence gate v2, before the unified Cook report check{% endif %}
+      {% if result.cook_jobs %} · Cook jobs {{ result.cook_jobs.passed }}/{{ result.cook_jobs.total }} (compilations and runs){% endif %}
+    </p>
+    {% if result.reasons %}<div class="note">{{ result.reasons | join("; ") }}</div>{% endif %}
+    {% if result.cases is not none %}
+    <div class="scroll"><table class="wide">
+      <thead><tr><th>Suite</th><th>Test</th><th>Basis</th><th>ISA</th><th>Result</th><th class="num">Compared</th><th class="num">Mismatches</th><th>End</th><th class="num">Time</th><th>Why not PASS</th></tr></thead>
+      <tbody>
+      {% for case in result.cases %}
+      <tr><td>{{ case.suite }}</td><td>{{ case.test }}</td><td>{{ case.basis or "-" }}</td><td>{{ case.march or "-" }}</td><td>{{ badge(case.verdict) }}</td>
+        <td class="num">{{ case.compared | number if result.tandem else "N/A" }}</td><td class="num">{{ case.mismatches | number if result.tandem else "N/A" }}</td>
+        <td>{{ case.end or "-" }}</td><td class="num">{{ case.seconds | duration }}</td><td class="why">{{ (case.reasons or []) | join("; ") or "-" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </div></div>
+</section>
+{% else %}
+<section class="block"><div class="note">This run has no matrix job.</div></section>
+{% endfor %}
+</main>
+{% endblock %}

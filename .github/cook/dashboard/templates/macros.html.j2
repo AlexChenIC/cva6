@@ -1,0 +1,150 @@
+{% macro badge(status) %}<span class="badge {{ status }}">{{ status }}</span>{% endmacro %}
+
+{% macro run_name(run) %}#{{ run.run_id }}{% if run.attempt > 1 %}.{{ run.attempt }}{% endif %}{% endmacro %}
+
+{% macro outcome_badge(o) %}<span class="badge o-{{ o }}">{{ outcomes[o] }}</span>{% endmacro %}
+
+{# The state of a group of a run, and its counts against its own plan only. #}
+{% macro group_line(g, brief=False) %}
+{% if not g.selected %}<span class="gstate unselected">not selected</span> <span class="small">in this run: no count</span>
+{%- else %}<span class="gstate {{ g.state }}">{{ {"pass": "pass", "fail": "fail", "not-run": "not executed", "incomplete": "incomplete", "cancelled": "cancelled"}[g.state] }}</span>
+{% if g.state == "pass" %} {{ g.passed | number }}/{{ g.planned | number }} passed
+{%- elif brief and not g.executed %} {{ g.executed | number }}/{{ g.planned | number }} executed
+{%- else %} {{ g.executed | number }}/{{ g.planned | number }} executed · {{ g.passed | number }} passed · {{ g.failed | number }} failed after execution{% if g.unproven %} · {{ g.unproven | number }} without complete evidence{% endif %}
+{%- endif %} · {{ g.targets }} target{{ "" if g.targets == 1 else "s" }}{% if not g.plan_known %} (no plan in this record){% endif %}
+{%- if g.uncounted %} · {{ g.uncounted }} without a readable plan, not counted{% endif %}
+{%- if g.unlisted %} · {{ g.unlisted | length }} planned but never listed{% endif %}
+{%- if g.cause and not brief %}<span class="cause">: {{ g.cause }}</span>{% endif %}
+{%- endif %}
+{% endmacro %}
+
+{# The results of a group of a run of an earlier implementation, by target. #}
+{% macro group_table(g) %}
+{% if g.rows %}
+<div class="legend"><span>Legend:</span>{% for o in g.legend %}<span>{{ outcome_badge(o) }}</span>{% endfor %}</div>
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Target</th><th>Outcome</th><th class="num">Executed / planned</th><th class="num">Passed</th><th class="num">Failed</th><th>Job</th><th>Evidence</th><th>First reason</th><th>Name</th></tr></thead>
+  <tbody>
+  {% for row in g.rows %}{% set r = row.result %}
+  <tr><td>{{ r.target }}</td><td>{{ outcome_badge(row.outcome) }}</td>
+    <td class="num">{% if r.planned is not none %}{{ r.executed | number }}/{{ r.planned | number }}{% else %}-{% endif %}</td><td class="num">{{ r.passed | number }}</td><td class="num">{{ r.failed | number }}</td>
+    <td>{% if r.job_url %}<a href="{{ r.job_url | https }}">{{ r.job_conclusion or "job" }}</a>{% else %}-{% endif %}</td>
+    <td>{% if r.artifact %}<a href="{{ r.artifact.url | https }}">{{ r.artifact.name }}</a>{% else %}-{% endif %}</td>
+    <td class="reason">{{ (r.reasons or ["-"])[0] }}{% if r.reasons | length > 1 %} <span class="small">(+{{ r.reasons | length - 1 }})</span>{% endif %}</td>
+    <td class="reason">{% if row.name %}{{ row.name }}{% if row.derived %}<span class="small"> (derived)</span>{% endif %}{% else %}-{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endmacro %}
+
+{% macro evidence(result) %}
+{% if result.planned is not none %}
+{{ result.passed }}/{{ result.planned }} tests passed ({{ result.executed }} executed, {{ result.failed }} failed{% if result.unproven %}, {{ result.unproven }} without complete evidence{% endif %}{% if result.missing %}, {{ result.missing }} missing{% endif %})
+{%- if result.tandem %} · {{ result.compared | number }} instructions compared with Spike · {{ result.mismatches | number }} mismatches
+{%- else %} · tandem N/A (self-check)
+{%- endif %}
+{% else %}
+no readable evidence
+{% endif %}
+{% endmacro %}
+
+{# The facts of one run on a summary card, as the earlier dashboard listed
+   branch, jobs and duration: three short lines, then what did not pass. #}
+{% macro run_facts(c) %}
+{% set run = c.run %}
+<div class="facts">
+  <div><strong>Run:</strong> <a href="{{ run | permalink }}.html">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}</div>
+  <div><strong>{{ "Base regression" if run.tier == "tier2" else "Tests" }}:</strong> {{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
+  {% for g in c.groups if g.key != "base" and g.selected %}<div><strong>{{ g.label }}:</strong> {{ group_line(g, brief=True) }}</div>{% endfor %}
+  <div><strong>Tested commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% elif run.planned_sha %}not proven (planned <code>{{ run.planned_sha | short }}</code>){% else %}not proven{% endif %} · {{ run.workflow | replace(".github/workflows/", "") }}@{{ run.branch or "-" }}</div>
+</div>
+{{ not_passing(c) }}
+{% endmacro %}
+
+{% macro not_passing(c) %}
+{% if c.bad or c.run.problems %}
+<ul class="bad">
+  {% for b in c.bad %}<li><span class="txt {{ b.status }}">{{ b.status }}</span> {{ b.target }}{% if b.count %} {{ b.count }}{% endif %}{% if b.reason %}: {{ b.reason }}{% endif %}</li>{% endfor %}
+  {% for problem in c.run.problems[:2] %}<li><span class="txt {{ c.run.status }}">run</span> {{ problem }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{% macro pending_note(p) %}
+<div class="note">Run <a href="{{ p.url | https }}">#{{ p.run_id }}</a> ({{ p.trigger | trigger }}, {{ p.conclusion or "completed" }}) finished; its evidence is not readable yet, so it is not shown until a later build reads it.</div>
+{% endmacro %}
+
+{# Per-target results of one run, as in the run history and the run page. #}
+{% macro results_table(run, base="") %}
+<div class="scroll"><table class="wide">
+  <thead><tr><th>Target</th><th>Mode</th><th>Status</th><th class="num">Passed / planned</th><th class="num">Failed</th><th class="num">Unproven</th><th class="num">Missing</th><th class="num">Compared</th><th class="num">Mismatches</th><th>Job</th><th>Evidence</th><th>Why not PASS</th></tr></thead>
+  <tbody>
+  {% for result in run.results %}
+  <tr>
+    <td><a href="{{ base }}{{ run | permalink }}.html#{{ result.target | anchor }}">{{ result.target }}</a></td>
+    <td>{{ result.mode }}</td>
+    <td>{{ badge(result.status) }}</td>
+    <td class="num">{% if result.planned is not none %}{{ result.passed }}/{{ result.planned }}{% else %}-{% endif %}</td>
+    <td class="num">{{ result.failed | number }}</td>
+    <td class="num">{{ result.unproven | number }}</td>
+    <td class="num">{{ result.missing | number }}</td>
+    <td class="num">{{ result.compared | number if result.tandem else "N/A" }}</td>
+    <td class="num">{{ result.mismatches | number if result.tandem else "N/A" }}</td>
+    <td><a href="{{ result.job_url | https }}">{{ result.seconds | duration }}</a></td>
+    <td>{% if result.artifact %}<a href="{{ result.artifact.url | https }}">{{ result.artifact.name }}</a>{% else %}-{% endif %}</td>
+    <td class="why">{{ result.reasons | join("; ") or "-" }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="12">This run has no matrix job.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{# One trend chart from render.trend_chart(). Every point is a link to its
+   run page; hovering it, focusing it with the keyboard or tapping it shows
+   the run, its status, its passed/planned tests and its durations. #}
+{% macro trend_chart(c, label) %}
+<svg class="chart chart-{{ c.size }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="group" aria-label="{{ label }}">
+  {% for y, v in c.rate_ticks %}
+  <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"></line>
+  <text x="{{ c.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ v }}%</text>
+  {% endfor %}
+  {% for y, v in c.wall_ticks %}
+  <text x="{{ c.right + 6 }}" y="{{ y + 4 }}">{{ v | round | int }}</text>
+  {% endfor %}
+  <line class="axis" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"></line>
+  <text x="{{ c.left }}" y="{{ c.height - 4 }}">{{ c.first }}</text>
+  <text x="{{ c.right }}" y="{{ c.height - 4 }}" text-anchor="end">{{ c.last }}</text>
+  {% for f in c.fills %}<polygon class="rate-fill" points="{% for x, y in f %}{{ x }},{{ y }} {% endfor %}"></polygon>{% endfor %}
+  {% for line in c.rate_lines %}<polyline class="rate-line" points="{% for x, y in line %}{{ x }},{{ y }} {% endfor %}"></polyline>{% endfor %}
+  {% for line in c.wall_lines %}<polyline class="wall-line" points="{% for x, y in line %}{{ x }},{{ y }} {% endfor %}"></polyline>{% endfor %}
+  {% for m in c.marks %}
+  {% set p = m.point %}
+  {% set rate = (p.passed ~ "/" ~ p.planned ~ " passed · " ~ (p.rate | round(1)) ~ "%") if p.rate is not none else ("no rate: " ~ p.why) %}
+  {% set times = "wall " ~ (p.record | wall_seconds | minutes) ~ " · runner " ~ (p.runner | minutes) %}
+  {% set head = "#" ~ p.record.run_id ~ "." ~ p.record.attempt %}
+  <a class="p{{ loop.index0 }}" href="{{ p.record | permalink }}.html" aria-label="Run {{ head }}, {{ p.status }}, {{ rate }}, {{ times }}, {{ p.trigger | trigger }}, {{ p.record.created_at | when }}">
+    <title>Run {{ head }} · {{ p.status }} · {{ rate }} · {{ times }} · {{ p.trigger | trigger }} · {{ p.record.created_at | when }}</title>
+    {% if m.rate_y is not none %}
+    <circle class="mark {{ 'pass' if p.status == 'pass' else ('fail' if p.status == 'fail' else 'other') }}" cx="{{ m.x }}" cy="{{ m.rate_y }}" r="4"></circle>
+    {% else %}
+    <line class="gap-line" x1="{{ m.x }}" x2="{{ m.x }}" y1="{{ c.top }}" y2="{{ c.bottom }}"></line>
+    <circle class="gap-mark" cx="{{ m.x }}" cy="{{ m.gap_y }}" r="4"></circle>
+    {% endif %}
+    {% if m.wall_y is not none %}<circle class="wall-mark" cx="{{ m.x }}" cy="{{ m.wall_y }}" r="3"></circle>{% endif %}
+    <circle class="hit" cx="{{ m.x }}" cy="{{ m.rate_y if m.rate_y is not none else m.gap_y }}" r="11"></circle>
+  </a>
+  {% endfor %}
+  {# Details of the point hovered, focused or tapped: drawn last, over the lines. #}
+  {% for m in c.marks %}
+  {% set p = m.point %}
+  {% set rate = (p.passed ~ "/" ~ p.planned ~ " passed · " ~ (p.rate | round(1)) ~ "%") if p.rate is not none else ("no rate: " ~ p.why) %}
+  <g class="tip t{{ loop.index0 }}" aria-hidden="true">
+    <rect x="{{ m.tip_x }}" y="{{ m.tip_y }}" width="{{ tip.width }}" height="{{ tip.height }}" rx="4"></rect>
+    <text x="{{ m.tip_x + 8 }}" y="{{ m.tip_y + 16 }}"><tspan class="head">#{{ p.record.run_id }}.{{ p.record.attempt }} · {{ p.status | upper }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">{{ rate | truncate(32, True, "…", 0) }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">wall {{ p.record | wall_seconds | minutes }} · runner {{ p.runner | minutes }}</tspan><tspan x="{{ m.tip_x + 8 }}" dy="14">{{ p.trigger | trigger }} · {{ p.record.created_at | when }}</tspan></text>
+  </g>
+  {% endfor %}
+</svg>
+{% endmacro %}

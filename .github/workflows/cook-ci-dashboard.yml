@@ -1,0 +1,187 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# ================================================================================
+# OpenHW CVA6 CI - Cook CI dashboard site
+# ================================================================================
+#
+# PURPOSE:
+#   Build a static site: three summary cards, Tier 1, Tier 2 and Thales
+#   Reference, then a coverage matrix, recent trends and the run history, from
+#   the evidence summaries of completed tier runs and from the public data of
+#   the Thales GitLab CI dashboard.
+#
+# TRIGGER POLICY:
+#   workflow_dispatch -> Build the site from the sources given.
+#   workflow_call     -> Build it for a publisher, which may keep the history
+#                        on a branch of its repository (history-branch) and
+#                        name the run its publication is for (expected-run).
+#   It never deploys and never writes: the cook-ci-site artifact is the whole
+#   output. Where and whether to publish it, and to keep its data/history.json
+#   on a branch, is the repository maintainers' choice.
+#
+# SAFETY:
+#   history-branch: the history is read at one commit (output history-base,
+#   or "none" when the branch does not exist, in a repository that can be
+#   read). Any other failure to read it fails this workflow, so that a
+#   publisher never replaces a history it could not read.
+#   The new history must keep every earlier record unchanged and, with
+#   expected-run, hold that run with its real conclusion; otherwise this
+#   workflow fails and nothing should be published. A failed run is
+#   published as failed. The Thales reference never fails the build.
+#
+# PERMISSIONS:
+#   Read-only. The token lists runs and downloads their artifacts; only the
+#   evidence summaries of each artifact are read, in memory.
+# ================================================================================
+
+name: cook-ci-dashboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: Space-separated tier1|tier2:.github/workflows/FILE.yml[@BRANCH]
+        type: string
+        default: >-
+          tier1:.github/workflows/cook-tier-ci-regression.yml@main
+          tier2:.github/workflows/cook-tier2-regression.yml@main
+      history-branch:
+        description: Branch whose data/history.json holds the history so far
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        description: Ref of the dashboard code, empty for the calling commit
+        type: string
+        default: ""
+      sources:
+        description: Space-separated tier1|tier2:.github/workflows/FILE.yml[@BRANCH]
+        type: string
+        required: true
+      since:
+        description: Ignore runs created before this date (YYYY-MM-DD)
+        type: string
+        default: ""
+      history-branch:
+        description: Branch whose data/history.json holds the history so far
+        type: string
+        default: ""
+      expected-run:
+        description: RUN_ID.ATTEMPT the new history must hold, e.g. a finished nightly
+        type: string
+        default: ""
+      expected-conclusion:
+        description: GitHub conclusion of the expected run
+        type: string
+        default: ""
+    outputs:
+      history-base:
+        description: Commit of history-branch the history was read at, or none
+        value: ${{ jobs.site.outputs.history-base }}
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: cook-ci-dashboard-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  site:
+    name: Build the dashboard site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      history-base: ${{ steps.seed.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          # What the dashboard reads: its code and the test registry, the
+          # testlists, the ISA of each target and the OpenHW logo.
+          sparse-checkout: |
+            .github/cook
+            verif/tests
+            config/target
+            docs/_static
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python3 -m pip install -c .github/cook/constraints.txt pyyaml jinja2
+      - name: Read the history so far
+        id: seed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HISTORY_BRANCH: ${{ inputs.history-branch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dashboard-seed
+          if [[ -z "$HISTORY_BRANCH" ]]; then
+            echo "base=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 .github/cook/dashboard/dashboard.py seed --repository "$REPOSITORY" \
+            --branch "$HISTORY_BRANCH" --output dashboard-seed/history.json \
+            --base-file dashboard-seed/base
+          echo "base=$(cat dashboard-seed/base)" >> "$GITHUB_OUTPUT"
+      - name: Collect completed runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCES: ${{ inputs.sources }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          set -euo pipefail
+          history=dashboard-data/history.json
+          mkdir -p dashboard-data
+          if [[ -f dashboard-seed/history.json ]]; then
+            cp dashboard-seed/history.json "$history"
+          fi
+          args=()
+          for source in $SOURCES; do
+            args+=(--source "$source")
+          done
+          if [[ -n "$SINCE" ]]; then
+            args+=(--since "$SINCE")
+          fi
+          # Fails when a source cannot be listed or a read is refused. Runs
+          # whose evidence is not served yet are left for a later build and
+          # named in pending.json; they are never recorded as missing.
+          python3 .github/cook/dashboard/dashboard.py collect \
+            --repository "$REPOSITORY" --history "$history" "${args[@]}" \
+            --pending dashboard-data/pending.json
+      - name: Check the history to publish
+        env:
+          REPOSITORY: ${{ github.repository }}
+          EXPECTED_RUN: ${{ inputs.expected-run }}
+          EXPECTED_CONCLUSION: ${{ inputs.expected-conclusion }}
+        run: |
+          set -euo pipefail
+          args=(--repository "$REPOSITORY" --new dashboard-data/history.json)
+          if [[ -f dashboard-seed/history.json ]]; then
+            args+=(--previous dashboard-seed/history.json)
+          fi
+          if [[ -n "$EXPECTED_RUN" ]]; then
+            args+=(--expect-run "$EXPECTED_RUN" --expect-conclusion "$EXPECTED_CONCLUSION")
+          fi
+          python3 .github/cook/dashboard/dashboard.py check-history "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Read the Thales reference
+        run: python3 .github/cook/dashboard/dashboard.py thales --output dashboard-data/thales.json
+      - name: Render the site
+        run: |
+          python3 .github/cook/dashboard/dashboard.py render \
+            --history dashboard-data/history.json \
+            --thales dashboard-data/thales.json \
+            --pending dashboard-data/pending.json --output site
+          printf 'Runs in the history: %s\n' \
+            "$(python3 -c 'import json; print(len(json.load(open("site/data/history.json"))["runs"]))')" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the site
+        uses: actions/upload-artifact@v4
+        with:
+          name: cook-ci-site
+          retention-days: 14
+          if-no-files-found: error
+          path: site/
