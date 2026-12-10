@@ -1,12 +1,14 @@
 # Cook CI on GitHub Actions
 
 Verilator TestHarness regressions of CVA6, run with the Cook recipes of
-`cook.py`, in two tiers that share one runner and one evidence gate.
+`cook.py`, in two tiers that share one runner and one evidence gate, plus a
+static dashboard that shows them next to the Thales GitLab CI reference.
 
 | Workflow | Runs on | What it runs |
 |---|---|---|
 | `cook-tier-ci-regression.yml` (Tier 1) | pull requests and pushes to `main`, `workflow_dispatch` | a small selection on each target |
 | `cook-tier2-regression.yml` (Tier 2) | `workflow_dispatch`, `workflow_call` | the Tier 1 tests and more upstream tests, on the same targets |
+| `cook-ci-dashboard.yml` | `workflow_dispatch`, `workflow_call` | builds the dashboard site as an artifact; it never deploys nor writes |
 
 ## Targets and modes
 
@@ -121,7 +123,88 @@ label. Tier 2 has no schedule of its own. Runs are never cancelled by newer
 ones nor retried automatically.
 
 Artifacts: each target's evidence bundle (Cook reports, logs, native tandem
-YAML, regression summary) is kept 14 days and `tier2-run-summary` 90 days.
+YAML, regression summary) is kept 14 days, `tier2-run-summary` 90 days and the
+`cook-ci-site` dashboard build 14 days. The dashboard history keeps the
+figures of every collected run after its artifacts expire.
+
+## The dashboard
+
+`dashboard/dashboard.py` has these steps, which `cook-ci-dashboard.yml` runs
+with read permissions only:
+
+```sh
+GITHUB_TOKEN=... python3 .github/cook/dashboard/dashboard.py collect \
+    --repository OWNER/REPO --history history.json --pending pending.json \
+    --source tier1:.github/workflows/cook-tier-ci-regression.yml@main \
+    --source tier2:.github/workflows/cook-tier2-regression.yml@main
+python3 .github/cook/dashboard/dashboard.py thales --output thales.json
+python3 .github/cook/dashboard/dashboard.py render --history history.json \
+    --thales thales.json --pending pending.json --output site
+```
+
+- `collect` reads the completed runs of the given workflow paths and branches
+  (a workflow that calls Tier 2 with `uses:` is a source too), validates each
+  profile summary with `regression_summary.py` and keeps one record per run
+  attempt. The verdicts are the evidence gate's: the dashboard only combines
+  them with the conclusions GitHub gave the jobs. Each record names the
+  repository, workflow path, run, attempt, event, the tested commit from the
+  evidence and, apart, the launcher; the commit of the workflow run is never
+  taken for the tested one. Collecting again adds nothing.
+- Evidence GitHub does not serve yet is read later, never recorded as
+  missing: the run is named in `--pending` (a note on the page) and recorded
+  once by a later build. A run whose upload step failed, was skipped or did
+  not run is recorded as GitHub ended it. An artifact past its retention is
+  `expired`. A refused read (401, 403) or a source that cannot be listed stops
+  the build.
+- Runs of an earlier implementation (summaries of an older schema, or the
+  jobs of the native Hello and Thales port pilots) are skipped and named,
+  never recorded. Records already in a history, of any earlier version, are
+  read as they are.
+- A run is checked against its plan: the fixed matrix of Tier 1, or the
+  profiles the Tier 2 plan froze (`tier2-run-summary`).
+- `thales` reads the latest pipeline of `main` from the public Thales
+  dashboard data. Only the public report
+  (`https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/`) is linked; no
+  page that needs a sign-in, no log, author or commit title is copied.
+- `render` writes `index.html`, titled "CVA6 Github Action Tier CI Dashboard":
+  - three cards, **Tier 1**, **Tier 2** and **Thales Reference**. Tier 2 shows
+    the latest nightly; without one it says so and names the latest manual run,
+    never in its place;
+  - the test coverage matrix of each tier. For Tier 2 it first gives the
+    verdict of the run (run, attempt, event, tested and planned commit, the
+    reasons), then one group per kind of test the run planned: **Base
+    regression** (targets by test groups, then per test), and, for records
+    that have them, **Native Hello** and **AXI24 Thales Port**. Each group is
+    counted against its own plan only and is never mixed with another. A
+    group the run did not plan is "not selected" and counts nothing.
+    Failed after execution, not executed, ran without complete evidence, no
+    readable evidence, cancelled and not selected are different states. Each
+    target shows its configuration name and mode; a name derived from the
+    configuration files is marked so. Each legend lists only the states its
+    table shows;
+  - the trends of the last 20 full-matrix runs: pass rate and wall clock. A
+    cancelled or incomplete run breaks the line, never 0%. Nightly and manual
+    Tier 2 runs are separate series. Each point links to its run;
+  - the run history, one line per run.
+
+  A later attempt of a scheduled run is a rerun: it is shown, marked so, but
+  the nightly card and trend keep attempt 1, the natural result of that night.
+  The Tier 2 exclusions and the Thales reference are published as data
+  (`data/exclusions.json`, `data/thales.json`), not as a section of the page.
+  Each run has a page and a JSON record under `runs/`. The site has no script,
+  loads nothing from elsewhere and escapes every value.
+
+The history can live in `data/history.json` on a branch:
+
+- `seed` reads it. It starts a new history only when the repository can be
+  read and the branch does not exist; a refused or failed read, a branch
+  without the file or a file that is not a valid history stops the build.
+- `check-history` requires every earlier record unchanged and, for a build
+  started for a run (`expected-run`), that run with the conclusion GitHub gave
+  it. Only a successful full-matrix run may show as passing.
+
+`cook-ci-dashboard.yml` uploads the `cook-ci-site` artifact; it never deploys
+and never writes the branch. Publishing is the repository maintainers' choice.
 
 ## Tests
 
@@ -135,4 +218,6 @@ Cook reports and native tandem YAML: zero comparisons, mismatches, missing,
 malformed or contradictory evidence, cancelled steps, other targets, modes,
 tests, commits, runs, attempts or events, the plan of a run and the unified
 report. They are fixtures: no simulation runs. The Tier 2 plan job runs them
-before any simulation.
+before any simulation. The dashboard tests play collections and renders on
+fake GitHub answers and on records of real runs
+(`tests/data/dashboard-samples.json`).
