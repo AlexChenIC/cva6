@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T03:21:21.895382+00:00",
+  "generated_at": "2026-12-10T19:53:19.923100+00:00",
   "legacy_branch": "jchen/pr3480-legacy-ci-e7-20261009",
   "frozen_source_sha": "e7c272c93dc0db08d030f1ebe7412af8d78dae6b",
   "dashboard_source_sha": "6464894fa0709630c09ea0414691358aec4fa9e7",
@@ -13,7 +13,7 @@
       "original_branch_e7": 1
     },
     "runs_tier2": {
-      "legacy": 16,
+      "legacy": 17,
       "original_branch_e7": 50
     }
   }
