@@ -25,7 +25,9 @@
         <div class="card-title-row"><h3 class="card-title">Tier 2</h3>{{ badge(c.run.status if c else "no nightly") }}</div>
         {% if c %}
         {{ run_facts(c) }}
-        {% for r in tier2.reruns %}<div class="facts">Rerun of this nightly, attempt {{ r.run.attempt }}: <span class="txt {{ r.run.status }}">{{ r.run.status }}</span> · <a href="{{ r.run | permalink }}.html">#{{ r.run.run_id }}.{{ r.run.attempt }}</a> · base regression {{ r.passed }}/{{ r.planned }}. The natural result of this window stays that of attempt {{ c.run.attempt }}.</div>{% endfor %}
+        {% for r in tier2.reruns %}<div class="facts">Rerun of this nightly, attempt {{ r.run.attempt }}: <span class="txt {{ r.run.status }}">{{ r.run.status }}</span> · <a href="{{ r.run | permalink }}.html">#{{ r.run.run_id }}.{{ r.run.attempt }}</a> · base regression {% if r.counted %}{{ r.passed }}/{{ r.planned }}{% else %}not counted{% endif %}. The natural result of this window stays that of attempt {{ c.run.attempt }}.</div>{% endfor %}
+        {% set k = tier2.recorded %}
+        {% if k %}<div class="facts">Latest recorded nightly, for reference only: <span class="txt {{ k.run.status }}">{{ k.run.status }}</span> · <a href="{{ k.run | permalink }}.html">{{ run_name(k.run) }}</a> · {{ k.run.created_at | when }}</div>{% endif %}
         {% if tier2.stale %}<div class="note">{{ tier2.stale }}</div>{% endif %}
         {% if m %}<div class="facts">Newer manual run: <span class="txt {{ m.run.status }}">{{ m.run.status }}</span> · <a href="{{ m.run | permalink }}.html">{{ run_name(m.run) }}</a> · {{ m.passed }}/{{ m.planned }} · {{ m.run.created_at | when }}</div>{% endif %}
         {% elif m %}
@@ -39,7 +41,7 @@
         {% endif %}
         {% for p in tier2.pending %}{{ pending_note(p) }}{% endfor %}
         {% set shown = c or m %}
-        {% if shown %}<div class="actions"><a class="btn" href="{{ shown.run | permalink }}.html">Run details</a><a class="btn" href="{{ shown.run.url | https }}">View on GitHub &rarr;</a></div>{% endif %}
+        {% if shown %}<div class="actions"><a class="btn" href="{{ shown.run | run_href }}">Run details</a><a class="btn" href="{{ shown.run.url | https }}">View on GitHub &rarr;</a></div>{% endif %}
       </div>
     </article>
 
@@ -78,23 +80,32 @@
       {% if grouped %}
       {% set v = m.verdict %}
       <div class="verdict {{ v.status }}">
-        <div class="verdict-head">{{ badge(v.status) }} <strong>Run verdict</strong> · <a href="{{ m.run | permalink }}.html">run {{ m.run.run_id }}, attempt {{ m.run.attempt }}</a> · {{ m.run.trigger | trigger }} ({{ m.run.event }}) · <a href="{{ m.run.url | https }}">Actions run &rarr;</a></div>
-        <div class="small">Tested commit {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% elif m.run.planned_sha %}not proven (planned <code>{{ m.run.planned_sha | short }}</code>){% else %}not proven{% endif %} · {{ m.run.workflow }}@{{ m.run.branch or "-" }} at <code>{{ m.run.head_sha | short }}</code>, the commit of the workflow run, not the tested one</div>
-        {% if v.reasons %}<ul class="reasons">{% for r in v.reasons[:5] %}<li>{{ r }}</li>{% endfor %}{% if v.reasons | length > 5 %}<li><a href="{{ m.run | permalink }}.html">{{ v.reasons | length - 5 }} more reasons on the run page</a></li>{% endif %}</ul>{% endif %}
+        <div class="verdict-head">{{ badge(v.status) }} <strong>Run verdict</strong> · <a href="{{ m.run | run_href }}">run {{ m.run.run_id }}, attempt {{ m.run.attempt }}</a> · {{ m.run.trigger | trigger }} ({{ m.run.event }}) · <a href="{{ m.run.url | https }}">Actions run &rarr;</a></div>
+        {% if m.run.pending %}<div class="small">Evidence not readable yet: GitHub concluded {{ m.run.conclusion or "unknown" }}; the tested commit and the tests are not known until a later build reads it.</div>
+        {% else %}<div class="small">Tested commit {% if m.run.dut_sha %}<a href="{{ m.run | commit_url | https }}"><code>{{ m.run.dut_sha | short }}</code></a>{% elif m.run.planned_sha %}not proven (planned <code>{{ m.run.planned_sha | short }}</code>){% else %}not proven{% endif %} · {{ m.run.workflow }}@{{ m.run.branch or "-" }} at <code>{{ m.run.head_sha | short }}</code>, the commit of the workflow run, not the tested one</div>{% endif %}
+        {% if v.reasons %}<ul class="reasons">{% for r in v.reasons[:5] %}<li>{{ r }}</li>{% endfor %}{% if v.reasons | length > 5 %}<li><a href="{{ m.run | run_href }}">{{ v.reasons | length - 5 }} more reasons on the run page</a></li>{% endif %}</ul>{% endif %}
         {% for r in m.reruns %}<div class="small">Rerun: attempt {{ r.run.attempt }} <span class="txt {{ r.run.status }}">{{ r.run.status }}</span> (<a href="{{ r.run | permalink }}.html">#{{ r.run.run_id }}.{{ r.run.attempt }}</a>); the verdict above stays the natural one of this window.</div>{% endfor %}
+        {% if m.reference %}<div class="small">Earlier full-matrix {{ m.reference.trigger | trigger }} run, for reference only, not this run's result: <a href="{{ m.reference | permalink }}.html">{{ run_name(m.reference) }}</a> <span class="txt {{ m.reference.status }}">{{ m.reference.status }}</span> · {{ m.reference.created_at | when }}</div>{% endif %}
       </div>
       <details class="group" open>
         <summary><strong>{{ m.groups_of_run[0].label }}</strong> · {{ group_line(m.groups_of_run[0]) }}</summary>
         <div class="group-body">
       {% endif %}
+      {% if m.no_plan %}
+      {# The run of the card left no plan: no table, since its rows would
+         count against a plan it never had. #}
+      <p class="stats"><a href="{{ m.run | run_href }}">Run {{ run_name(m.run) }}</a> · {{ m.run.trigger | trigger }} · {{ m.run.created_at | when }} &mdash; {{ (m.run | totals).uncounted_why }}. No test of this run is shown as passed, failed or planned.</p>
+      {% else %}
+      {% set k = m.run | totals if m.run else none %}
       <p class="stats">
         {% if m.run %}
-        <a href="{{ m.run | permalink }}.html">Run {{ run_name(m.run) }}</a> · {{ m.run.trigger | trigger }} · {{ m.run.created_at | when }} · commit {% if m.run.dut_sha %}<code>{{ m.run.dut_sha | short }}</code>{% else %}not proven{% endif %}
-        &mdash; {{ o.rows | length }} targets × {{ o.suites | length }} test groups, {{ o.passed }}/{{ o.planned }} tests passed{% if m.tier == "tier2" and m.run.trigger != "nightly" %} · no nightly yet: the latest manual run{% endif %}
+        <a href="{{ m.run | run_href }}">Run {{ run_name(m.run) }}</a> · {{ m.run.trigger | trigger }} · {{ m.run.created_at | when }} · commit {% if m.run.dut_sha %}<code>{{ m.run.dut_sha | short }}</code>{% else %}not proven{% endif %}
+        &mdash; {{ o.rows | length }} targets × {{ o.suites | length }} test groups, {% if k.counted %}{{ o.passed }}/{{ o.planned }} tests passed{% else %}{{ k.uncounted_why }}{% endif %}{% if m.tier == "tier2" and m.run.trigger != "nightly" %} · no nightly yet: the latest manual run{% endif %}
         {% else %}
         No run of the full {{ m.label }} matrix collected yet: the selection below has no results.
         {% endif %}
       </p>
+      {% if m.reference and not grouped %}<p class="small">Earlier full-matrix run, for reference only, not this run's result: <a href="{{ m.reference | permalink }}.html">{{ run_name(m.reference) }}</a> <span class="txt {{ m.reference.status }}">{{ m.reference.status }}</span> · {{ m.reference.created_at | when }}</p>{% endif %}
       <div class="legend"><span>Legend:</span>
         {% for state in o.legend %}<span><span class="cell {{ state }}">{{ cells[state][0] }}</span>{{ cells[state][1] }}</span>{% endfor %}
       </div>
@@ -129,6 +140,7 @@
           </tbody>
         </table></div>
       </details>
+      {% endif %}
       {% if grouped %}
         </div>
       </details>
@@ -155,7 +167,7 @@
     <div class="card trend{{ ' switch' if many else '' }}">
       {% if many %}{% for s in t.series %}<input type="radio" name="trend-{{ t.tier }}" id="trend-{{ t.tier }}-{{ s.key }}"{% if s.key == t.default %} checked{% endif %}>{% endfor %}{% endif %}
       <div class="card-header">
-        <span>{{ t.label }} · full-matrix runs of the base regression{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}{% if t.reruns %} · {{ t.reruns }} rerun{{ "" if t.reruns == 1 else "s" }} of a nightly not shown: one point per window{% endif %}</span>
+        <span>{{ t.label }} · full-matrix runs of the base regression{% if t.tier == "tier2" %}, and every nightly window, whatever became of it{% endif %}{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}{% if t.reruns %} · {{ t.reruns }} rerun{{ "" if t.reruns == 1 else "s" }} of a nightly not shown: one point per window{% endif %}</span>
         {% if many %}<span class="tabs sm" role="group" aria-label="{{ t.label }} trigger">{% for s in t.series %}<label for="trend-{{ t.tier }}-{{ s.key }}">{{ s.name }} ({{ s.count }})</label>{% endfor %}</span>{% endif %}
       </div>
       {% for s in t.series %}
@@ -179,7 +191,7 @@
               <thead><tr><th>Run</th><th>Trigger</th><th>Status</th><th class="num">Passed / planned</th><th class="num">Pass rate</th><th class="num">Wall clock</th><th class="num">Runner</th><th>Started</th></tr></thead>
               <tbody>
               {% for p in s.points %}
-              <tr><td><a href="{{ p.record | permalink }}.html">#{{ p.record.run_id }}.{{ p.record.attempt }}</a></td><td>{{ p.trigger | trigger }}</td><td>{{ badge(p.status) }}</td><td class="num">{{ p.passed }}/{{ p.planned }}</td><td class="num">{% if p.rate is not none %}{{ p.rate | round(1) }}%{% else %}none ({{ p.why }}){% endif %}</td><td class="num">{{ p.record | wall_seconds | minutes }}</td><td class="num">{{ p.runner | minutes }}</td><td>{{ p.record.created_at | when }}</td></tr>
+              <tr><td><a href="{{ p.record | run_href }}">#{{ p.record.run_id }}.{{ p.record.attempt }}</a></td><td>{{ p.trigger | trigger }}</td><td>{{ badge(p.status) }}</td><td class="num">{% if p.planned is not none %}{{ p.passed }}/{{ p.planned }}{% else %}-{% endif %}</td><td class="num">{% if p.rate is not none %}{{ p.rate | round(1) }}%{% else %}none ({{ p.why }}){% endif %}</td><td class="num">{{ p.record | wall_seconds | minutes }}</td><td class="num">{{ p.runner | minutes }}</td><td>{{ p.record.created_at | when }}</td></tr>
               {% endfor %}
               </tbody>
             </table></div>
@@ -207,7 +219,7 @@
         <span>#{{ run.run_id }}.{{ run.attempt }}</span>
         <span>{{ run.trigger | trigger }}{% if run.rerun %} (rerun){% endif %}{% if run.matrix == "subset" %} (subset){% endif %}</span>
         <code>{{ run.dut_sha | short }}</code>
-        <span>{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}</span>
+        <span>{% if c.counted %}{{ c.passed }}/{{ c.planned }} tests{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% else %}no test count{% endif %}</span>
         <span>{{ run | wall_seconds | minutes }}</span>
         <span class="when">{{ run.created_at | when }}</span>
       </summary>

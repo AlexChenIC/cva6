@@ -150,12 +150,28 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
   repository, workflow path, run, attempt, event, the tested commit from the
   evidence and, apart, the launcher; the commit of the workflow run is never
   taken for the tested one. Collecting again adds nothing.
+- A run lists the artifacts of all its attempts under the same names. Every
+  artifact of a name is read, and only the one whose summary names this run,
+  attempt and event is used, whatever the order of the listing. The Tier 2
+  run summary is bound the same way: a summary of another run, attempt or
+  event, or of none, never lets the run pass, whatever its targets' evidence.
+- GitHub lists a run at its latest attempt. Earlier attempts the history
+  lacks are read from their own jobs and evidence (`/attempts/N`), so a first
+  attempt that failed before a rerun passed is still recorded.
 - Evidence GitHub does not serve yet is read later, never recorded as
   missing: the run is named in `--pending` (a note on the page) and recorded
   once by a later build. A run whose upload step failed, was skipped or did
   not run is recorded as GitHub ended it. An artifact past its retention is
   `expired`. A refused read (401, 403) or a source that cannot be listed stops
   the build.
+- Such a run is found again by every build, even after newer runs push it
+  off the first page of the listing: `collect` reads the listing page after
+  page while its runs are younger than 120 days (the 90-day retention of the
+  run summary and a 30-day margin), at most 30 pages per source. Nothing is
+  kept between builds for this. A run left for later is thus recorded by the
+  first build after its evidence comes, or as `expired` by the first build
+  after its retention; a build in that 30-day margin is needed. A page that
+  cannot be read, or more pages of young runs than that, stops the build.
 - Runs of an earlier implementation (summaries of an older schema, or the
   jobs of the native Hello and Thales port pilots) are skipped and named,
   never recorded. Records already in a history, of any earlier version, are
@@ -169,10 +185,15 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
 - `render` writes `index.html`, titled "CVA6 Github Action Tier CI Dashboard":
   - three cards, **Tier 1**, **Tier 2** and **Thales Reference**. Tier 2 shows
     the latest nightly; without one it says so and names the latest manual run,
-    never in its place;
-  - the test coverage matrix of each tier. For Tier 2 it first gives the
-    verdict of the run (run, attempt, event, tested and planned commit, the
-    reasons), then one group per kind of test the run planned: **Base
+    never in its place. A first attempt of a scheduled run whose evidence is
+    not readable yet still stands for its night: shown as GitHub concluded it
+    (red stays red, otherwise pending), with no test count, never green;
+  - the test coverage matrix of each tier, of the run its card shows, never
+    of another one. A run that left no plan (its plan job failed) shows its
+    failure and reasons and no table: it has no denominator. An earlier
+    full-matrix run is then only named, as a reference. For Tier 2 it first
+    gives the verdict of the run (run, attempt, event, tested and planned
+    commit, the reasons), then one group per kind of test the run planned: **Base
     regression** (targets by test groups, then per test), and, for records
     that have them, **Native Hello** and **AXI24 Thales Port**. Each group is
     counted against its own plan only and is never mixed with another. A
@@ -184,7 +205,9 @@ python3 .github/cook/dashboard/dashboard.py render --history history.json \
     table shows;
   - the trends of the last 20 full-matrix runs: pass rate and wall clock. A
     cancelled or incomplete run breaks the line, never 0%. Nightly and manual
-    Tier 2 runs are separate series. Each point links to its run;
+    Tier 2 runs are separate series; the nightly one has a point for every
+    window, a gap for one without a plan or with its evidence pending. Each
+    point links to its run;
   - the run history, one line per run.
 
   A later attempt of a scheduled run is a rerun: it is shown, marked so, but
@@ -220,4 +243,7 @@ tests, commits, runs, attempts or events, the plan of a run and the unified
 report. They are fixtures: no simulation runs. The Tier 2 plan job runs them
 before any simulation. The dashboard tests play collections and renders on
 fake GitHub answers and on records of real runs
-(`tests/data/dashboard-samples.json`).
+(`tests/data/dashboard-samples.json`), including summaries of another run
+attempt, a first attempt found behind a rerun, a nightly whose plan failed
+and a run pushed off the first page of a paged listing
+(`tests/test_dashboard_windows.py`).

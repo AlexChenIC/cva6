@@ -42,7 +42,7 @@ section.block > h2 { margin-bottom: 1rem; }
 .status-card { border-left: 4px solid var(--skip); }
 .status-card.pass { border-left-color: var(--pass); }
 .status-card.fail { border-left-color: var(--fail); }
-.status-card.incomplete, .status-card.cancelled, .status-card.missing, .status-card.invalid, .status-card.expired, .status-card.timed_out { border-left-color: var(--warn); }
+.status-card.incomplete, .status-card.cancelled, .status-card.missing, .status-card.invalid, .status-card.expired, .status-card.timed_out, .status-card.pending { border-left-color: var(--warn); }
 .card-title-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 .card-title { margin: 0; font-size: 1rem; font-weight: 500; }
 .facts { color: var(--muted); font-size: .8rem; line-height: 1.5; }
@@ -51,11 +51,11 @@ section.block > h2 { margin-bottom: 1rem; }
 .badge { display: inline-block; padding: .35em .65em; border-radius: var(--radius); background: var(--skip); color: #fff; font-size: .75em; font-weight: 700; line-height: 1; text-align: center; text-transform: uppercase; white-space: nowrap; vertical-align: baseline; }
 .badge.pass { background: var(--pass); }
 .badge.fail, .badge.unavailable { background: var(--fail); }
-.badge.incomplete, .badge.unproven, .badge.missing, .badge.invalid, .badge.expired, .badge.stale, .badge.cancelled, .badge.absent, .badge.timed_out { background: var(--warn); color: #000; }
+.badge.incomplete, .badge.unproven, .badge.missing, .badge.invalid, .badge.expired, .badge.stale, .badge.cancelled, .badge.absent, .badge.timed_out, .badge.pending { background: var(--warn); color: #000; }
 .txt { font-weight: 700; text-transform: uppercase; }
 .txt.pass, .txt.available { color: var(--pass); }
 .txt.fail, .txt.unavailable { color: var(--fail); }
-.txt.incomplete, .txt.unproven, .txt.missing, .txt.invalid, .txt.expired, .txt.stale, .txt.cancelled, .txt.timed_out { color: #997404; }
+.txt.incomplete, .txt.unproven, .txt.missing, .txt.invalid, .txt.expired, .txt.stale, .txt.cancelled, .txt.timed_out, .txt.pending { color: #997404; }
 ul.bad { list-style: none; margin: .25rem 0 0; padding: 0; font-size: .8rem; color: var(--muted); }
 ul.bad li { overflow-wrap: anywhere; }
 .note { margin: .5rem 0 0; padding: .25rem .5rem; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-ink); font-size: .8rem; }

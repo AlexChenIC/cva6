@@ -23,6 +23,16 @@ A scheduled run that was run again keeps one record per attempt: the first
 attempt is the natural nightly of its window; a later one is a rerun,
 shown as such and never counted as another window.
 
+The card of a tier, its coverage matrix, the verdict above that matrix and
+their links all show one run attempt: for Tier 2 the natural nightly of the
+latest window, else the latest manual run. That run is never replaced by an
+earlier one that passed: a run whose plan cannot be read shows its failure
+and its reasons, and no count, since it has no denominator to count against.
+A first attempt of a scheduled run whose evidence is not readable yet (left
+for later by the collector) is still the latest window: it is shown as
+pending, with the conclusion GitHub gave it and no count, until a later
+build records it. An earlier full run is named only as a reference.
+
 The Thales reference links only to its public, anonymous report. The
 exclusions and the reference details are kept in the published data
 (data/exclusions.json, data/thales.json), not on the index.
@@ -164,6 +174,66 @@ def permalink(record):
     return f"runs/{run}-{attempt}"
 
 
+def run_href(record):
+    """Where a run is shown: its run page, or, for a run left for later that
+    has no page yet, its GitHub Actions run."""
+    if record.get("pending"):
+        return https(record.get("url"))
+    return f"{permalink(record)}.html"
+
+
+# GitHub conclusions that make a run red, whatever its evidence.
+RED = ("failure", "timed_out", "startup_failure")
+
+
+def waiting(entry):
+    """A run the collector left for later, as the card, the matrix and the
+    trend show it: GitHub's conclusion and no count. Never a history record,
+    never written as a run page."""
+    conclusion = entry.get("conclusion")
+    return shown(
+        {
+            "pending": True,
+            "key": entry.get("key"),
+            "run_id": entry.get("run_id"),
+            "attempt": entry.get("attempt") or 1,
+            "tier": entry.get("tier"),
+            "trigger": entry.get("trigger"),
+            "event": {"nightly": "schedule", "manual": "workflow_dispatch"}.get(
+                entry.get("trigger")
+            ),
+            # Red when GitHub said so; else pending, never passing.
+            "status": "fail" if conclusion in RED else "pending",
+            "conclusion": conclusion,
+            "created_at": entry.get("created_at"),
+            "updated_at": None,
+            "url": entry.get("url"),
+            "results": [],
+            "planned_targets": None,
+            "matrix": "unknown",
+            "problems": [
+                f"GitHub concluded {conclusion or 'unknown'}; its evidence is not"
+                f" readable yet ({entry.get('reason')}): its tests are not counted"
+                " until a later build reads it"
+            ],
+            "dut_sha": None,
+            "workflow": None,
+            "branch": None,
+        }
+    )
+
+
+def no_plan(run):
+    """Whether `run` is a Tier 2 run that left neither a plan that can be read
+    nor a matrix job: it has no denominator to count its tests against."""
+    return (
+        run is not None
+        and run.get("tier") == "tier2"
+        and run.get("planned_targets") is None
+        and not run.get("results")
+    )
+
+
 def anchor(target):
     return "t-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(target))
 
@@ -216,6 +286,7 @@ def shown(record):
     write: no problems, no run summary, no unproven count, no case reasons.
     Results without an evidence version were checked by evidence gate v1."""
     record = copy.deepcopy(record)
+    record.setdefault("pending", False)  # only runs left for later, never a record
     record.setdefault("problems", [])
     record.setdefault("aggregate", None)
     record.setdefault("hello", None)
@@ -349,7 +420,9 @@ def matrix(tier, label, run, columns):
                         "title": f"{target} / {name}: {meaning}. {detail}",
                         "link": (
                             f"{permalink(run)}.html#{anchor(target)}"
-                            if run and state in ("pass", "fail", "unproven", "missing")
+                            if run
+                            and not run.get("pending")
+                            and state in ("pass", "fail", "unproven", "missing")
                             else None
                         ),
                     }
@@ -383,6 +456,23 @@ def trend_point(record, planned_by_target):
     have no rate (`why` says why), never a rate of 0%. A run that ran every
     test and passed none keeps its 0%.
     """
+    if no_plan(record):
+        # No plan to count against: no planned or passed count, never 0/N.
+        return {
+            "record": record,
+            "trigger": record.get("trigger"),
+            "status": record.get("status"),
+            "planned": None,
+            "passed": None,
+            "rate": None,
+            "wall": None,
+            "runner": record.get("runner_seconds"),
+            "why": (
+                "evidence not readable yet"
+                if record.get("pending")
+                else "no plan could be read"
+            ),
+        }
     planned = passed = 0
     why = (
         record.get("status")
@@ -539,10 +629,25 @@ def trend_chart(points, size):
     }
 
 
-def trends(tier, label, runs):
-    """Pass rate and wall clock of the latest runs of the full matrix, oldest
-    first; for Tier 2 the nightly and manual runs are separate series, never
-    joined by a line."""
+def natural(record):
+    "Whether `record` is the natural nightly of a window: not a rerun."
+    return record.get("trigger") == "nightly" and not record["rerun"]
+
+
+def newest_first(records):
+    return sorted(
+        records,
+        key=lambda r: (str(r.get("created_at") or ""), str(r.get("key"))),
+        reverse=True,
+    )
+
+
+def trends(tier, label, runs, waits=()):
+    """Pass rate and wall clock of the latest runs, oldest first. For Tier 2
+    the nightly and manual runs are separate series, never joined by a line:
+    one point per nightly window, whatever became of it (a window whose plan
+    failed, or whose evidence is not readable yet, is a gap, never left out),
+    and the manual runs of the full matrix. Tier 1: its full-matrix runs."""
     profiles = REGRESSION_CONFIG["profiles"]
     planned = {
         profiles[p]["target"]: sum(s["enabled"] for s in profiles[p]["suites"].values())
@@ -551,12 +656,9 @@ def trends(tier, label, runs):
     full = [r for r in runs if r.get("matrix") == "full"]
     if tier == "tier2":
         # One point per natural window: reruns are in the run history.
+        windows = newest_first([r for r in [*runs, *waits] if natural(r)])
         groups = [
-            (
-                "nightly",
-                "Nightly",
-                [r for r in full if r.get("trigger") == "nightly" and not r["rerun"]],
-            ),
+            ("nightly", "Nightly", windows),
             ("manual", "Manual", [r for r in full if r.get("trigger") == "manual"]),
         ]
     else:
@@ -580,7 +682,12 @@ def trends(tier, label, runs):
         "label": label,
         "series": series,
         "default": shown_series["key"],
-        "subsets": sum(1 for r in runs[: TREND_RUNS * 2] if r.get("matrix") != "full"),
+        # Runs of part of the matrix not shown: every nightly window is.
+        "subsets": sum(
+            1
+            for r in runs[: TREND_RUNS * 2]
+            if r.get("matrix") != "full" and not (tier == "tier2" and natural(r))
+        ),
         "reruns": sum(1 for r in runs[: TREND_RUNS * 2] if r.get("rerun")),
     }
 
@@ -652,7 +759,11 @@ def overview(tier, run, columns):
                 "count": f"{passed if known and proven else '-'}/{len(tests)}",
                 "title": f"{target} / {suite}: {passed if known and proven else '-'}"
                 f" of {len(tests)} passed; {why}",
-                "link": f"{permalink(run)}.html#{anchor(target)}" if run else None,
+                "link": (
+                    f"{permalink(run)}.html#{anchor(target)}"
+                    if run and not run.get("pending")
+                    else None
+                ),
             }
         rows.append(
             {
@@ -691,13 +802,22 @@ def overview(tier, run, columns):
 
 def card(run):
     """What a summary card shows of a run: its test totals, and the targets
-    that did not pass with their first reason."""
+    that did not pass with their first reason. `counted` is False when no
+    target has a test count: the totals are then not shown, only why."""
     if run is None:
         return None
     results = run.get("results") or []
     counted = [r for r in results if isinstance(r.get("planned"), int)]
+    if run.get("pending"):
+        why = "not counted yet: its evidence is not readable yet"
+    elif no_plan(run):
+        why = "no verifiable denominator: the run left no plan that can be read"
+    else:
+        why = "no test count: no target left readable evidence"
     return {
         "run": run,
+        "counted": bool(counted),
+        "uncounted_why": why,
         "groups": run_groups(run),
         "planned": sum(r["planned"] for r in counted),
         "passed": sum(r.get("passed") or 0 for r in counted),
@@ -839,9 +959,22 @@ def run_groups(run):
     only its regression."""
     if run is None:
         return []
-    groups = [
-        group("base", "Base regression", run.get("results") or [], run.get("planned_targets"))
-    ]
+    # Why a run without a readable plan counts nothing: it left none, or its
+    # evidence is not readable yet.
+    why = (
+        ("evidence pending", "not counted yet: its evidence is not readable yet")
+        if run.get("pending")
+        else ("no plan", "no verifiable denominator: nothing is counted")
+    )
+    if no_plan(run):
+        # Neither a plan nor a matrix job: not "not selected", and no count.
+        base = group("base", "Base regression", [], [])
+        base.update(state="unknown", selected=True, plan_known=False, targets=0, why=why)
+    else:
+        base = group(
+            "base", "Base regression", run.get("results") or [], run.get("planned_targets")
+        )
+    groups = [base]
     if run.get("tier") != "tier2":
         return groups
     hello, ports = run.get("hello") or {}, run.get("ports") or {}
@@ -855,6 +988,11 @@ def run_groups(run):
     groups[-1]["diagnostic"] = [
         r for r in run.get("port_results") or [] if r.get("mode") == DIAG_MODE
     ]
+    if no_plan(run):
+        # Without a plan, a group with no job is not known to be unselected.
+        for other in groups[1:]:
+            if not other["selected"]:
+                other.update(state="unknown", why=why)
     return groups
 
 
@@ -883,6 +1021,25 @@ def reruns_of(runs, record):
     ]
 
 
+def reference(runs, current):
+    """The latest earlier run of the full matrix and of the same trigger, to
+    name beside a `current` run that is not one: never in its place."""
+    if current is None or current.get("matrix") == "full":
+        return None
+    return next(
+        (
+            r
+            for r in runs
+            if r is not current
+            and r.get("matrix") == "full"
+            and not r["rerun"]
+            and r.get("trigger") == current.get("trigger")
+            and str(r.get("created_at")) <= str(current.get("created_at"))
+        ),
+        None,
+    )
+
+
 def thales_url(pipeline):
     """The public report of a Thales pipeline, readable without an account;
     the public dashboard when the pipeline is not known."""
@@ -901,8 +1058,20 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
     runs.reverse()
     tier1 = [r for r in runs if r.get("tier") == "tier1"]
     tier2 = [r for r in runs if r.get("tier") == "tier2"]
-    # The natural nightly of the latest window: a rerun never stands for it.
-    nightly = latest([r for r in tier2 if not r["rerun"]], trigger="nightly")
+    keys = {r.get("key") for r in runs}
+    pending = [p for p in pending if isinstance(p, dict)]
+    # Runs left for later that are not in the history: a first attempt of a
+    # scheduled run among them is still the window of its night.
+    waits = [
+        waiting(p)
+        for p in pending
+        if p.get("tier") == "tier2" and p.get("key") not in keys
+    ]
+    # The natural nightly of the latest window, recorded or left for later:
+    # a rerun never stands for it, nor an earlier window.
+    recorded = latest([r for r in tier2 if natural(r)])
+    windows = newest_first([r for r in [*tier2, *waits] if natural(r)])
+    nightly = windows[0] if windows else None
     manual = latest(tier2, trigger="manual")
     stale = None
     if nightly is not None:
@@ -910,10 +1079,10 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
         if started is None or now - started > timedelta(hours=NIGHTLY_STALE_HOURS):
             stale = f"The latest nightly run is older than {NIGHTLY_STALE_HOURS} h."
     columns = [t["target"] for t in targets()]
-    full1 = latest(tier1, matrix="full")
-    source2 = latest(
-        [r for r in tier2 if not r["rerun"]], trigger="nightly", matrix="full"
-    ) or latest(tier2, trigger="manual", matrix="full")
+    # The coverage matrix shows the run of the card: Tier 1's latest run; for
+    # Tier 2 the latest nightly window, else the latest manual run.
+    source1 = tier1[0] if tier1 else None
+    source2 = nightly or manual
     selected = [
         s
         for ref in (thales.get("targets") or {}).values()
@@ -928,12 +1097,15 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
         "targets": targets(),
         "cells": CELLS,
         "tier1": {
-            "card": card(tier1[0] if tier1 else None),
+            "card": card(source1),
             "history": tier1[:limit],
             "pending": [p for p in pending if p.get("tier") == "tier1"],
         },
         "tier2": {
             "card": card(nightly),
+            # The latest recorded nightly, when the card shows a window whose
+            # evidence is not readable yet: for reference only.
+            "recorded": card(recorded) if nightly is not recorded else None,
             "reruns": [card(r) for r in reruns_of(tier2, nightly)],
             # The latest manual run, when there is no nightly or it is newer.
             "manual": card(
@@ -951,8 +1123,10 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
         },
         "matrices": [
             dict(
-                matrix("tier1", "Tier 1", full1, columns),
-                overview=overview("tier1", full1, columns),
+                matrix("tier1", "Tier 1", source1, columns),
+                overview=overview("tier1", source1, columns),
+                no_plan=False,
+                reference=reference(tier1, source1),
             ),
             dict(
                 matrix("tier2", "Tier 2", source2, columns),
@@ -960,9 +1134,14 @@ def view(history, thales, *, generated_at=None, limit=HISTORY_RUNS, pending=()):
                 verdict=run_verdict(source2),
                 groups_of_run=run_groups(source2),
                 reruns=[card(r) for r in reruns_of(tier2, source2)],
+                no_plan=no_plan(source2),
+                reference=reference(tier2, source2),
             ),
         ],
-        "trends": [trends("tier1", "Tier 1", tier1), trends("tier2", "Tier 2", tier2)],
+        "trends": [
+            trends("tier1", "Tier 1", tier1),
+            trends("tier2", "Tier 2", tier2, waits),
+        ],
         "thales": thales,
         "thales_url": thales_url(thales.get("pipeline")),
         "thales_public": THALES_PUBLIC,
@@ -998,6 +1177,7 @@ def environment():
         number=number,
         commit_url=commit_url,
         permalink=permalink,
+        run_href=run_href,
         anchor=anchor,
         wall_seconds=wall_seconds,
         trigger=lambda value: TRIGGERS.get(value, value or "unknown"),

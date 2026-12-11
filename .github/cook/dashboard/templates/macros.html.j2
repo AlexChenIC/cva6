@@ -6,7 +6,8 @@
 
 {# The state of a group of a run, and its counts against its own plan only. #}
 {% macro group_line(g, brief=False) %}
-{% if not g.selected %}<span class="gstate unselected">not selected</span> <span class="small">in this run: no count</span>
+{% if g.state == "unknown" %}<span class="gstate incomplete">{{ g.why[0] }}</span> <span class="small">{{ g.why[1] }}</span>
+{%- elif not g.selected %}<span class="gstate unselected">not selected</span> <span class="small">in this run: no count</span>
 {%- else %}<span class="gstate {{ g.state }}">{{ {"pass": "pass", "fail": "fail", "not-run": "not executed", "incomplete": "incomplete", "cancelled": "cancelled"}[g.state] }}</span>
 {% if g.state == "pass" %} {{ g.passed | number }}/{{ g.planned | number }} passed
 {%- elif brief and not g.executed %} {{ g.executed | number }}/{{ g.planned | number }} executed
@@ -54,10 +55,10 @@ no readable evidence
 {% macro run_facts(c) %}
 {% set run = c.run %}
 <div class="facts">
-  <div><strong>Run:</strong> <a href="{{ run | permalink }}.html">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}</div>
-  <div><strong>{{ "Base regression" if run.tier == "tier2" else "Tests" }}:</strong> {{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
+  <div><strong>Run:</strong> <a href="{{ run | run_href }}">{{ run_name(run) }}</a> · {{ run.trigger | trigger }} · {{ run.created_at | when }}{% if run.pending %} · GitHub concluded {{ run.conclusion or "unknown" }} · evidence pending{% endif %}</div>
+  <div><strong>{{ "Base regression" if run.tier == "tier2" else "Tests" }}:</strong> {% if c.counted %}{{ c.passed }}/{{ c.planned }} passed{% if c.executed < c.planned %} ({{ c.executed }} ran){% endif %}{% if c.uncounted %} ({{ c.uncounted }} target{{ "" if c.uncounted == 1 else "s" }} without evidence){% endif %}{% else %}{{ c.uncounted_why }}{% endif %}{% if run.matrix == "subset" %} · subset of the matrix{% endif %} · <strong>Wall:</strong> {{ run | wall_seconds | minutes }}</div>
   {% for g in c.groups if g.key != "base" and g.selected %}<div><strong>{{ g.label }}:</strong> {{ group_line(g, brief=True) }}</div>{% endfor %}
-  <div><strong>Tested commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% elif run.planned_sha %}not proven (planned <code>{{ run.planned_sha | short }}</code>){% else %}not proven{% endif %} · {{ run.workflow | replace(".github/workflows/", "") }}@{{ run.branch or "-" }}</div>
+  <div><strong>Tested commit:</strong> {% if run.dut_sha %}<a href="{{ run | commit_url | https }}"><code>{{ run.dut_sha | short }}</code></a>{% elif run.planned_sha %}not proven (planned <code>{{ run.planned_sha | short }}</code>){% else %}not proven{% endif %}{% if run.workflow %} · {{ run.workflow | replace(".github/workflows/", "") }}@{{ run.branch or "-" }}{% endif %}</div>
 </div>
 {{ not_passing(c) }}
 {% endmacro %}
@@ -72,7 +73,7 @@ no readable evidence
 {% endmacro %}
 
 {% macro pending_note(p) %}
-<div class="note">Run <a href="{{ p.url | https }}">#{{ p.run_id }}</a> ({{ p.trigger | trigger }}, {{ p.conclusion or "completed" }}) finished; its evidence is not readable yet, so it is not shown until a later build reads it.</div>
+<div class="note">Run <a href="{{ p.url | https }}">#{{ p.run_id }}{% if p.attempt and p.attempt > 1 %}.{{ p.attempt }}{% endif %}</a> ({{ p.trigger | trigger }}, {{ p.conclusion or "conclusion unknown" }}) finished; its evidence is not readable yet, so its tests are not counted until a later build reads it.</div>
 {% endmacro %}
 
 {# Per-target results of one run, as in the run history and the run page. #}
@@ -125,7 +126,7 @@ no readable evidence
   {% set rate = (p.passed ~ "/" ~ p.planned ~ " passed · " ~ (p.rate | round(1)) ~ "%") if p.rate is not none else ("no rate: " ~ p.why) %}
   {% set times = "wall " ~ (p.record | wall_seconds | minutes) ~ " · runner " ~ (p.runner | minutes) %}
   {% set head = "#" ~ p.record.run_id ~ "." ~ p.record.attempt %}
-  <a class="p{{ loop.index0 }}" href="{{ p.record | permalink }}.html" aria-label="Run {{ head }}, {{ p.status }}, {{ rate }}, {{ times }}, {{ p.trigger | trigger }}, {{ p.record.created_at | when }}">
+  <a class="p{{ loop.index0 }}" href="{{ p.record | run_href }}" aria-label="Run {{ head }}, {{ p.status }}, {{ rate }}, {{ times }}, {{ p.trigger | trigger }}, {{ p.record.created_at | when }}">
     <title>Run {{ head }} · {{ p.status }} · {{ rate }} · {{ times }} · {{ p.trigger | trigger }} · {{ p.record.created_at | when }}</title>
     {% if m.rate_y is not none %}
     <circle class="mark {{ 'pass' if p.status == 'pass' else ('fail' if p.status == 'fail' else 'other') }}" cx="{{ m.x }}" cy="{{ m.rate_y }}" r="4"></circle>

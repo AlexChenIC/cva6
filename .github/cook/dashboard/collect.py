@@ -14,7 +14,16 @@ the module that judges the evidence in CI: the dashboard only combines them
 with the conclusions GitHub gave the jobs and the run. A Tier 2 run also
 needs its tier2-run-summary, the run-level verdict of its aggregate job, and
 the commit that verdict names. A summary binds its evidence to one run,
-attempt and event: evidence of another one is never this run's.
+attempt and event: evidence of another one is never this run's. A run lists
+the artifacts of all its attempts, under the same names: of an artifact
+name, every artifact is read, and only the one whose content names this run
+attempt and event is used, whatever their order. None, or more than one, is a
+problem of the run, which then never passes.
+
+GitHub lists a run at its latest attempt. The earlier attempts of a run that
+the history does not hold yet are read too, each from its own jobs and its
+own evidence: a first attempt that failed is kept even when the run was run
+again and passed before it was collected.
 
 The tested commit (DUT) is the one the evidence names, never the commit of
 the workflow run: a scheduled launcher on the default branch tests a commit
@@ -39,6 +48,17 @@ the retention, the artifact is recorded as expired. An artifact whose upload
 step failed or never ran is missing, and a refused read (401, 403) stops the
 collection. A workflow path that does not exist yet has no runs; a source
 whose runs cannot be listed stops the collection.
+
+A run left for later is followed even when newer runs push it off the first
+page of the run listing: the listing is read page after page while its runs
+are younger than TRACK_DAYS, the retention of the longest-kept evidence and
+a margin, and at most MAX_PAGES pages. A run is thus read again by every
+collection until it is recorded, at the latest as expired once its evidence
+retention passed: any collection in the margin records it. A listing that
+cannot be read, or that has more runs in that window than MAX_PAGES pages,
+stops the collection: the runs it could not reach are never taken for none.
+Nothing of this is kept between collections: a new runner finds the same
+runs.
 
 A run is checked against its plan: the fixed matrix of Tier 1, or the
 profiles the aggregate job of a Tier 2 run planned (a manual run may choose
@@ -100,6 +120,11 @@ UPLOAD_STEPS = {
     "run-summary": "Upload the run summary",
 }
 RETENTION_DAYS = {"bundle": 14, "run-summary": 90}
+# How long a run is followed in the run listing after its creation: the
+# longest retention, then a margin for collections that did not happen.
+TRACK_DAYS = RETENTION_DAYS["run-summary"] + 30
+# Pages of the run listing read per source and collection, at most.
+MAX_PAGES = 30
 EVIDENCE_JOB = re.compile(r"(?:^|/ )Tier 2 evidence$")
 
 
@@ -390,26 +415,79 @@ def read_bundle(
         return (None, *refused(error, run, "bundle", name, now))
     try:
         summary = summary_from_zip(data)
-        source = summary.get("source") or {}
         if summary["target"] != core or summary["tier"] != tier:
             raise ValueError("summary of another target or tier")
-        if source.get("run_id") not in (None, run["id"]):
-            raise ValueError("summary of another run")
-        if source.get("run_attempt") not in (None, run.get("run_attempt") or 1):
-            raise ValueError("summary of another attempt")
-        if source.get("event") not in (None, run.get("event")):
-            raise ValueError(
-                f"summary of a {source.get('event')} event, not {run.get('event')}"
-            )
+        wrong = binding_problem(summary.get("source"), run)
+        if wrong:
+            raise ValueError(f"summary {wrong}")
     except (OSError, ValueError, zipfile.BadZipFile) as err:
         return None, "invalid", f"unreadable evidence: {err}"
     return summary, None, None
 
 
+def binding_problem(named, run):
+    """Why the run identity `named` ({run_id, run_attempt, event}, as evidence
+    names it) is not that of the attempt `run` being collected, or None."""
+    named = named if isinstance(named, dict) else {}
+    want = {
+        "run_id": run["id"],
+        "run_attempt": run.get("run_attempt") or 1,
+        "event": run.get("event"),
+    }
+    unnamed = [key for key in want if named.get(key) is None]
+    if unnamed:
+        return f"names no run attempt ({', '.join(unnamed)})"
+    wrong = [
+        f"{key} {named[key]!r}, not {value!r}"
+        for key, value in want.items()
+        if named[key] != value
+    ]
+    return f"is of another run attempt: {', '.join(wrong)}" if wrong else None
+
+
+def pick(name, candidates, read):
+    """(artifact, value, problem, reason) of the one artifact of this run
+    attempt among `candidates`, the listed artifacts named `name`.
+
+    A run lists the artifacts of all its attempts under the same names, in
+    no promised order: each is read with `read(artifact)`, which gives
+    (value, problem, reason) and a value only for evidence of this attempt,
+    so that their order changes nothing. No artifact of this attempt, or more
+    than one, is a problem, and no artifact is chosen."""
+    if len(candidates) == 1:
+        artifact = candidates[0]
+        if artifact.get("expired"):
+            return artifact, None, "expired", "artifact expired before collection"
+        return (artifact, *read(artifact))
+    readable = sorted(
+        (a for a in candidates if not a.get("expired")), key=lambda a: a["id"]
+    )
+    outcomes = [(artifact, *read(artifact)) for artifact in readable]
+    good = [outcome for outcome in outcomes if outcome[1] is not None]
+    if len(good) == 1:
+        return good[0]
+    if good:
+        return None, None, "invalid", (
+            f"{len(good)} artifacts {name} name this run attempt: none is used"
+        )
+    if len(readable) < len(candidates) or (
+        outcomes and all(outcome[2] == "expired" for outcome in outcomes)
+    ):
+        return None, None, "expired", (
+            f"no readable {name} of this run attempt among {len(candidates)};"
+            " some expired before collection"
+        )
+    return None, None, "invalid", (
+        f"none of the {len(candidates)} artifacts {name} is of this run attempt"
+        f" ({outcomes[0][3]})"
+    )
+
+
 def profile_result(
-    gh, repo, run, tier, job, artifact, now
-):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    "One matrix job of a run, with the evidence its artifact holds."
+    gh, repo, run, tier, job, candidates, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    """One matrix job of a run, with the evidence its artifact holds: the one
+    of `candidates`, the run's artifacts of its name, that is of this attempt."""
     core = JOB_NAME.search(job["name"]).group("core")
     name = f"{tier}-regression-{core}"
     result = {
@@ -429,26 +507,25 @@ def profile_result(
             + ("dut_sha", "tools", "suites", "cases", "evidence_version")
         ),
     }
-    summary, problem = None, None
-    if artifact is None:
+    summary, problem, artifact = None, None, None
+    if not candidates:
         problem, reason = absent(run, job, "bundle", name, now)
-        result["reasons"].append(reason)
-    elif artifact.get("expired"):
-        problem = "expired"
-        result["reasons"].append("artifact expired before collection")
     else:
+        artifact, summary, problem, reason = pick(
+            name,
+            candidates,
+            lambda found: read_bundle(gh, repo, run, (tier, core), found, now),
+        )
+    if artifact is not None and not artifact.get("expired"):
         result["artifact"] = {
             "name": artifact["name"],
             "id": artifact["id"],
             "digest": artifact.get("digest"),
             "size": artifact.get("size_in_bytes"),
-            "url": f"{run['html_url']}/artifacts/{artifact['id']}",
+            "url": f"{run_page(run)}/artifacts/{artifact['id']}",
         }
-        summary, problem, reason = read_bundle(
-            gh, repo, run, (tier, core), artifact, now
-        )
-        if reason:
-            result["reasons"].append(reason)
+    if reason:
+        result["reasons"].append(reason)
     if summary:
         counts, totals = summary["counts"], summary.get("totals") or {}
         result.update(
@@ -504,12 +581,14 @@ def launcher_of(summary):
 def run_summary(
     gh, repo, run, tier, artifacts, jobs, now
 ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    "The run-level verdict a tier's aggregate job left, or the reason it is unusable."
+    """The run-level verdict a tier's aggregate job left, or the reason it is
+    unusable. It must name this run, attempt and event: a summary of another
+    one, or of none, is unusable, whatever its targets' evidence."""
     if tier not in RUN_SUMMARY:
         return None, None
     name, path = RUN_SUMMARY[tier]
-    artifact = artifacts.get(name)
-    if artifact is None:
+    candidates = artifacts.get(name) or []
+    if not candidates:
         job = next(
             (j for j in jobs if EVIDENCE_JOB.search(str(j.get("name", "")))), None
         )
@@ -522,21 +601,34 @@ def run_summary(
             # artifact is listed yet, like matrix jobs listed late.
             raise TransientError(f"the run summary job and {name} are not listed yet")
         return None, absent(run, job, "run-summary", name, now)[1]
-    if artifact.get("expired"):
-        return None, f"{name} expired before collection"
-    try:
-        data = gh.download(
-            f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip", MAX_ARTIFACT_BYTES
-        )
-    except urllib.error.HTTPError as error:
-        return None, refused(error, run, "run-summary", name, now)[1]
-    try:
-        found = json_from_zip(data, path)
-        if legacy_version(found, RUN_SCHEMA):
-            raise LegacyRun(f"run summary schema version {found['schema_version']}")
-        result = rs.validate_run(found)
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
-        return None, f"unreadable {name}: {error}"
+
+    def read(artifact):
+        try:
+            data = gh.download(
+                f"/repos/{repo}/actions/artifacts/{artifact['id']}/zip",
+                MAX_ARTIFACT_BYTES,
+            )
+        except urllib.error.HTTPError as error:
+            return (None, *refused(error, run, "run-summary", name, now))
+        try:
+            found = json_from_zip(data, path)
+            if legacy_version(found, RUN_SCHEMA):
+                raise LegacyRun(
+                    f"run summary schema version {found['schema_version']}"
+                )
+            result = rs.validate_run(found)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            return None, "invalid", f"unreadable {name}: {error}"
+        wrong = binding_problem(result.get("run"), run)
+        if wrong:
+            return None, "invalid", f"{name} {wrong}"
+        return result, None, None
+
+    artifact, result, _, reason = pick(name, candidates, read)
+    if not isinstance(result, dict):
+        if artifact is not None and artifact.get("expired"):
+            reason = f"{name} expired before collection"
+        return None, reason
     profiles = result.get("profiles")
     targets = (
         [entry["target"] for entry in profiles]
@@ -549,13 +641,14 @@ def run_summary(
         else None
     )
     return {
+        # pylint: disable-next=unsubscriptable-object  # a dict: checked above
         "verdict": result["verdict"],
         "dut_sha": result.get("dut_sha"),
         "planned_sha": result.get("planned_sha"),
         # The targets the plan of the run gave its matrix, as aggregate saw it.
         "targets": targets,
         "reasons": [str(reason) for reason in result.get("reasons", [])][:20],
-        "url": f"{run['html_url']}/artifacts/{artifact['id']}",
+        "url": f"{run_page(run)}/artifacts/{artifact['id']}",
     }, None
 
 
@@ -603,8 +696,9 @@ def matrix_plan(tier, planned, aggregate, problems):
 def collect_run(
     gh, repo, run, tier, workflow, now=None
 ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    """History record of the latest attempt of a completed run; TransientError
-    while its evidence cannot be read yet."""
+    """History record of one attempt of a completed run, `run` as GitHub
+    describes that attempt; TransientError while its evidence cannot be read
+    yet."""
     now = now or datetime.now(timezone.utc)
     attempt = run.get("run_attempt") or 1
     jobs = gh.get(
@@ -617,18 +711,16 @@ def collect_run(
     for artifact in gh.get(
         f"/repos/{repo}/actions/runs/{run['id']}/artifacts", per_page=100
     ).get("artifacts", []):
-        # Of two artifacts of one name, such as those of two attempts, the
-        # newest; its summary must still be of this attempt.
-        known = artifacts.get(artifact["name"])
-        if known is None or artifact["id"] > known["id"]:
-            artifacts[artifact["name"]] = artifact
+        # Every artifact of a name, such as those of two attempts: the one of
+        # this attempt is chosen by its content, never by its rank.
+        artifacts.setdefault(artifact["name"], []).append(artifact)
     results = []
     for job in jobs:
         match = JOB_NAME.search(job.get("name", ""))
         if not match:
             continue
-        artifact = artifacts.get(f"{tier}-regression-{match.group('core')}")
-        results.append(profile_result(gh, repo, run, tier, job, artifact, now))
+        candidates = artifacts.get(f"{tier}-regression-{match.group('core')}") or []
+        results.append(profile_result(gh, repo, run, tier, job, candidates, now))
     if (
         not results
         and run.get("conclusion") == "success"
@@ -681,10 +773,12 @@ def collect_run(
         "status": status,
         "problems": problems,
         "aggregate": aggregate,
+        # "unknown" when no plan can be read and no matrix job ran, such as
+        # a run whose plan job failed: not a subset of the matrix.
         "matrix": (
             "full"
             if set(plan if plan is not None else targets) >= set(planned)
-            else "subset"
+            else "unknown" if plan is None and not targets else "subset"
         ),
         "planned_targets": plan,
         "key": f"{repo}#{run['id']}.{attempt}",
@@ -730,15 +824,124 @@ def parse_source(spec):
     return tier, path, branch or None
 
 
+def listed_runs(
+    gh, repo, path, params, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """The runs of the workflow at `path` that GitHub lists, newest first: the
+    first page, then the next pages while their runs are younger than
+    TRACK_DAYS, so that a run left for later is still read once newer runs
+    pushed it off the first page. TransientError when a page cannot be read,
+    or when that window holds more than MAX_PAGES pages: the runs it holds
+    beyond them are not known, and must not be taken for none."""
+    cutoff = now - timedelta(days=TRACK_DAYS)
+    url = f"/repos/{repo}/actions/workflows/{urllib.parse.quote(Path(path).name)}/runs"
+    out, seen = [], set()
+    for page in range(1, MAX_PAGES + 1):
+        runs = gh.get(url, **params, page=page).get("workflow_runs", [])
+        new = [run for run in runs if run.get("id") not in seen]
+        seen.update(run.get("id") for run in new)
+        if page > 1:
+            # Beyond the first page, only the runs that may still wait.
+            new = [
+                run
+                for run in new
+                if (moment(run.get("created_at")) or cutoff) > cutoff
+            ]
+        out += new
+        oldest = moment(runs[-1].get("created_at")) if runs else None
+        if (
+            len(runs) < params["per_page"]
+            or not new  # nothing unseen, or nothing young enough: the end
+            or oldest is None
+            or oldest <= cutoff
+        ):
+            return out
+    raise TransientError(
+        f"more than {MAX_PAGES} pages of runs younger than {TRACK_DAYS} days"
+    )
+
+
+def attempt_of(gh, repo, run, attempt):
+    """GitHub's description of an earlier attempt of `run`, with its own
+    conclusion and times. TransientError while it cannot be read; AccessError
+    when the read is refused."""
+    try:
+        found = gh.get(f"/repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}")
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise AccessError(
+                f"cannot read attempt {attempt} of run {run['id']}: HTTP {error.code}"
+            ) from error
+        raise TransientError(
+            f"attempt {attempt} of the run not served: HTTP {error.code}"
+        ) from error
+    if (
+        not isinstance(found, dict)
+        or found.get("id") != run["id"]
+        or (found.get("run_attempt") or 1) != attempt
+        or found.get("status", "completed") != "completed"
+    ):
+        raise TransientError(f"attempt {attempt} of the run not described yet")
+    # The listing names the workflow path and repository of the run: the
+    # same for every attempt.
+    for field in ("path", "repository"):
+        found.setdefault(field, run.get(field))
+    return found
+
+
+def run_page(run):
+    "The Actions page of a run, without the attempt an attempt's URL names."
+    return re.sub(r"/attempts/\d+$", "", str(run.get("html_url") or ""))
+
+
+def collect_attempt(
+    gh, repo, source, run, attempt, now
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    """("record", record) of one attempt of a listed `run`, of `source`
+    (tier, workflow path); ("skipped", why) for a run of an earlier
+    implementation; ("deferred", what) while its evidence, or GitHub's
+    description of that attempt, cannot be read yet."""
+    tier, path = source
+    key = f"{repo}#{run['id']}.{attempt}"
+    about = run if attempt == (run.get("run_attempt") or 1) else None
+    try:
+        if about is None:
+            about = attempt_of(gh, repo, run, attempt)
+        return "record", collect_run(gh, repo, about, tier, path, now)
+    except LegacyRun as error:
+        print(f"warning: run {key} of an earlier implementation"
+              f" not recorded: {error}", file=sys.stderr)
+        return "skipped", {"key": key, "url": run.get("html_url"), "reason": str(error)}
+    except TransientError as error:
+        print(f"warning: run {key} left for later: {error}", file=sys.stderr)
+        about = about or {}
+        return "deferred", {
+            "key": key,
+            "tier": tier,
+            "run_id": run["id"],
+            "attempt": attempt,
+            "trigger": trigger(run.get("event")),
+            # GitHub's conclusion of this attempt; None while even that
+            # could not be read.
+            "conclusion": about.get("conclusion"),
+            "created_at": run.get("created_at"),
+            "url": about.get("html_url") or run.get("html_url"),
+            "reason": str(error),
+        }
+
+
 def collect(
     gh, repo, sources, history, since=None, max_runs=30, now=None
-):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    """Add the completed runs of `sources` missing from `history`.
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    """Add the completed runs of `sources` missing from `history`, and the
+    earlier attempts of those runs it misses. `max_runs` is the page size of
+    the run listing, which is read over the tracking window.
 
     Returns {"added": count, "deferred": runs left for later, with why,
     "unlisted": sources whose runs could not be listed, "skipped": runs of
     an earlier implementation, not recorded}.
     """
+    now = now or datetime.now(timezone.utc)
     known = {record["key"] for record in history["runs"]}
     added, deferred, unlisted, skipped = 0, [], [], []
     for spec in sources:
@@ -748,9 +951,8 @@ def collect(
             params["branch"] = branch
         if since:
             params["created"] = f">={since}"
-        workflow = urllib.parse.quote(Path(path).name)
         try:
-            runs = gh.get(f"/repos/{repo}/actions/workflows/{workflow}/runs", **params)
+            runs = listed_runs(gh, repo, path, params, now)
         except urllib.error.HTTPError as error:
             if error.code != 404:
                 raise
@@ -760,41 +962,24 @@ def collect(
             print(f"::error::runs of {path} not listed: {error}", file=sys.stderr)
             unlisted.append(spec)
             continue
-        for run in runs.get("workflow_runs", []):
+        for run in runs:
             if run.get("path", path).split("@")[0] != path:
                 continue  # same file name in another directory: not ours
             if run.get("repository", {}).get("full_name", repo) != repo:
                 continue
-            key = f"{repo}#{run['id']}.{run.get('run_attempt') or 1}"
-            if key in known:
-                continue
-            try:
-                record = collect_run(gh, repo, run, tier, path, now)
-            except LegacyRun as error:
-                print(f"warning: run {key} of an earlier implementation"
-                      f" not recorded: {error}", file=sys.stderr)
-                skipped.append({"key": key, "url": run.get("html_url"),
-                                "reason": str(error)})
-                continue
-            except TransientError as error:
-                print(f"warning: run {key} left for later: {error}", file=sys.stderr)
-                deferred.append(
-                    {
-                        "key": key,
-                        "tier": tier,
-                        "run_id": run["id"],
-                        "attempt": run.get("run_attempt") or 1,
-                        "trigger": trigger(run.get("event")),
-                        "conclusion": run.get("conclusion"),
-                        "created_at": run.get("created_at"),
-                        "url": run.get("html_url"),
-                        "reason": str(error),
-                    }
-                )
-                continue
-            history["runs"].append(record)
-            known.add(key)
-            added += 1
+            # The earlier attempts first: GitHub lists only the latest one.
+            for attempt in range(1, (run.get("run_attempt") or 1) + 1):
+                if f"{repo}#{run['id']}.{attempt}" in known:
+                    continue
+                kind, found = collect_attempt(gh, repo, (tier, path), run, attempt, now)
+                if kind == "skipped":
+                    skipped.append(found)
+                elif kind == "deferred":
+                    deferred.append(found)
+                else:
+                    history["runs"].append(found)
+                    known.add(found["key"])
+                    added += 1
     history["runs"].sort(
         key=lambda r: (r.get("created_at") or "", r["key"]), reverse=True
     )

@@ -164,6 +164,10 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
         # "Tier 2 evidence"), that the jobs API does not list yet
         self.hidden_jobs = {}
         self.hidden_artifacts = {}  # run id -> artifact names not listed yet
+        # (run id, attempt) -> that attempt as GitHub describes it, kept when
+        # a later attempt replaces it in the run listing
+        self.attempts = {}
+        self.unserved_attempts = set()  # (run id, attempt) not described yet
 
     def add_run(
         self,
@@ -179,22 +183,26 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
         created=None,
         aggregate="auto",
     ):
-        self.runs.setdefault(path, []).append(
-            {
-                "id": run_id,
-                "run_attempt": attempt,
-                "path": path,
-                "name": "run",
-                "event": event,
-                "conclusion": conclusion,
-                "head_branch": branch,
-                "head_sha": SHA,
-                "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
-                "created_at": created or "2026-12-04T10:00:00Z",
-                "updated_at": "2026-12-04T11:00:00Z",
-                "repository": {"full_name": REPO},
-            }
-        )
+        run = {
+            "id": run_id,
+            "run_attempt": attempt,
+            "path": path,
+            "name": "run",
+            "event": event,
+            "status": "completed",
+            "conclusion": conclusion,
+            "head_branch": branch,
+            "head_sha": SHA,
+            "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+            "created_at": created or "2026-12-04T10:00:00Z",
+            "updated_at": "2026-12-04T11:00:00Z",
+            "repository": {"full_name": REPO},
+        }
+        self.runs.setdefault(path, []).append(run)
+        self.attempts[(run_id, attempt)] = run
+        # GitHub never gives two artifacts one id: those of a later attempt
+        # get their own, and the bytes of the earlier ones stay served.
+        first_id = run_id * 10 + (attempt - 1) * 10**12
         jobs, artifacts = [], []
         for target, (job_conclusion, data) in (results or {}).items():
             mode = TARGETS[target][1]
@@ -223,7 +231,7 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
                 data = copy.deepcopy(data)
                 data["source"].setdefault("event", event)
             if data is not None:
-                aid = run_id * 10 + len(artifacts)
+                aid = first_id + len(artifacts)
                 artifacts.append(
                     {
                         "id": aid,
@@ -248,7 +256,7 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
                     targets=tuple(results or {}),
                     run={"run_id": run_id, "run_attempt": attempt, "event": event},
                 )
-            aid = run_id * 10 + 9
+            aid = first_id + 9
             artifacts.append({"id": aid, "name": "tier2-run-summary", "expired": False})
             self.blobs[aid] = archive(aggregate, "tier2-run-summary.json")
         if tier == "tier2":
@@ -289,6 +297,12 @@ class FakeGitHub:  # pylint: disable=too-many-instance-attributes
             if "branch" in params:
                 runs = [r for r in runs if r["head_branch"] == params["branch"]]
             return {"workflow_runs": runs}
+        if path.split("/")[-2] == "attempts":
+            # GET /repos/R/actions/runs/ID/attempts/N: one attempt of a run.
+            key = (int(path.split("/")[-3]), int(path.split("/")[-1]))
+            if key in self.unserved_attempts or key not in self.attempts:
+                raise urllib.error.HTTPError(path, 502, "Bad Gateway", None, None)
+            return copy.deepcopy(self.attempts[key])
         if "/attempts/" in path:
             parts = path.split("/")
             hidden = self.hidden_jobs.get(int(parts[-4]), ())
