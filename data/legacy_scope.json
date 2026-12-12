@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-12T13:05:50.431880+00:00",
+  "generated_at": "2026-12-12T19:18:30.468135+00:00",
   "legacy_branch": "jchen/pr3480-legacy-ci-e7-20261009",
   "frozen_source_sha": "e7c272c93dc0db08d030f1ebe7412af8d78dae6b",
   "dashboard_source_sha": "6464894fa0709630c09ea0414691358aec4fa9e7",
-  "publisher_sha": "8302efcf389363919a782ae7309bf20327a1c5a6",
+  "publisher_sha": "b29fd204d7ca9712d9aa8204e29f8bc5b895032c",
   "development_branch": "jchen/master-candidate-openhw-tier-ci",
   "development_sha_observed": "015f68f36d6312cdba0405a5bf962742aecd7e7b",
   "development_validation": "not_assessed_by_legacy_dashboard",
