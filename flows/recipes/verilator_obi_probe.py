@@ -8,11 +8,11 @@
 # Please refer to flows/README.md to add target
 
 """
-Verilator probe of the exact cv32a60x target on its OBI buses.
+Verilator probe of cv32a60x and profile_rvi20u32 on their OBI buses.
 
-Single-target, verification-side experiment: the TestHarness recipes stay
-AXI-only (TESTHARNESS_HIERS). This one elaborates the unmodified
-cva6_example_obi of cv32a60x (hier: obi, MEM_OBI) in
+The TestHarness recipes stay AXI-only (TESTHARNESS_HIERS). This separate
+recipe elaborates the selected target's unmodified cva6_example_obi
+(hier: obi, MEM_OBI) in
 verif/tb/obi_probe, whose memory model serves fetch, load and store, and
 runs a program compiled by sw-compile on it. The program is preloaded from
 its loadable ELF segments, read here with pyelftools: no Spike library is
@@ -48,8 +48,9 @@ from flows.utils.target_config import Cva6Hier, read_config_or_exit_testbench_cf
 
 app = typer.Typer()
 
-# The only target this probe is written for
+# Keep the original CLI default. Each supported target uses its own filelist.
 PROBE_TARGET = "cv32a60x"
+PROBE_TARGETS = (PROBE_TARGET, "profile_rvi20u32")
 ELAB_NAME = "sim_rtl_verilator_obi_probe"
 TOP = "cva6_obi_probe_tb"
 DRIVER = "verif/tb/obi_probe/cva6_obi_probe_main.cpp"
@@ -62,9 +63,9 @@ MEM_BYTES = 4 * 2**18
 
 
 def _check_target(target, report):
-    if target != PROBE_TARGET:
+    if target not in PROBE_TARGETS:
         report.error_exit(
-            f"The OBI probe is written for {PROBE_TARGET} only, got {target}", env=True
+            f"Supported OBI probe targets: {', '.join(PROBE_TARGETS)}; got {target}", env=True
         )
     read_config_or_exit_testbench_cfg(target, report, supported=(Cva6Hier.obi,))
 
@@ -118,14 +119,14 @@ def _prepare_output(repo_dir, path, report):
     report.set_out_dir(path)
 
 
-def _expected_model_digest(elab_dir, report):
+def _expected_model_digest(elab_dir, target, report):
     manifest = read_manifest(elab_dir, report)
     if not isinstance(manifest, dict) or manifest.get("recipe") != BUILD_RECIPE:
         report.error_exit("Missing or invalid OBI build manifest", env=True)
     opts = manifest.get("options")
     if (
         not isinstance(opts, dict)
-        or opts.get("target") != PROBE_TARGET
+        or opts.get("target") != target
         or opts.get("top") != TOP
     ):
         report.error_exit("OBI build manifest has the wrong target or top", env=True)
@@ -138,13 +139,13 @@ def _expected_model_digest(elab_dir, report):
 @app.command()
 def verilator_obi_probe_comp(
     target: str = typer.Option(
-        PROBE_TARGET, "--target", "-t", help="Only cv32a60x is supported"
+        PROBE_TARGET, "--target", "-t", help="OBI target: cv32a60x or profile_rvi20u32"
     ),
     jobs: int = typer.Option(2, "--jobs", "-j", help="Verilator parallel jobs"),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Errors only"),
 ):
     """
-    Elaborate the cv32a60x OBI probe testbench with Verilator
+    Elaborate the selected target's OBI probe testbench with Verilator
     """
     report = RecipeReport(
         BUILD_RECIPE,
@@ -257,7 +258,7 @@ def _compile_model(repo_dir, target, jobs, report):
         {"target": target, "top": TOP, "binary_sha256": digest},
         report=report,
     )
-    if _expected_model_digest(elab_dir, report) != digest:
+    if _expected_model_digest(elab_dir, target, report) != digest:
         report.error_exit("Could not verify the written OBI build manifest")
     report.log("Generated files", [str(p.relative_to(repo_dir)) for p in (binary, log_file)])
     report.end("Completed")
@@ -340,7 +341,7 @@ def _write_hex(words, hex_file):
 @app.command()
 def verilator_obi_probe_run(
     target: str = typer.Option(
-        PROBE_TARGET, "--target", "-t", help="Only cv32a60x is supported"
+        PROBE_TARGET, "--target", "-t", help="OBI target: cv32a60x or profile_rvi20u32"
     ),
     test_name: str = typer.Option(
         ...,
@@ -356,7 +357,7 @@ def verilator_obi_probe_run(
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Errors only"),
 ):
     """
-    Run one sw-compile program on the cv32a60x OBI probe testbench
+    Run one sw-compile program on the selected target's OBI probe testbench
     """
     report = RecipeReport(
         "verilator-obi-probe-run",
@@ -397,7 +398,14 @@ def _run_model(repo_dir, target, test_name, max_cycles, sim_timeout, report):
         binary, "OBI probe model", f"./cook.py verilator-obi-probe-comp -t {target}", report
     )
     compile_manifest = read_manifest(compile_dir, report)
-    expected_digest = _expected_model_digest(elab_dir, report)
+    if not isinstance(compile_manifest, dict) or compile_manifest.get("recipe") != "sw-compile":
+        report.error_exit("Missing or invalid sw-compile manifest", env=True)
+    sw_options = compile_manifest.get("options")
+    if not isinstance(sw_options, dict) or (
+        sw_options.get("target") != target or sw_options.get("test_name") != test_name
+    ):
+        report.error_exit("Software manifest has the wrong target or test name", env=True)
+    expected_digest = _expected_model_digest(elab_dir, target, report)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         report.error_exit(f"Invalid OBI model executable: {binary}", env=True)
     model_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
