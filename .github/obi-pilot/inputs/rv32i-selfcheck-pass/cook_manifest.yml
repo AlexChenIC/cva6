@@ -1,0 +1,23 @@
+recipe: sw-compile
+date: '2026-12-12T14:03:21'
+options:
+  target: cv32a60x
+  toolchain: probe-llvm21
+  compiler_version: Homebrew clang version 21.1.8
+  test_name: rv32i-selfcheck-pass
+  src_files:
+  - verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S
+  inc_dirs: []
+  linker_file: config/target/cv32a60x/link.ld
+  options:
+  - nostdlib
+  - nostartfiles
+  - static
+  - fuse-ld=lld
+  march: rv32i
+  mabi: ilp32
+  preprocessor_directives: []
+  benchmark_iterations: null
+  symbols:
+    tohost: '80001000'
+  pk_dir: null

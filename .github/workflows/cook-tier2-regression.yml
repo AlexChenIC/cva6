@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Cook Tier 2 manual cv32a60x OBI
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  obi:
+    if: github.repository == 'AlexChenIC/cva6' && github.ref == 'refs/heads/codex/weekend-obi-cv32a60x-r03-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      NO_COLOR: '1'
+      TERM: dumb
+      EVIDENCE: ${{ github.workspace }}/evidence
+      PILOT: ${{ github.workspace }}/launcher/.github/obi-pilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: launcher
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Identify launcher and frozen DUT
+        id: source
+        working-directory: launcher
+        run: |
+          set -euo pipefail
+          mkdir "$EVIDENCE"
+          date +%s > "$EVIDENCE/start.timestamp"
+          {
+            echo "repository=$GITHUB_REPOSITORY"
+            echo "ref=$GITHUB_REF"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+            echo "runner=$RUNNER_OS/$RUNNER_ARCH image=${ImageOS:-unknown}/${ImageVersion:-unknown}"
+            git log -3 --format='%H %T %P'
+            echo 'Plan: rv32i-selfcheck-pass, rv32i-selfcheck-fail, rv32i-unsupported-access'
+          } | tee "$EVIDENCE/source.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$(git rev-parse HEAD^1)"
+          dut=$(git rev-parse HEAD^1)
+          test "$(git show -s --format=%P "$dut")" = 5c58e6e01347802942835db1a06a636c3acd04d7
+          test "$(git rev-parse "$dut^{tree}")" = 2bd97d719ca982e0893932fe4fc750d792ff617b
+          echo "dut=$dut" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: dut
+          ref: ${{ steps.source.outputs.dut }}
+          persist-credentials: false
+      - name: Prepare pinned dependencies
+        working-directory: dut
+        env:
+          DUT: ${{ steps.source.outputs.dut }}
+        run: |
+          set -euo pipefail
+          git show -s --format='%H %T' HEAD | tee "$EVIDENCE/actual-dut.txt"
+          test "$(git rev-parse HEAD)" = "$DUT"
+          test "$(git rev-parse 'HEAD^{tree}')" = 2bd97d719ca982e0893932fe4fc750d792ff617b
+          bash "$PILOT/prepare.sh"
+      - name: Compile once and classify all three programs
+        working-directory: dut
+        run: |
+          set -euo pipefail
+          python "$PILOT/validate.py" 2>&1 | tee "$EVIDENCE/validation.log"
+      - name: Record elapsed runner time
+        if: always() && steps.source.outcome == 'success'
+        run: |
+          set -euo pipefail
+          start=$(cat "$EVIDENCE/start.timestamp")
+          elapsed=$(( $(date +%s) - start ))
+          echo "Observed job seconds before upload: $elapsed (one ubuntu-24.04 runner)" | tee "$EVIDENCE/time.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve raw Cook, driver and bus evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cv32a60x-obi-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            evidence/
+            dut/build/cv32a60x/compile/
+            dut/build/cv32a60x/elab/sim_rtl_verilator_obi_probe/compilation.*
+            dut/build/cv32a60x/elab/sim_rtl_verilator_obi_probe/cook_*.yml
+            dut/build/cv32a60x/elab/sim_rtl_verilator_obi_probe/verilator.version
+            dut/build/cv32a60x/elab/sim_rtl_verilator_obi_probe/Vcva6_obi_probe_tb
+            dut/build/cv32a60x/simulation/sim_rtl_verilator_obi_probe/
