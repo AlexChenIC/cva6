@@ -1,0 +1,9 @@
+// Copyright 2026 OpenHW Foundation
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.0
+//
+// Verilator probe testbench of cv32a60x (hier: obi). Used after
+// config/target/cv32a60x/Flist.cva6 by `./cook.py verilator-obi-probe-comp`.
++incdir+${CVA6_REPO_DIR}/core/include
++incdir+${CVA6_REPO_DIR}/vendor/pulp-platform/obi/include
+${CVA6_REPO_DIR}/verif/tb/obi_probe/cva6_obi_probe_port.sv
+${CVA6_REPO_DIR}/verif/tb/obi_probe/cva6_obi_probe_tb.sv
