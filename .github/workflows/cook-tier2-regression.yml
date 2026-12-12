@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Cook Tier 2 manual profile_rvi20u32 OBI
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  obi:
+    if: github.repository == 'AlexChenIC/cva6' && github.ref == 'refs/heads/codex/weekend-obi-profile-rvi20u32-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      NO_COLOR: '1'
+      TERM: dumb
+      EVIDENCE: ${{ github.workspace }}/evidence
+      PILOT: ${{ github.workspace }}/launcher/.github/obi-pilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: launcher
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Identify launcher and frozen DUT
+        id: source
+        working-directory: launcher
+        run: |
+          set -euo pipefail
+          mkdir "$EVIDENCE"
+          date +%s > "$EVIDENCE/start.timestamp"
+          {
+            echo "repository=$GITHUB_REPOSITORY"
+            echo "ref=$GITHUB_REF"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+            echo "runner=$RUNNER_OS/$RUNNER_ARCH image=${ImageOS:-unknown}/${ImageVersion:-unknown}"
+            git log -3 --format='%H %T %P'
+            echo 'Plan: rv32i-selfcheck-pass, rv32i-selfcheck-fail, rv32i-unsupported-access'
+          } | tee "$EVIDENCE/source.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$(git rev-parse HEAD^1)"
+          dut=$(git rev-parse HEAD^1)
+          test "$(git show -s --format=%P "$dut")" = b744b40fbc993edcb2a6eed5435e465ab351c5ef
+          test "$(git rev-parse "$dut^{tree}")" = ce38fe57d815b4d475450c2d78f9e6d9c6bcc4d3
+          echo "dut=$dut" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: dut
+          ref: ${{ steps.source.outputs.dut }}
+          persist-credentials: false
+      - name: Prepare pinned dependencies
+        working-directory: dut
+        env:
+          DUT: ${{ steps.source.outputs.dut }}
+        run: |
+          set -euo pipefail
+          git show -s --format='%H %T' HEAD | tee "$EVIDENCE/actual-dut.txt"
+          test "$(git rev-parse HEAD)" = "$DUT"
+          test "$(git rev-parse 'HEAD^{tree}')" = ce38fe57d815b4d475450c2d78f9e6d9c6bcc4d3
+          bash "$PILOT/prepare.sh"
+      - name: Compile once and classify all three programs
+        working-directory: dut
+        run: |
+          set -euo pipefail
+          python "$PILOT/validate.py" 2>&1 | tee "$EVIDENCE/validation.log"
+      - name: Record elapsed runner time
+        if: always() && steps.source.outcome == 'success'
+        run: |
+          set -euo pipefail
+          start=$(cat "$EVIDENCE/start.timestamp")
+          elapsed=$(( $(date +%s) - start ))
+          echo "Observed job seconds before upload: $elapsed (one ubuntu-24.04 runner)" | tee "$EVIDENCE/time.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve raw Cook, driver and bus evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: profile_rvi20u32-obi-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            evidence/
+            dut/build/profile_rvi20u32/compile/
+            dut/build/profile_rvi20u32/elab/sim_rtl_verilator_obi_probe/compilation.*
+            dut/build/profile_rvi20u32/elab/sim_rtl_verilator_obi_probe/cook_*.yml
+            dut/build/profile_rvi20u32/elab/sim_rtl_verilator_obi_probe/verilator.version
+            dut/build/profile_rvi20u32/elab/sim_rtl_verilator_obi_probe/Vcva6_obi_probe_tb
+            dut/build/profile_rvi20u32/elab/sim_rtl_verilator_obi_probe/Vcva6_obi_probe_tb__verFiles.dat
+            dut/build/profile_rvi20u32/simulation/sim_rtl_verilator_obi_probe/
