@@ -1,0 +1,66 @@
+{
+  "schema": "cva6-cook-axi24-targets",
+  "schema_version": 1,
+  "about": [
+    "The 24 targets of config/target whose testbench_cfg.yml says hier: axi, the ones the",
+    "Verilator TestHarness runs. axi24.py check holds this list against the tree: same",
+    "targets, and for each the march/mabi of isa.yml and the XLEN and RVH of rtl_cfg_pkg.sv.",
+    "batch is the order in which this CI adopts the targets (A0 = the Tier 1/2 targets),",
+    "not a ranking. hello is enabled when the native Hello of the target may be planned,",
+    "pending when the target is registered but its native Hello is not enabled yet."
+  ],
+  "batches": ["A0", "A1", "A2", "A3", "A4"],
+  "hello": {
+    "test": "hello-world",
+    "pattern": "flows/patterns/hello_world.py",
+    "mode": "native Hello",
+    "toolchain": "default_toolchain",
+    "compiler": "riscv-none-elf-gcc (GCC) 15.2.0",
+    "sim_timeout": 300,
+    "judge": "Cook passes the compilation, the RTL TestHarness build (no trace, no tandem) and the run, and the run log ends the target's own ELF with '*** SUCCESS *** (tohost = 0) after N cycles'. No Spike compares it; no output text is required.",
+    "selection": "In each pipeline below, on each target: recipe verilator-testharness-run, test hello-world, status pass, and its sw-compile with the march/mabi of the target's isa.yml and this compiler.",
+    "targets_sha256": "d2c2023e3d3d7f98c942ef382ff7a6c2aac9922755942eb09e0d3ff7f6a952a8",
+    "evidence": [
+      {
+        "pipeline": 66508,
+        "cva6": "c6ef9a6b53272c1e708ef2ba85229a57eb4a4f4f",
+        "data": "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data/p/66508.json.gz",
+        "data_sha256": "48e3a8886ea9f70d559d76f190d0da526044390da081e3dfe42802a8927a1e4a",
+        "note": "anchor of the pilot freeze"
+      },
+      {
+        "pipeline": 66860,
+        "cva6": "58429edca5a3aefe9496ee814cdf8d6234dff618",
+        "data": "https://riscv-ci.pages.thales-invia.fr/cva6-dashboard/data/p/66860.json.gz",
+        "data_sha256": "303a5f82c3f94cc1dc824cfdfb3bd6fd09c0bf8eb297d9901793ae9d9438f195",
+        "note": "upstream commit merged into the Tier 1 CI branch this stage builds on"
+      }
+    ]
+  },
+  "targets": {
+    "fpga_linux_cv32a6":      {"batch": "A0", "xlen": 32, "rvh": false, "march": "rv32imac_zicsr_zbkb_zifencei", "mabi": "ilp32", "hello": "enabled"},
+    "summit_titlis":          {"batch": "A0", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb", "mabi": "ilp32", "hello": "pending"},
+    "profile_rva20s64":       {"batch": "A0", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "pending"},
+    "fpga_linux_cv64a6":      {"batch": "A1", "xlen": 64, "rvh": false, "march": "rv64gc_zba_zbb_zbs_zbc_zbkb", "mabi": "lp64d", "hello": "pending"},
+    "profile_perf32_axi":     {"batch": "A1", "xlen": 32, "rvh": false, "march": "rv32imafc_zicsr_zifencei_zba_zbb_zbs_zbc", "mabi": "ilp32f", "hello": "pending"},
+    "profile_perf64_axi":     {"batch": "A1", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "mabi": "lp64d", "hello": "pending"},
+    "profile_rva22s64":       {"batch": "A1", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64d", "hello": "pending"},
+    "summit_eiger":           {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32im_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "mabi": "ilp32", "hello": "pending"},
+    "summit_pilatus":         {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt", "mabi": "ilp32f", "hello": "pending"},
+    "summit_pizpalue":        {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imfc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt", "mabi": "ilp32f", "hello": "pending"},
+    "summit_saentis":         {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imf_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "mabi": "ilp32f", "hello": "pending"},
+    "summit_galenstock":      {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt", "mabi": "ilp32", "hello": "pending"},
+    "summit_toedi":           {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zcb_zcmt", "mabi": "ilp32", "hello": "pending"},
+    "summit_nadelhorn":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "pending"},
+    "summit_grandcombin":     {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
+    "summit_finsteraarhorn":  {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64", "hello": "pending"},
+    "summit_monterosa":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
+    "summit_lyskamm":         {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "pending"},
+    "profile_rva23s64":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64d", "hello": "pending"},
+    "summit_dentblanche":     {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imah_zicsr_zifencei", "mabi": "lp64", "hello": "pending"},
+    "summit_dom":             {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "pending"},
+    "summit_grandesjorasses": {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdh_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
+    "summit_matterhorn":      {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "pending"},
+    "summit_weisshorn":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "pending"}
+  }
+}

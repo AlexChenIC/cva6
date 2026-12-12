@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -81,10 +82,44 @@ def gcc_entry(riscv: Path, prefix: str) -> tuple[dict[str, Any], dict[str, Any]]
     return entry, metadata
 
 
+def gcc15_entry(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The GCC 15.2.0 of the AXI24 native Hello, built in `root` by
+    build-gcc15.sh from the pinned sources: its compiler.yml entry and its
+    metadata. Its BUILD-INFO.json must record the spec of this commit."""
+    # pylint: disable-next=import-outside-toplevel
+    import gcc15
+
+    problems = gcc15.verify(root)
+    if problems:
+        raise ValueError(f"GCC 15.2.0 in {root}: {'; '.join(problems)}")
+    entry, metadata = gcc_entry(root, gcc15.GCC15["prefix"])
+    info_path = root / "BUILD-INFO.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    metadata.update(
+        build="source",
+        sources={
+            name: {"version": source["version"], "sha256": source["sha256"]}
+            for name, source in gcc15.GCC15["sources"].items()
+        },
+        multilibs=info["spec"]["multilibs"],
+        build_info_sha256=sha256(info_path),
+        built=info.get("finished"),
+        tls=info.get("tls"),
+    )
+    return entry, metadata
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--tandem-enabled", action="store_true")
+    parser.add_argument(
+        "--gcc15",
+        type=Path,
+        help="also declare the GCC 15.2.0 that build-gcc15.sh built here, as"
+        " gcc-15 and as the default_toolchain of the targets (AXI24 native"
+        " Hello only; the regressions keep github_actions_gcc)",
+    )
     args = parser.parse_args()
 
     try:
@@ -96,10 +131,18 @@ def main() -> None:
 
         gcc, gcc_metadata = gcc_entry(riscv, prefix)
         compiler_data = {toolchain_name: gcc}
+        toolchains = {toolchain_name: gcc_metadata}
+        if args.gcc15:
+            gcc15, gcc15_metadata = gcc15_entry(args.gcc15.resolve())
+            # Named like the gcc-15 of flows/config/compiler.yml; the targets
+            # have no my_TARGET_toolchain entry, so default_toolchain is
+            # theirs, as in flows/macros/full_regression.py.
+            compiler_data |= {"gcc-15": gcc15, "default_toolchain": dict(gcc15)}
+            toolchains["gcc-15"] = gcc15_metadata
         environment = {
             "schema_version": 1,
             "required_toolchain": toolchain_name,
-            "toolchains": {toolchain_name: gcc_metadata},
+            "toolchains": toolchains,
             "simulation_tools": {
                 "verilator": tool_metadata(
                     find_tool("verilator", "VERILATOR_INSTALL_DIR")
@@ -125,6 +168,8 @@ def main() -> None:
         )
         print(f"Prepared {toolchain_name} in {output_dir}")
         print(environment["toolchains"][toolchain_name]["version"])
+        if args.gcc15:
+            print(f"Prepared gcc-15 in {output_dir}: {toolchains['gcc-15']['version']}")
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         raise SystemExit(f"ERROR: {error}") from error
 

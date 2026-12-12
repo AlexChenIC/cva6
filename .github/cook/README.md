@@ -9,6 +9,7 @@ static dashboard that shows them next to the Thales GitLab CI reference.
 | `cook-tier-ci-regression.yml` (Tier 1) | pull requests and pushes to `main`, `workflow_dispatch` | a small selection on each target |
 | `cook-tier2-regression.yml` (Tier 2) | `workflow_dispatch`, `workflow_call` | the Tier 1 tests and more upstream tests, on the same targets |
 | `cook-ci-dashboard.yml` | `workflow_dispatch`, `workflow_call` | builds the dashboard site as an artifact; it never deploys nor writes |
+| `cook-axi24-hello.yml` (AXI24 native Hello) | `workflow_dispatch` | the original `hello-world` on the enabled AXI targets; not part of either tier nor of the dashboard |
 
 ## Targets and modes
 
@@ -127,6 +128,34 @@ YAML, regression summary) is kept 14 days, `tier2-run-summary` 90 days and the
 `cook-ci-site` dashboard build 14 days. The dashboard history keeps the
 figures of every collected run after its artifacts expire.
 
+## AXI24 native Hello
+
+`axi24_targets.json` registers the 24 targets of `config/target` whose
+`testbench_cfg.yml` says `hier: axi`, in five batches (A0 to A4), with the
+march/mabi of their `isa.yml` and the XLEN and RVH of their `rtl_cfg_pkg.sv`;
+`axi24.py check` fails when the tree no longer agrees. Only `enabled` targets
+can be planned: `fpga_linux_cv32a6` for now, the others are `pending`.
+
+`cook-axi24-hello.yml` runs, for each target its `hello` input names, the jobs
+`sw-compile`, `verilator-testharness-comp` and `verilator-testharness-run` of
+`flows/macros/full_regression.py`: the `hello-world` of
+`flows/patterns/hello_world.py`, compiled for the target's ISA with GCC 15.2.0
+(the `riscv-none-elf-gcc (GCC) 15.2.0` of the Thales pipelines), on the RTL
+TestHarness without trace or tandem, judged by its `tohost` result. One
+program execution per target; no Spike comparison.
+
+- GCC 15.2.0 is built once from pinned release tarballs (`build-gcc15.sh`,
+  each download bounded, retried and checked against its SHA-256) and cached
+  under the key `gcc15.py spec` prints. That job runs no Cook command.
+- The Hello jobs clone none of `flows/repo_config/dependencies.yml`:
+  `prepare_dependencies.py --repos none` applies the submodule patches only,
+  offline, and records it. Asked for repositories, it clones each on its own,
+  within a time limit, retried, and counts a clone only once it is on its
+  pinned commit with its patches.
+- `native_hello.py summarize` and `gate` judge one target, `aggregate` the
+  run: a target without a valid summary, or whose toolchain or dependencies
+  were not ready, is `missing` and fails the run.
+
 ## The dashboard
 
 `dashboard/dashboard.py` has these steps, which `cook-ci-dashboard.yml` runs
@@ -240,7 +269,10 @@ tiers share their steps and evidence paths) and the evidence gate on synthetic
 Cook reports and native tandem YAML: zero comparisons, mismatches, missing,
 malformed or contradictory evidence, cancelled steps, other targets, modes,
 tests, commits, runs, attempts or events, the plan of a run and the unified
-report. They are fixtures: no simulation runs. The Tier 2 plan job runs them
+report. They are fixtures: no simulation runs. The AXI24 tests check the
+registry against `config/target`, the GCC 15.2.0 spec and its check, the
+dependency preparation on local repositories, and the native Hello evidence
+and runner on fixtures modelled on the pilot's reports. The Tier 2 plan job runs them
 before any simulation. The dashboard tests play collections and renders on
 fake GitHub answers and on records of real runs
 (`tests/data/dashboard-samples.json`), including summaries of another run

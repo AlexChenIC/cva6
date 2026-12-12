@@ -1,0 +1,331 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0
+# ================================================================================
+# OpenHW CVA6 CI - AXI24 native Hello (Stage 3, first increment)
+# ================================================================================
+#
+# PURPOSE:
+#   Run the original hello-world of Cook (flows/patterns/hello_world.py) on the
+#   AXI targets of config/target, the way flows/macros/full_regression.py does:
+#   compiled with GCC 15.2.0 for the target's isa.yml, run once on the
+#   target's RTL TestHarness and judged by its tohost result. The 24 targets are
+#   registered in .github/cook/axi24_targets.json; only the targets it marks
+#   `enabled` can be planned (fpga_linux_cv32a6 for now).
+#
+# TRIGGER POLICY:
+#   workflow_dispatch only (input: hello, enabled targets or batches). No
+#   pull_request, push, schedule or workflow_call trigger: this workflow is
+#   not part of Tier 1, Tier 2, their nightly or their dashboard. A run is
+#   never cancelled by a newer one and never retried automatically.
+#
+# DEPENDENCIES:
+#   The toolchain job runs no Cook command and clones no test repository: it
+#   restores GCC 15.2.0 from the cache, or builds it from the pinned release
+#   tarballs (bounded, retried and checked downloads). The Hello jobs apply
+#   the submodule patches offline (prepare_dependencies.py --repos none) and
+#   clone nothing: the native Hello uses none of the repositories of
+#   flows/repo_config/dependencies.yml. A target whose toolchain or
+#   dependencies were not ready is recorded as missing, and fails the run.
+#
+# RESULTS:
+#   axi24-hello-<target> -> Cook reports and logs of the target, its ELF and
+#     ci-results/hello-summary.json, the verdict of the evidence gate.
+#   axi24-gcc15-build -> Logs and record of a GCC 15.2.0 build, when this run
+#     built it rather than restoring it from the cache.
+#   axi24-hello-run-summary -> The planned targets against the summaries
+#     present, each of the commit the plan froze and of this run attempt.
+# ================================================================================
+
+name: cook-axi24-hello
+run-name: Cook AXI24 native Hello ${{ inputs.hello }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      hello:
+        description: Comma-separated AXI24 targets or batches whose native Hello is enabled
+        type: string
+        default: fpga_linux_cv32a6
+permissions:
+  contents: read
+concurrency:
+  group: cook-axi24-hello-${{ github.ref }}-${{ inputs.hello }}
+  cancel-in-progress: false
+env:
+  NUM_JOBS: "2"
+  NO_COLOR: "1"
+  TERM: dumb
+jobs:
+  plan:
+    name: Plan AXI24 native Hello
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check the registries and the evidence checks
+        run: |
+          # typer and rich: the native Hello runner tests use Cook's RecipeReport.
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml jinja2 typer rich
+          python3 -m unittest discover -s .github/cook/tests
+      - name: Plan the matrix
+        id: plan
+        env:
+          HELLO: ${{ inputs.hello }}
+        run: |
+          set -euo pipefail
+          # Every job tests this commit, even if the ref moves meanwhile.
+          sha=$(git rev-parse HEAD)
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No full commit SHA to test: $sha"
+            exit 1
+          fi
+          # The registry must be the AXI targets of this tree, as configured.
+          python3 .github/cook/axi24.py check
+          matrix=$(python3 .github/cook/axi24.py matrix --hello "$HELLO")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          # shellcheck disable=SC2016 # Markdown backticks, not expansions.
+          printf 'DUT SHA: `%s`\n\nMatrix: `%s`\n' "$sha" "$matrix" >> "$GITHUB_STEP_SUMMARY"
+
+  toolchain:
+    name: GCC 15.2.0 for native Hello
+    needs: plan
+    runs-on: ubuntu-24.04
+    # A cold build (binutils, GCC, newlib for 12 multilibs) took 941 s in the
+    # pilot; it is cached under its key and built once.
+    timeout-minutes: 120
+    outputs:
+      key: ${{ steps.spec.outputs.key }}
+    steps:
+      # No submodule and no Cook: the build needs this repository only.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Spec and cache key of the GCC 15.2.0 build
+        id: spec
+        run: |
+          set -euo pipefail
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          key=$(python3 .github/cook/gcc15.py spec --output "$RUNNER_TEMP/gcc15-spec.json")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Cache key: $key"
+          cat "$RUNNER_TEMP/gcc15-spec.json"
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: tools/gcc15
+          key: ${{ steps.spec.outputs.key }}
+      - name: Build GCC 15.2.0 from the pinned sources
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo timeout 600 apt-get -o Acquire::Retries=3 update -q &&
+               sudo timeout 600 apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends libgmp-dev libmpfr-dev libmpc-dev; then
+              break
+            fi
+            if [[ $attempt -eq 3 ]]; then
+              echo "::error::The build dependencies of GCC could not be installed"
+              exit 1
+            fi
+            sleep $((attempt * 30))
+          done
+          bash .github/cook/build-gcc15.sh "$RUNNER_TEMP/gcc15-spec.json" tools/gcc15 "$RUNNER_TEMP/gcc15-work"
+      - name: Check the GCC 15.2.0 build
+        run: python3 .github/cook/gcc15.py verify --install tools/gcc15
+      - name: Upload the GCC 15.2.0 build logs
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: axi24-gcc15-build
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/gcc15-work/logs/
+            tools/gcc15/BUILD-INFO.json
+      # Only a build that passed its check is cached.
+      - uses: actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: tools/gcc15
+          key: ${{ steps.spec.outputs.key }}
+
+  hello:
+    name: ${{ matrix.target }} / ${{ matrix.mode }}
+    needs: [plan, toolchain]
+    # Also when the toolchain failed: the job then records the target as
+    # missing, with why, instead of leaving no trace.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    # Cold tool builds take about 31 min, a TestHarness build a few minutes.
+    timeout-minutes: 120
+    env:
+      ARTIFACT_NAME: ${{ matrix.artifact }}
+      EXPECT_SHA: ${{ needs.plan.outputs.sha }}
+      TARGET: ${{ matrix.target }}
+      TOOLCHAIN_RESULT: ${{ needs.toolchain.result }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      # ============================================================
+      # Step 1: Source, Cook, submodule patches, tools, GCC 15.2.0
+      # ============================================================
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Record source
+        run: |
+          mkdir -p ci-results
+          git rev-parse HEAD > ci-results/source-revision.txt
+          git submodule status --recursive > ci-results/submodules-before.txt
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Cook dependencies
+        run: |
+          python3 -m pip install -c .github/cook/constraints.txt -r flows/requirements.txt
+          python3 -m pip freeze > ci-results/python-packages.txt
+      - name: Require the GCC 15.2.0 toolchain
+        run: |
+          if [[ "$TOOLCHAIN_RESULT" != success ]]; then
+            echo "::error::GCC 15.2.0 toolchain job: $TOOLCHAIN_RESULT; the native Hello of $TARGET is not run"
+            exit 1
+          fi
+      - name: Apply the submodule patches, clone nothing
+        run: |
+          status=0
+          env -u CONFIG_DIR python3 .github/cook/prepare_dependencies.py --repos none || status=$?
+          git submodule status --recursive > ci-results/submodules-after.txt
+          exit "$status"
+      - name: Prepare tools
+        uses: ./.github/cook/setup
+      - name: Restore GCC 15.2.0
+        uses: actions/cache/restore@v6
+        with:
+          path: tools/gcc15
+          key: ${{ needs.toolchain.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Check GCC 15.2.0
+        run: python3 .github/cook/gcc15.py verify --install tools/gcc15
+
+      # ============================================================
+      # Step 2: Compile, build and run the native Hello through Cook
+      # ============================================================
+      - name: Run the native Hello
+        id: hello
+        env:
+          CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
+        run: |
+          set -e -o pipefail
+          # GCC 15.2.0 as the targets' default_toolchain, as in full_regression.py.
+          python3 .github/cook/prepare_toolchains.py --output-dir "$CONFIG_DIR" --gcc15 tools/gcc15
+          python3 .github/cook/native_hello.py run --target "$TARGET"
+
+      # ============================================================
+      # Step 3: Reports, evidence and its check, even on failure
+      # ============================================================
+      - name: Render unified Cook reports
+        if: always()
+        env:
+          CI_PIPELINE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          CI_PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CI_PIPELINE_SOURCE: ${{ github.event_name }}
+          CI_COMMIT_REF_NAME: ${{ github.ref_name }}
+        run: |
+          CI_COMMIT_SHA="$(git rev-parse HEAD)"
+          CI_COMMIT_MESSAGE="$(git log -1 --format=%s)"
+          CI_COMMIT_AUTHOR="$(git log -1 --format='%an <%ae>')"
+          export CI_COMMIT_SHA CI_COMMIT_MESSAGE CI_COMMIT_AUTHOR
+          python3 cook.py merge-reports --quiet
+          python3 cook.py report-html --quiet
+      - name: Summarize evidence
+        if: always()
+        env:
+          HELLO_OUTCOME: ${{ steps.hello.outcome }}
+          TIER_TRIGGER: ${{ github.event_name }}
+          DUT_REF: ${{ github.ref_name }}
+        run: |
+          python3 .github/cook/native_hello.py summarize --target "$TARGET" \
+            --expect-sha "$EXPECT_SHA" --run-outcome "$HELLO_OUTCOME" \
+            --toolchain-result "$TOOLCHAIN_RESULT"
+      - name: Upload available evidence, including failures
+        id: evidence
+        if: always()
+        uses: ./.github/cook/upload-evidence
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          retention-days: 14
+      - name: Check evidence
+        if: always()
+        env:
+          ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          python3 .github/cook/native_hello.py gate --target "$TARGET" \
+            --expect-sha "$EXPECT_SHA" \
+            --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
+
+  aggregate:
+    name: AXI24 native Hello evidence
+    needs: [plan, toolchain, hello]
+    # A failed, cancelled or skipped job is reported, never hidden.
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          # The registry, to re-derive the plan, and the evidence checks.
+          sparse-checkout: |
+            .github/cook
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Download the target artifacts
+        # A missing artifact is reported by the next step, as a missing target.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: axi24-hello-*
+          path: axi24-artifacts
+      - name: Check every planned target
+        if: always()
+        env:
+          PLAN: ${{ needs.plan.outputs.matrix }}
+          PLAN_SHA: ${{ needs.plan.outputs.sha }}
+          TOOLCHAIN_RESULT: ${{ needs.toolchain.result }}
+          HELLO_RESULT: ${{ needs.hello.result }}
+        run: |
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          mkdir -p axi24-artifacts
+          # Every planned target must have passed on the commit the plan
+          # froze, in this run and attempt.
+          python3 .github/cook/native_hello.py aggregate --plan "$PLAN" \
+            --artifacts axi24-artifacts --expect-sha "$PLAN_SHA" \
+            --toolchain-result "$TOOLCHAIN_RESULT" --hello-result "$HELLO_RESULT" \
+            --output axi24-run/axi24-hello-run-summary.json
+      - name: Upload the run summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: axi24-hello-run-summary
+          retention-days: 90
+          if-no-files-found: error
+          path: axi24-run/
