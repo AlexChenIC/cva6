@@ -35,7 +35,10 @@ jobs:
     if: github.repository == 'AlexChenIC/cva6'
     permissions:
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@420ea9c7ec6df56a70c34bf677420be74ad9ad5f
+    uses: AlexChenIC/cva6/.github/workflows/cook-tier2-regression.yml@ca04fc6831361ed856e9811104a983278453a7d3
     with:
-      ref: 420ea9c7ec6df56a70c34bf677420be74ad9ad5f
+      ref: ca04fc6831361ed856e9811104a983278453a7d3
+      # The three regression targets only (34 tests, the load before the AXI24
+      # pilot): hello and ports are left empty. The commit is the publisher's,
+      # since the Stage 2 code is one full commit.
       trigger: ${{ github.event_name == 'schedule' && 'nightly' || 'manual' }}
