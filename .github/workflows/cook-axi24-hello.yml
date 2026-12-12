@@ -1,0 +1,22 @@
+# Register the AXI24 Hello workflow for manual dispatch on a reviewed candidate branch.
+# The selected branch supplies the runnable jobs at this path.
+name: cook-axi24-hello
+
+on:
+  workflow_dispatch:
+    inputs:
+      hello:
+        description: Comma-separated AXI24 targets or batches whose native Hello is enabled
+        type: string
+        default: fpga_linux_cv32a6
+
+permissions: {}
+
+jobs:
+  require-candidate-workflow:
+    if: github.repository == 'AlexChenIC/cva6' && github.ref != 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo '::error::Select a reviewed AXI24 candidate branch to run Hello.'
+          exit 1
