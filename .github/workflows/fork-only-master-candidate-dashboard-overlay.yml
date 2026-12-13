@@ -66,17 +66,19 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@ca04fc6831361ed856e9811104a983278453a7d3
+    uses: AlexChenIC/cva6/.github/workflows/cook-ci-dashboard.yml@ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56
     with:
-      ref: ca04fc6831361ed856e9811104a983278453a7d3
+      ref: ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56
       since: "2026-12-04"
       history-branch: gh-pages-cook-stage2-data
       expected-run: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && format('{0}.{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || '' }}
       expected-conclusion: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/fork-only-cook-stage2-nightly.yml' && github.event.workflow_run.conclusion || '' }}
-      # The runs of the Stage 2 branch and those of the launcher on master.
+      # Tier 1 and Tier 2 on P01 and P02, plus the nightly launcher on master.
       sources: >-
-        tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/cook-ci-stage2-20261204
-        tier2:.github/workflows/cook-tier2-regression.yml@jchen/cook-ci-stage2-20261204
+        tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/ci/stage2-p01-tier2-regression
+        tier2:.github/workflows/cook-tier2-regression.yml@jchen/ci/stage2-p01-tier2-regression
+        tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/ci/stage2-p02-dashboard
+        tier2:.github/workflows/cook-tier2-regression.yml@jchen/ci/stage2-p02-dashboard
         tier2:.github/workflows/fork-only-cook-stage2-nightly.yml@master
 
   build:
@@ -316,7 +318,7 @@ jobs:
       - name: Checkout the dashboard code
         uses: actions/checkout@v7
         with:
-          ref: ca04fc6831361ed856e9811104a983278453a7d3
+          ref: ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56
           path: stage2-code
           persist-credentials: false
           sparse-checkout: |
