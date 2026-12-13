@@ -636,6 +636,7 @@ class EvidenceTest(InRoot):  # pylint: disable=too-many-public-methods
         for target in ("summit_titlis", "cv32a65x"):
             with self.subTest(target):
                 ws = self.workspace()
+                ws.registry["targets"]["summit_titlis"]["hello"] = "pending"
                 self.assert_verdict(
                     ws.summarize(target=target), "fail", "not an enabled AXI24"
                 )
@@ -1060,6 +1061,7 @@ class GateTest(InRoot):
             nh.validate(summary, changed)
         nh.validate(summary, registry)
         # A target the registry does not enable has no configuration to pass.
+        registry["targets"]["summit_titlis"]["hello"] = "pending"
         self.assertEqual(
             nh.configuration_problems(summary["hello"], "summit_titlis", registry),
             ["'summit_titlis' is no enabled native Hello target of the registry"],
@@ -1079,13 +1081,13 @@ class AggregateTest(InRoot):
             path.write_text(json.dumps(summary))
         return root
 
-    def aggregate(self, plan, artifacts, results=None, sha=SHA, run=None):
+    def aggregate(self, plan, artifacts, results=None, sha=SHA, run=None, registry=None):
         return nh.aggregate(
             plan,
             artifacts,
             sha,
             RUN if run is None else run,
-            axi24.load(),
+            axi24.load() if registry is None else registry,
             (
                 {"toolchain": "success", "native Hello": "success"}
                 if results is None
@@ -1132,7 +1134,9 @@ class AggregateTest(InRoot):
 
     def test_plan_must_be_the_registry_one(self):
         summary = self.workspace().summarize()
-        entry = axi24.matrix_entry(axi24.load(), TARGET)
+        registry = axi24.load()
+        registry["targets"]["summit_titlis"]["hello"] = "pending"
+        entry = axi24.matrix_entry(registry, TARGET)
         plans = {
             "empty": {"include": []},
             "not a plan": None,
@@ -1143,7 +1147,7 @@ class AggregateTest(InRoot):
         }
         for name, plan in plans.items():
             with self.subTest(name):
-                result = self.aggregate(plan, self.artifacts(summary))
+                result = self.aggregate(plan, self.artifacts(summary), registry=registry)
                 self.assertEqual(result["verdict"], "fail")
                 self.assertTrue(result["reasons"])
 
@@ -1433,10 +1437,12 @@ class RunnerTest(InRoot):
 
     def test_pending_target_runs_nothing(self):
         root = self.tree()
+        registry = axi24.load()
+        registry["targets"]["summit_titlis"]["hello"] = "pending"
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
             io.StringIO()
         ):
-            code = nh.run(root, "summit_titlis", axi24.load())
+            code = nh.run(root, "summit_titlis", registry)
         self.assertEqual(code, 1)
         self.assertFalse((root / "cook-calls.jsonl").exists())
 

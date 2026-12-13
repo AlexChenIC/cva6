@@ -39,8 +39,8 @@
   },
   "targets": {
     "fpga_linux_cv32a6":      {"batch": "A0", "xlen": 32, "rvh": false, "march": "rv32imac_zicsr_zbkb_zifencei", "mabi": "ilp32", "hello": "enabled"},
-    "summit_titlis":          {"batch": "A0", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb", "mabi": "ilp32", "hello": "pending"},
-    "profile_rva20s64":       {"batch": "A0", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "pending"},
+    "summit_titlis":          {"batch": "A0", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb", "mabi": "ilp32", "hello": "enabled"},
+    "profile_rva20s64":       {"batch": "A0", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "enabled"},
     "fpga_linux_cv64a6":      {"batch": "A1", "xlen": 64, "rvh": false, "march": "rv64gc_zba_zbb_zbs_zbc_zbkb", "mabi": "lp64d", "hello": "pending"},
     "profile_perf32_axi":     {"batch": "A1", "xlen": 32, "rvh": false, "march": "rv32imafc_zicsr_zifencei_zba_zbb_zbs_zbc", "mabi": "ilp32f", "hello": "pending"},
     "profile_perf64_axi":     {"batch": "A1", "xlen": 64, "rvh": false, "march": "rv64imafdc_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "mabi": "lp64d", "hello": "pending"},

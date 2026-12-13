@@ -125,11 +125,11 @@ class RegistryTest(InRoot):
         self.assertEqual(axi24.check(self.registry, ROOT), [])
         self.assertEqual(axi24.tree_axi_targets(ROOT), sorted(self.registry["targets"]))
 
-    def test_only_the_representative_target_is_enabled(self):
+    def test_enabled_targets(self):
         enabled = [
             t for t, s in self.registry["targets"].items() if s["hello"] == "enabled"
         ]
-        self.assertEqual(enabled, ["fpga_linux_cv32a6"])
+        self.assertEqual(enabled, BATCHES["A0"])
         self.assertEqual(
             self.registry["targets"]["fpga_linux_cv32a6"],
             {
@@ -249,10 +249,22 @@ class PlanTest(InRoot):
         )
 
     def test_pending_unknown_or_empty_selections_are_refused(self):
-        for selection in ("", " , ", "A0", "summit_titlis", "A4", "nothere", "cv32a6"):
+        self.registry["targets"]["summit_titlis"]["hello"] = "pending"
+        for selection in ("", " , ", "A0", "summit_titlis", "nothere", "cv32a6"):
             with self.subTest(selection):
                 with self.assertRaises(ValueError):
                     axi24.matrix(self.registry, selection)
+
+    def test_a0_and_explicit_pair_keep_separate_artifacts(self):
+        names = BATCHES["A0"]
+        rows = [
+            {**A0_ENTRY, "target": name, "artifact": f"axi24-hello-{name}"}
+            for name in names
+        ]
+        self.assertEqual(axi24.matrix(self.registry, "A0"), {"include": rows})
+        self.assertEqual(
+            axi24.matrix(self.registry, ",".join(names[1:])), {"include": rows[1:]}
+        )
 
     def test_cli(self):
         out = io.StringIO()
@@ -262,9 +274,16 @@ class PlanTest(InRoot):
         lines = out.getvalue().splitlines()
         self.assertEqual(json.loads(lines[0]), {"include": [A0_ENTRY]})
         self.assertIn("24 AXI targets registered", lines[1])
+        self.registry["targets"]["summit_titlis"]["hello"] = "pending"
+        partial = self.tmp / "partial.json"
+        partial.write_text(json.dumps(self.registry), encoding="utf-8")
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(axi24.main(["matrix", "--hello", "A0"]), 1)
-        self.assertIn("summit_titlis, profile_rva20s64", err.getvalue())
+            self.assertEqual(
+                axi24.main(["--registry", str(partial), "matrix", "--hello", "A0"]), 1
+            )
+        self.assertIn(
+            "native Hello not enabled for summit_titlis (selected by A0)", err.getvalue()
+        )
 
     def test_tier1_and_tier2_do_not_change(self):
         for tier, plan in TIER_PLANS.items():

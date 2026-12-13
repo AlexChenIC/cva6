@@ -134,7 +134,8 @@ figures of every collected run after its artifacts expire.
 `testbench_cfg.yml` says `hier: axi`, in five batches (A0 to A4), with the
 march/mabi of their `isa.yml` and the XLEN and RVH of their `rtl_cfg_pkg.sv`;
 `axi24.py check` fails when the tree no longer agrees. Only `enabled` targets
-can be planned: `fpga_linux_cv32a6` for now, the others are `pending`.
+can be planned. The default input selects `fpga_linux_cv32a6` alone. Pass a
+comma-separated list of enabled target names or a fully enabled batch to run more.
 
 `cook-axi24-hello.yml` runs, for each target its `hello` input names, the jobs
 `sw-compile`, `verilator-testharness-comp` and `verilator-testharness-run` of

@@ -10,7 +10,7 @@
 #   compiled with GCC 15.2.0 for the target's isa.yml, run once on the
 #   target's RTL TestHarness and judged by its tohost result. The 24 targets are
 #   registered in .github/cook/axi24_targets.json; only the targets it marks
-#   `enabled` can be planned (fpga_linux_cv32a6 for now).
+#   `enabled` can be planned. The default selects fpga_linux_cv32a6 alone.
 #
 # TRIGGER POLICY:
 #   workflow_dispatch only (input: hello, enabled targets or batches). No
