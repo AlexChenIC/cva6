@@ -1,5 +1,26 @@
 [
   {
+    "id": 49109908202,
+    "source": "github-actions",
+    "simulator": "verilator",
+    "run_number": 288,
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/49109908202",
+    "head_branch": "jchen/ci/ops/stage2-p02-r03-nightly-pages",
+    "head_sha": "35b12fdd",
+    "event": "push",
+    "created_at": "2026-12-13T12:32:05Z",
+    "updated_at": "2026-12-13T12:45:41Z",
+    "run_started_at": "2026-12-13T12:32:05Z",
+    "duration_seconds": 816,
+    "total_jobs": 0,
+    "passed_jobs": 0,
+    "failed_jobs": 0,
+    "skipped_jobs": 0,
+    "jobs": []
+  },
+  {
     "id": 48980344152,
     "source": "github-actions",
     "simulator": "verilator",
