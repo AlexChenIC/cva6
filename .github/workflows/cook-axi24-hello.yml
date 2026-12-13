@@ -37,7 +37,7 @@
 # ================================================================================
 
 name: cook-axi24-hello
-run-name: Cook AXI24 native Hello ${{ inputs.hello }}
+run-name: Cook AXI24 native Hello ${{ inputs.hello }}${{ inputs.thales && ' + Thales 66508' || '' }}
 
 on:
   workflow_dispatch:
@@ -46,6 +46,10 @@ on:
         description: Comma-separated AXI24 targets or batches whose native Hello is enabled
         type: string
         default: fpga_linux_cv32a6
+      thales:
+        description: Run the frozen Thales 66508 cases on the same selected targets
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -280,6 +284,25 @@ jobs:
             --expect-sha "$EXPECT_SHA" \
             --artifact-name "$ARTIFACT_NAME" --artifact-url "$ARTIFACT_URL"
 
+      - name: Run the selected Thales cases on this model
+        if: ${{ success() && inputs.thales }}
+        # The independent Thales aggregate checks each ID, including any failure.
+        # A port failure must leave the preceding Hello verdict available.
+        continue-on-error: true
+        env:
+          CONFIG_DIR: ${{ github.workspace }}/ci-results/cook-config
+        run: |
+          set -euo pipefail
+          repos=$(python3 .github/cook/axi24_thales.py dependencies --target "$TARGET")
+          env -u CONFIG_DIR python3 .github/cook/prepare_dependencies.py --repos "$repos" \
+            --record ci-results/port-dependencies.json --log ci-results/port-dependencies.log
+          python3 .github/cook/axi24_thales.py run --target "$TARGET" --expect-sha "$EXPECT_SHA"
+      - name: Archive the Thales inputs, ELFs, reports and exits
+        if: ${{ always() && inputs.thales }}
+        uses: ./.github/cook/upload-evidence
+        with:
+          name: axi24-thales-${{ matrix.target }}
+
   aggregate:
     name: AXI24 native Hello evidence
     needs: [plan, toolchain, hello]
@@ -329,3 +352,41 @@ jobs:
           retention-days: 90
           if-no-files-found: error
           path: axi24-run/
+
+  thales-evidence:
+    name: AXI24 Thales 66508 evidence
+    needs: [plan, toolchain, hello]
+    if: ${{ always() && inputs.thales && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/cook
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: axi24-thales-*
+          path: port-artifacts
+      - name: Reconcile the frozen IDs with the target packages
+        env:
+          PLAN: ${{ needs.plan.outputs.matrix }}
+          EXPECT_SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -c .github/cook/constraints.txt pyyaml
+          mkdir -p port-artifacts
+          python3 .github/cook/axi24_thales.py aggregate --matrix "$PLAN" \
+            --artifacts port-artifacts --expect-sha "$EXPECT_SHA" --output port-run/result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axi24-thales-run-summary
+          retention-days: 90
+          if-no-files-found: error
+          path: port-run/

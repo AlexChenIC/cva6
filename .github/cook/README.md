@@ -157,6 +157,22 @@ program execution per target; no Spike comparison.
   run: a target without a valid summary, or whose toolchain or dependencies
   were not ready, is `missing` and fails the run.
 
+### Thales pipeline 66508
+
+The optional `thales` dispatch input runs the cases for each selected target
+after its original Hello passes. The target reuses its RTL TestHarness. Only
+the live Spike case also builds a tandem model. The default runs Hello alone.
+
+`axi24_thales_cases.tsv` freezes 1,081 target and program instances against
+pipeline 66508 at `c6ef9a6b53272c1e708ef2ba85229a57eb4a4f4f`. Each row names
+its source report, testlist entry, program digest, ISA, ABI and execution mode.
+The archived pilot accepted 1,043 of these instances and diagnosed 38. Both
+groups run on the candidate. A job archives each application ELF, the model
+digest, Cook reports, raw exits and input identities in `axi24-thales-<target>`.
+The run aggregate checks the frozen IDs and rereads the archived evidence.
+It fails if any selected case fails or lacks evidence. VCS/UVM self-checks
+ported to Verilator retain their original reference and their ported status.
+
 ## The dashboard
 
 `dashboard/dashboard.py` has these steps, which `cook-ci-dashboard.yml` runs
