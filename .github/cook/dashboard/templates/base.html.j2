@@ -204,6 +204,7 @@ footer a, footer code { color: #f8f9fa; }
   .chart-wide { display: none !important; }
   .chart-narrow { display: block !important; }
 }
+{% if snapshot or manual %}{% include 'offline.css.j2' %}{% endif %}
 </style>
 </head>
 <body>
@@ -212,7 +213,7 @@ footer a, footer code { color: #f8f9fa; }
     <img src="{% block assets %}{% endblock %}assets/openhw-landscape.svg" alt="OpenHW Foundation" height="32">
     <span>CVA6 Github Action Tier CI Dashboard</span>
   </a>
-  <span class="meta">Generated: {{ generated_at | when }}</span>
+  <span class="meta">{% if snapshot %}<strong>Offline preview</strong> · Archived C3 · {% else %}Generated: {% endif %}{{ generated_at | when }}</span>
 </header>
 {% block body %}{% endblock %}
 <footer>

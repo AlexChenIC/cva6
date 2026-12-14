@@ -67,6 +67,10 @@ on:
         description: Branch whose data/history.json holds the history so far
         type: string
         default: ""
+      manual-snapshot:
+        description: Include the reviewed fork-only AXI24 manual snapshot
+        type: boolean
+        default: false
       expected-run:
         description: RUN_ID.ATTEMPT the new history must hold, e.g. a finished nightly
         type: string
@@ -170,11 +174,21 @@ jobs:
       - name: Read the Thales reference
         run: python3 .github/cook/dashboard/dashboard.py thales --output dashboard-data/thales.json
       - name: Render the site
+        env:
+          MANUAL_SNAPSHOT: ${{ inputs.manual-snapshot || false }}
         run: |
+          set -euo pipefail
+          options=(--output site)
+          if [[ "$MANUAL_SNAPSHOT" == true ]]; then
+            options+=(--manual-snapshot)
+          fi
           python3 .github/cook/dashboard/dashboard.py render \
             --history dashboard-data/history.json \
             --thales dashboard-data/thales.json \
-            --pending dashboard-data/pending.json --output site
+            --pending dashboard-data/pending.json "${options[@]}"
+          if [[ "$MANUAL_SNAPSHOT" == true ]]; then
+            python3 .github/cook/dashboard/public_gate.py site dashboard-data/history.json
+          fi
           printf 'Runs in the history: %s\n' \
             "$(python3 -c 'import json; print(len(json.load(open("site/data/history.json"))["runs"]))')" \
             >> "$GITHUB_STEP_SUMMARY"

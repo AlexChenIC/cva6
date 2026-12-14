@@ -157,6 +157,8 @@ def main(argv=None):
     ref.add_argument("--base", default=thales.DEFAULT_BASE)
     ref.add_argument("--branch", default="main")
     site = sub.add_parser("render", help="render the static site")
+    site.add_argument("--manual-snapshot", action="store_true", help="use the pinned public manual display")
+    site.add_argument("--offline-axi24", type=Path, help="local AXI24 manifest for static review only")
     site.add_argument("--history", type=Path, required=True)
     site.add_argument("--thales", type=Path, required=True)
     site.add_argument("--output", type=Path, required=True)
@@ -231,6 +233,8 @@ def main(argv=None):
             args.output,
             logo=args.logo,
             pending=read_pending(args.pending),
+            preview=args.offline_axi24,
+            manual=args.manual_snapshot,
         )
         print(f"Site written to {args.output}")
     return 0

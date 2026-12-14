@@ -1,0 +1,197 @@
+{% set a = offline.single %}
+{% set failures = offline.tab in ("failures", "sample-failures") %}
+{% set multi = offline.tab in ("coverage", "sample-failures") %}
+{% set u = offline.coverage %}
+{% macro revision(meta) -%}
+<a href="{{ offline.commit }}{{ meta.sha }}" title="{{ meta.sha }}"><code>{{ meta.sha | short }}</code></a>
+{%- endmacro %}
+{% macro config(cfg) -%}
+<span class="config">{{ cfg.name | breakable }}{% if cfg.generated %} · generated{% endif %}</span>
+{%- endmacro %}
+{% macro sample(r) -%}
+<a href="{{ r.meta.file }}#matrix">{{ r.meta.batch }} · #{{ r.meta.key }}</a>
+{%- endmacro %}
+{% macro classification(c) -%}
+{{ {"known":"Known diagnostic", "new":"New failure", "changed":"Changed symptom"}[c.classification] }}
+{%- endmacro %}
+{% macro split_counts(f) -%}
+<span class="split-counts">{{ f.known }} known diagnostic{{ "" if f.known == 1 else "s" }}{% if f.new %} · {{ f.new }} new{% endif %}{% if f.changed %} · {{ f.changed }} changed symptom{{ "" if f.changed == 1 else "s" }}{% endif %}</span>
+{%- endmacro %}
+{% macro evidence(c, row) -%}
+<span class="reason">{{ c.note }}</span>
+<span class="mode">{{ classification(c) }} · {{ c.category }} · {{ c.suite }}</span>
+<span class="case-links"><a href="{{ row.meta.url }}/attempts/{{ row.meta.key.split('.')[1] }}">GitHub run #{{ row.meta.key }} ↗</a>
+<a href="{{ c.url | https }}" title="{{ c.path or c.id }}">Artifact ↗</a></span>
+{%- endmacro %}
+{% set selected_file = a.meta.file if a and a != offline.latest else 'candidate.html' %}
+{% set failure_file = 'failures-' ~ a.meta.key ~ '.html' if a and a != offline.latest else 'failures.html' %}
+<div class="scope">
+  <nav aria-label="Tier 2 view">
+    {% for href,label,chosen in [('tier2.html','Nightly',not a and not multi),(selected_file,'AXI24',a and not failures),(failure_file,'Failures',a and failures),('coverage.html','Batch history',multi)] %}
+    <a href="{{ href }}#matrix"{% if chosen %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% if multi or (a and not a.meta.full) or (a and offline.runs | selectattr("meta.full") | list | length > 1) %}
+  <nav aria-label="Manual dispatch">
+    {% if a and not a.meta.full %}<a href="candidate.html#matrix">Full matrix</a>{% endif %}
+    {% set choices = offline.runs | reverse if a and a.meta.full else offline.runs %}
+    {% for r in choices if (multi and r.meta.key in u.contributors) or (a and r.meta.full == a.meta.full) %}
+      <a href="{{ r.meta.file }}#matrix"{% if r == a %} aria-current="page"{% endif %} title="{{ r.meta.created | when }} · {{ r.meta.sha }}">{% if r.meta.full %}{{ "Latest · " if r == offline.latest else "" }}#{{ r.meta.key }}{% else %}{{ r.meta.batch }}{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+</div>
+{% if a %}
+<div class="summary-line">
+  {{ badge(a.state) }} <strong>{{ "Full plan" if a.meta.full else a.meta.batch }} · Manual candidate snapshot</strong>
+  <a href="{{ a.meta.url }}/attempts/{{ a.meta.key.split('.')[1] }}" title="{{ a.meta.repo }} · {{ a.meta.workflow }} · {{ a.meta.event }}">#{{ a.meta.key }}</a>
+  <span>{{ "DUT" if a.meta.proven else "Planned DUT" }} {{ revision(a.meta) }}</span>
+  <span><b>{{ a.started }}/{{ a.rows | length }}</b> targets ran</span>
+  <span>Native Hello <b>{% if a.hello.planned is not none %}{{ a.hello.passed }}/{{ a.hello.planned }} passed{% else %}unknown{% endif %}</b></span>
+</div>
+{% if a.ports.planned is not none %}
+<div class="outcomes">
+  <strong>Thales Port</strong> <span>{{ "{:,}".format(a.ports.ran) }}/{{ "{:,}".format(a.ports.planned) }} executed</span>
+  <span class="txt pass">{{ "{:,}".format(a.ports.passed) }} pass</span>
+  <span class="txt fail">{{ a.ports.failed }} fail</span>
+  {% if a.ports.not_run %}<strong class="setup-text">{{ a.ports.not_run }} NOT_RUN</strong>{% endif %}
+  {% if a.ports.missing %}<strong class="setup-text">{{ a.ports.missing }} missing evidence</strong>{% endif %}
+  {% if a.ports.pending %}<strong class="setup-text">{{ a.ports.pending }} unproven</strong>{% endif %}
+  {% if a.ports.failed %}{{ split_counts(a.failures) }}{% endif %}
+</div>
+{% else %}<p class="note">Thales Port · denominator unknown</p>{% endif %}
+{% for row in a.setup %}
+<div class="setup-note">
+  <div><strong>Setup failed</strong> · <a href="{{ row.setup.url }}">{{ row.target | breakable }} ↗</a> · {{ row.setup.reason }}</div>
+  <span>Native Hello skipped{% if row.stats.not_run %} · {{ row.stats.not_run }} port tests not run{% endif %}</span>
+</div>
+{% endfor %}
+{% for issue in a.issues %}<div class="note">{{ issue }}</div>{% endfor %}
+<details class="sources provenance">
+  <summary>Run evidence · Base regression not in this run</summary>
+  {% if a.ports.planned is not none %}<div>{{ "{:,}".format(a.ports.planned) }} port IDs · {{ a.ports.not_run }} not run · {{ a.ports.missing }} missing evidence · {{ a.ports.pending }} unproven</div>{% endif %}
+  <div>{{ a.meta.repo }} · {{ a.meta.workflow }} · {{ a.meta.event }} · <code>{{ a.meta.sha }}</code></div>
+  <div>Native Hello summary DUT {% if a.meta.hello_summary_dut %}{{ revision(a.meta) }}{% else %}unavailable · individual revisions identify checkouts only. Execution requires target evidence.{% endif %}</div>
+  {% for ref in a.references %}<div>Separate manual {{ "Tier 1" if ref.layer == "tier1" else "Tier 2" }} · <a href="{{ ref.url }}">#{{ ref.key }}</a> · {{ ref.passed }}/{{ ref.total }} passed</div>{% endfor %}
+  <a href="data/axi24.json">Evidence index</a>
+</details>
+{% elif multi %}
+<div class="coverage-heading">
+  <div>
+    <strong>{% if u.contributors | length > 1 %}Batch history · Coverage across runs{% else %}Single-run coverage{% endif %}</strong>
+    <span class="context">{{ u.contributors | length }} manual {{ "runs" if u.contributors | length != 1 else "run" }} · {% if u.by_sha | length > 1 %}multiple DUT commits ({{ u.by_sha | length }}){% else %}one DUT commit{% endif %}</span>
+  </div>
+  <a class="detail-link" href="{{ 'coverage.html#matrix' if failures else 'sample-failures.html#matrix' }}">{% if failures %}View {{ u.rows | length }} configurations{% else %}View failure details{% endif %} →</a>
+</div>
+{% if u.ports.planned is not none and u.hello.planned is not none %}
+<div class="coverage-summary">
+  <span><b>{{ u.rows | length }}/{{ offline.inventory | length }}</b> targets</span>
+  <span>Native Hello <b>{{ u.hello.passed }}/{{ u.hello.planned }}</b> passed{% if u.hello.failed %} · <strong class="txt fail">{{ u.hello.failed }} failed</strong>{% endif %}</span>
+  <span>Thales Port <b>{{ "{:,}".format(u.ports.ran) }}/{{ "{:,}".format(offline.size) }}</b> executed</span>
+  <span class="port-outcome"><b class="txt pass">{{ "{:,}".format(u.ports.passed) }} pass</b> <b class="txt fail">{{ u.ports.failed }} fail</b></span>
+  {{ split_counts(u.failures) }}
+</div>
+{% if u.ports.missing or u.ports.pending or u.ports.ran != u.ports.planned or u.hello.ran != u.hello.planned or offline.size != u.ports.planned %}
+<p class="note">Ports · {{ u.ports.missing }} missing evidence · {{ u.ports.pending }} unproven · {{ offline.size - u.ports.planned }} outside these plans. Native Hello · {{ u.hello.ran }}/{{ u.hello.planned }} executed.</p>
+{% endif %}
+{% else %}<div class="note">Incomplete plans · aggregate counts unknown. Check individual dispatches.</div>{% endif %}
+<details class="sources">
+<summary>Runs and DUT commits{% for g in u.by_sha %}<span>{{ g.batches | join(' + ') }} · {{ g.sha | short }}</span>{% endfor %}</summary>
+<div class="scroll"><table class="coverage">
+<thead><tr><th>Manual run · attempt</th><th>DUT</th><th>Targets</th><th>Hello pass</th><th>Port pass</th><th>Port failures</th></tr></thead>
+<tbody>
+{% for r in offline.runs if r.meta.key in u.contributors %}
+<tr><td>{{ badge(r.state) }} {{ sample(r) }}</td><td>{{ revision(r.meta) }}</td><td>{{ r.rows | length }}</td><td>{% if r.hello.planned is not none %}{{ r.hello.passed }}/{{ r.hello.planned }}{% else %}unknown{% endif %}</td><td>{% if r.ports.planned is not none %}{{ r.ports.passed }}/{{ r.ports.planned }}{% else %}unknown{% endif %}</td><td class="txt fail">{{ r.ports.failed if r.ports.failed is not none else "unknown" }}</td></tr>
+{% endfor %}
+{% for g in u.by_sha if g.batches | length > 1 %}
+<tr class="subtotal"><td>{{ g.batches | join(' + ') }} · same DUT</td><td>{{ revision(g) }}</td><td>{{ g.targets }}</td><td>{% if g.hello.planned is not none %}{{ g.hello.passed }}/{{ g.hello.planned }}{% else %}unknown{% endif %}</td><td>{% if g.ports.planned is not none %}{{ g.ports.passed }}/{{ g.ports.planned }}{% else %}unknown{% endif %}</td><td class="txt fail">{{ g.ports.failed if g.ports.failed is not none else "unknown" }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+<p class="small">{% if u.ports.planned == offline.size and u.ports.ran == offline.size and u.ports.passed + u.ports.failed == offline.size %}All {{ "{:,}".format(offline.size) }} port IDs accounted for · 0 missing · 0 duplicates in coverage. {% endif %}Archived sample only. Full-matrix runs are excluded. <a href="data/axi24.json">Evidence index</a></p>
+</details>
+<div class="small context-note">Historical manual candidate snapshots · Cards and trends show official runs.</div>
+{% elif m.run %}
+<div class="summary-line">{{ badge(m.verdict.status) }} <strong>Run verdict</strong> <a href="{{ m.run | run_href }}">#{{ m.run.run_id }}.{{ m.run.attempt }}</a> · {{ m.run.trigger | trigger }} · DUT <code>{{ m.run.dut_sha | short if m.run.dut_sha else "not proven" }}</code>
+{% for g in m.groups_of_run if g.selected %}<span>{{ g.label }} · {{ group_line(g) }}</span>{% endfor %}</div>
+{% if m.no_plan %}<p class="small">No verifiable denominator · {{ (m.run | totals).uncounted_why }}</p>{% endif %}
+{% for reason in m.verdict.reasons[:3] %}<div class="note">{{ reason }}</div>{% endfor %}
+{% for r in m.reruns %}<p class="small">Rerun {{ badge(r.run.status) }} <a href="{{ r.run | permalink }}.html">#{{ r.run.run_id }}.{{ r.run.attempt }}</a> · first attempt retained</p>{% endfor %}
+{% else %}<p>No nightly on record.</p>{% endif %}
+{% set columns = [('base','Base regression'),('hello','Native Hello'),('ports','AXI24 Thales Port')] %}
+{% if a or multi %}{% set columns = columns[1:] %}{% endif %}
+{% if failures %}
+<div id="failure-list">
+  <div class="failure-intro">Thales Port · {{ offline.failure_list | length }} test failures. Diagnostic labels describe previous observations, not confirmed causes.</div>
+  {% for row,c in offline.failure_list %}
+  <div class="failed-item" id="{{ c.anchor }}">
+    <div>{{ badge('fail') }} <strong>{{ c.test | breakable }}</strong>
+      <span class="mode">{{ row.target | breakable }} · {{ row.meta.batch }} · {{ revision(row.meta) }}</span>{{ config(row.config) }}
+    </div>
+    <div>{{ evidence(c, row) }}
+      <details class="log-location"><summary>Test ID{% if c.path %} &amp; log path{% endif %}</summary>
+        <div>{{ c.id | breakable }}</div>{% if c.path %}<code>{{ c.path | breakable }}</code>{% endif %}
+      </details>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif offline.rows %}
+<div class="target-list{{ ' ports-only' if a or multi else '' }}">
+<div class="target-line labels"><span>Target &amp; configuration</span>{% for field,label in columns %}<span>{{ label }}{% if field == "ports" and (a or multi) %}<span class="port-labels"><span>Run</span><span>Pass</span><span>Fail</span></span>{% endif %}</span>{% endfor %}</div>
+{% for row in offline.rows %}
+<details class="target-row" id="target-{{ row.target }}">
+  <summary class="target-line">
+    <span class="target-name"><strong>{{ row.target | breakable }}</strong>{{ config(row.config) }}
+      <span class="mode">{% if a and row.setup %}Planned · {% endif %}{{ row.mode }}{% if multi %} · {{ row.meta.batch }} @ {{ row.meta.sha | short }}{% endif %}</span>
+    </span>
+    {% for field,label in columns %}
+    {% set state,text = offline.cell(row[field]) %}
+    {% if field == "ports" and (a or multi) and row.stats.planned is not none and row.stats.ran == row.stats.planned and row.stats.passed + row.stats.failed == row.stats.planned %}
+    <span class="port-metric">
+      <span class="mobile-label">{{ label }}</span>
+      <span class="port-numbers">
+        <span>{{ row.stats.ran }}<small> run</small></span>
+        <span class="mcell pass">{{ row.stats.passed }}<small> pass</small></span>
+        <span class="{{ 'mcell fail' if row.stats.failed else 'zero' }}">{{ row.stats.failed }}<small> fail</small></span>
+      </span>
+      {% if row.failures.new or row.failures.changed %}{{ split_counts(row.failures) }}{% endif %}
+    </span>
+    {% else %}
+    <span class="metric"><span class="mobile-label">{{ label }}</span><span class="{{ 'mcell ' if state != 'absent' else '' }}{{ state }}">{{ "Not in these runs" if multi and state == "absent" else text }}</span></span>
+    {% endif %}
+    {% endfor %}
+  </summary>
+  <div class="evidence">
+    {% if a and row.setup %}<div class="setup-note"><div><strong>Infrastructure</strong> · {{ row.setup.reason }} · <a href="{{ row.setup.url }}">Job {{ row.setup.job }} ↗</a> · Checkout succeeded. No simulation ran.</div></div>{% endif %}
+    <div class="small">{% if row.config.url %}<a href="{{ row.config.url }}">Configuration source</a>{% endif %}
+    {% if a or multi %} · {{ sample(row) }} · {{ revision(row.meta) }} · Port reference #{{ offline.freeze.anchor.pipeline }} · approximate ports do not establish equivalence{% endif %}</div>
+    {% for field,label in columns if row[field] %}
+      <div class="case-heading"><strong>{{ label }}</strong>{% if row[field][0].denominator is not defined %} · {{ row[field] | length }}{% if field == 'ports' %} planned{% if (a or multi) and row.stats.failed %} · failures first · {{ split_counts(row.failures) }}{% endif %}{% endif %}{% endif %}</div>
+      {% for c in row[field] | sort(attribute="state") %}
+      <div class="case {{ c.state }}"{% if c.classification is defined %} id="{{ c.anchor }}"{% endif %}>
+        <span>{{ badge("not_run" if c.state == "not-run" else c.state) }}</span>
+        <span><strong>{{ c.id | breakable }}</strong>
+          {% if c.classification is defined %}{{ evidence(c, row) }}
+          {% elif c.note %}<span class="reason">{{ c.note }}</span>{% endif %}
+          <span class="mode">{{ c.mode }}{% if c.comparison is defined %} · {{ c.comparison }}{% if c.pilot != "accepted" %} · pilot group {{ c.pilot }}{% endif %}{% endif %}</span>
+        </span>
+        {% if c.url and c.classification is not defined %}<a href="{{ c.url | https }}" title="{{ c.path or 'Original evidence' }}">{{ "Setup only" if c.state == "not-run" else "Artifact" }} ↗</a>{% endif %}
+      </div>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</details>
+{% endfor %}
+</div>
+{% endif %}
+{% if offline.rest %}
+<details class="other">
+  <summary>{{ offline.rest | length }} targets {% if multi %}outside these runs{% else %}not selected{% endif %}</summary>
+  {% for item in offline.rest %}
+  <div class="target-line inactive">
+    <span><strong>{{ item.target | breakable }}</strong>{{ config(item.config) }}<span class="mode">Planned modes · Native Hello · {{ item.modes | join(" / ") }}</span></span>
+    <span>{{ item.batch }} · Not selected</span><span>{{ item.size }} listed ports</span><a href="{{ item.config.url }}">Configuration source</a>
+  </div>
+  {% endfor %}
+</details>
+{% endif %}

@@ -18,11 +18,14 @@
     </article>
 
     {# Tier 2: the latest nightly; a manual run never stands in for it. #}
+    {% if offline and offline.single %}
+    {% include "candidate-card.html.j2" %}
+    {% else %}
     {% set c = tier2.card %}
     {% set m = tier2.manual %}
     <article class="card status-card {{ c.run.status if c else 'none' }}" id="tier2">
       <div class="card-body">
-        <div class="card-title-row"><h3 class="card-title">Tier 2</h3>{{ badge(c.run.status if c else "no nightly") }}</div>
+        <div class="card-title-row"><h3 class="card-title">Tier 2{% if offline and offline.tab in ("coverage", "sample-failures") %} · Nightly{% endif %}</h3>{{ badge(c.run.status if c else "no nightly") }}</div>
         {% if c %}
         {{ run_facts(c) }}
         {% for r in tier2.reruns %}<div class="facts">Rerun of this nightly, attempt {{ r.run.attempt }}: <span class="txt {{ r.run.status }}">{{ r.run.status }}</span> · <a href="{{ r.run | permalink }}.html">#{{ r.run.run_id }}.{{ r.run.attempt }}</a> · base regression {% if r.counted %}{{ r.passed }}/{{ r.planned }}{% else %}not counted{% endif %}. The natural result of this window stays that of attempt {{ c.run.attempt }}.</div>{% endfor %}
@@ -41,17 +44,18 @@
         {% endif %}
         {% for p in tier2.pending %}{{ pending_note(p) }}{% endfor %}
         {% set shown = c or m %}
-        {% if shown %}<div class="actions"><a class="btn" href="{{ shown.run | run_href }}">Run details</a><a class="btn" href="{{ shown.run.url | https }}">View on GitHub &rarr;</a></div>{% endif %}
+        {% if shown %}<div class="actions"><a class="btn" href="{{ shown.run | run_href }}">Run details</a>{% if offline %}<a class="btn explore" href="candidate.html">AXI24 candidate</a>{% endif %}<a class="btn" href="{{ shown.run.url | https }}">View on GitHub &rarr;</a></div>{% endif %}
       </div>
     </article>
 
+    {% endif %}
     {# Thales: its pipeline result, and apart from it whether its data could be read. #}
     {% set pl = thales.pipeline %}
     <article class="card status-card {{ pl.status if pl else 'none' }}" id="thales">
       <div class="card-body">
         <div class="card-title-row"><h3 class="card-title">Thales Reference</h3>{{ badge(pl.status if pl else "unknown") }}</div>
         <div class="facts">
-          <div><strong>Pipeline:</strong> {% if pl %}<a href="{{ thales_url | https }}">#{{ pl.id }}</a> · {{ pl.ref }} @ <code>{{ pl.sha | short }}</code> · {{ pl.jobs_passed if pl.jobs_passed is not none else "-" }}/{{ pl.jobs_total if pl.jobs_total is not none else "-" }} jobs passed{% else %}not known{% endif %}</div>
+          <div><strong>Pipeline:</strong> {% if pl %}<a href="{{ thales_url | https }}">#{{ pl.id }}</a> · {{ pl.ref }} @ <code>{{ pl.sha if snapshot and thales.snapshot_selected is defined and pl.sha | length == 8 else pl.sha | short }}</code> · {{ pl.jobs_passed if pl.jobs_passed is not none else "-" }}/{{ pl.jobs_total if pl.jobs_total is not none else "-" }} jobs passed{% else %}not known{% endif %}</div>
           <div><strong>Data:</strong> <span class="txt {{ thales.status }}">{{ thales.status }}</span> · read {{ thales.collected_at | when }}{% if thales.age_hours is defined %} · pipeline {{ thales.age_hours }} h old{% endif %} · <a href="{{ thales.source | https }}">source</a></div>
           {% if thales_selected.total %}<div><strong>Our tier tests there:</strong> {{ thales_selected.passed }}/{{ thales_selected.total }} pass</div>{% endif %}
         </div>
@@ -63,9 +67,10 @@
   </div>
 </section>
 
-<section class="block switch" aria-label="Test coverage matrix">
-  <input type="radio" name="matrix" id="matrix-tier1" checked>
-  <input type="radio" name="matrix" id="matrix-tier2">
+<section class="block switch" id="matrix" aria-label="Test coverage matrix">
+  {% set second = offline and offline.tab != "home" %}
+  <input type="radio" name="matrix" id="matrix-tier1"{% if not second %} checked{% endif %}>
+  <input type="radio" name="matrix" id="matrix-tier2"{% if second %} checked{% endif %}>
   <div class="head-row">
     <h2>Test Coverage Matrix</h2>
     <span class="tabs" role="group" aria-label="Tier">
@@ -77,6 +82,9 @@
   {% set grouped = m.tier == "tier2" and m.run %}
   <div class="panel panel-{{ m.tier }} card">
     <div class="card-body">
+      {% if offline and m.tier == "tier2" %}
+      {% include "tier2.html.j2" %}
+      {% else %}
       {% if grouped %}
       {% set v = m.verdict %}
       <div class="verdict {{ v.status }}">
@@ -113,7 +121,7 @@
         <thead><tr><th>Target</th>{% for s in o.suites %}<th class="col">{{ s }}</th>{% endfor %}<th class="col">Result</th></tr></thead>
         <tbody>
         {% for row in o.rows %}
-        <tr><td class="target">{{ row.target | breakable }}<span>{{ row.mode }} · {{ row.profile }}{% if not row.verified %}*{% endif %}</span></td>
+        <tr><td class="target">{{ row.target | breakable }}{% if offline and row.target in offline.names %}{% set cfg = offline.names[row.target] %}<span class="config">{{ cfg.name | breakable }}{% if cfg.generated %} · generated{% endif %}{% if cfg.url %} · <a href="{{ cfg.url | https }}">source</a>{% endif %}</span>{% endif %}<span>{{ row.mode }} · {{ row.profile }}{% if not row.verified %}*{% endif %}</span></td>
           {% for cell in row.cells %}<td class="c">{% if cell.link %}<a class="mcell {{ cell.state }}" href="{{ cell.link }}" title="{{ cell.title }}">{{ cell.glyph }} {{ cell.count }}</a>{% else %}<span class="mcell {{ cell.state }}" title="{{ cell.title }}">{{ cell.glyph }} {{ cell.count }}</span>{% endif %}</td>{% endfor %}
           <td class="c">{% if row.result %}{{ badge(row.result.status) }}{% else %}-{% endif %}</td>
         </tr>
@@ -154,6 +162,7 @@
       </details>
       {% endfor %}
       {% endif %}
+      {% endif %}
     </div>
   </div>
   {% endfor %}
@@ -161,13 +170,14 @@
 
 <section class="block" aria-label="Recent trends">
   <h2>Recent Trends</h2>
+  {% if offline %}<p class="small series-note">Official runs only · Manual AXI24 snapshots are excluded.</p>{% endif %}
   <div class="trend-grid">
     {% for t in trends %}
     {% set many = t.series | length > 1 %}
     <div class="card trend{{ ' switch' if many else '' }}">
       {% if many %}{% for s in t.series %}<input type="radio" name="trend-{{ t.tier }}" id="trend-{{ t.tier }}-{{ s.key }}"{% if s.key == t.default %} checked{% endif %}>{% endfor %}{% endif %}
       <div class="card-header">
-        <span>{{ t.label }} · full-matrix runs of the base regression{% if t.tier == "tier2" %}, and every nightly window, whatever became of it{% endif %}{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}{% if t.reruns %} · {{ t.reruns }} rerun{{ "" if t.reruns == 1 else "s" }} of a nightly not shown: one point per window{% endif %}</span>
+        <span>{% if offline %}{{ t.label }} · Base regression{% else %}{{ t.label }} · full-matrix runs of the base regression{% if t.tier == "tier2" %}, and every nightly window, whatever became of it{% endif %}{% if t.subsets %} ({{ t.subsets }} subset run{{ "" if t.subsets == 1 else "s" }} not shown){% endif %}{% if t.reruns %} · {{ t.reruns }} rerun{{ "" if t.reruns == 1 else "s" }} of a nightly not shown: one point per window{% endif %}{% endif %}</span>
         {% if many %}<span class="tabs sm" role="group" aria-label="{{ t.label }} trigger">{% for s in t.series %}<label for="trend-{{ t.tier }}-{{ s.key }}">{{ s.name }} ({{ s.count }})</label>{% endfor %}</span>{% endif %}
       </div>
       {% for s in t.series %}

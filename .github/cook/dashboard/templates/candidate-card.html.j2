@@ -1,0 +1,13 @@
+{% set a = offline.single %}
+<article class="card status-card {{ a.state }}" id="tier2">
+  <div class="card-body">
+    <div class="card-title-row"><h3 class="card-title">Tier 2 · AXI24 candidate</h3>{{ badge(a.state) }}</div>
+    <div class="facts">
+      <div><strong>Manual candidate</strong> · #{{ a.meta.key }} · {{ a.meta.created | when }}</div>
+      <div><strong>{{ "DUT" if a.meta.proven else "Planned DUT" }}</strong> <a href="{{ offline.commit }}{{ a.meta.sha }}"><code>{{ a.meta.sha | short }}</code></a> · {{ a.started }}/{{ a.rows | length }} targets ran{% if a.setup %} · <strong class="setup-text">{{ a.setup | length }} setup failed</strong>{% endif %}</div>
+      <div>Native Hello <strong>{% if a.hello.planned is not none %}{{ a.hello.passed }}/{{ a.hello.planned }} passed{% else %}unknown{% endif %}</strong></div>
+      <div>Thales Port {% if a.ports.planned is not none %}<strong>{{ "{:,}".format(a.ports.passed) }} pass</strong> · <span class="txt fail">{{ a.ports.failed }} fail</span>{% if a.ports.not_run %} · <strong class="setup-text">{{ a.ports.not_run }} not run</strong>{% endif %}{% if a.ports.missing or a.ports.pending %} · {{ a.ports.missing }} missing evidence · {{ a.ports.pending }} unproven{% endif %}{% else %}unknown{% endif %}</div>
+    </div>
+    <div class="actions"><a class="btn explore" href="#matrix">Results</a><a class="btn" href="index.html">Official runs</a><a class="btn" href="{{ a.meta.url }}/attempts/{{ a.meta.key.split('.')[1] }}">GitHub ↗</a></div>
+  </div>
+</article>

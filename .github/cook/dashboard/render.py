@@ -1187,17 +1187,33 @@ def environment():
         breakable=breakable,
     )
     env.tests["good"] = lambda status: status in GOOD
-    env.globals.update(tip=TIP, trend_runs=TREND_RUNS, outcomes=OUTCOMES)
+    env.globals.update(offline=None, snapshot=False, manual=False, tip=TIP, trend_runs=TREND_RUNS, outcomes=OUTCOMES)
     return env
 
 
 def render(
-    history, thales, output, *, generated_at=None, logo=None, pending=()
+    history, thales, output, *, generated_at=None, logo=None, pending=(), preview=None,
+    review_model=None, manual=False
 ):  # pylint: disable=too-many-arguments
     """Write the site to `output`: index, run pages and the data they show.
     `logo`, the OpenHW logo of the repository, is copied to the name the
     pages use; without it the header shows its alternative text. `pending`
     are runs whose evidence could not be read yet: a note, never a record."""
+    if preview and review_model is not None:
+        raise ValueError("two review inputs")
+    review = bool(preview) or review_model is not None
+    if manual and review:
+        raise ValueError("review and public inputs cannot mix")
+    if manual or review:
+        import offline
+        if manual:
+            import manual_display
+            if Path(output).exists():
+                raise ValueError("public build needs a fresh output directory")
+            model, projection = manual_display.load(history)
+        else:
+            model = offline.build(preview) if preview else review_model
+            generated_at = moment(history["updated_at"])
     data = view(history, thales, generated_at=generated_at, pending=pending)
     env = environment()
     output = Path(output)
@@ -1205,9 +1221,23 @@ def render(
         (output / folder).mkdir(parents=True, exist_ok=True)
     if logo is not None and Path(logo).is_file():
         shutil.copyfile(logo, output / "assets" / LOGO_NAME)
-    (output / "index.html").write_text(
-        env.get_template("index.html.j2").render(**data), encoding="utf-8"
-    )
+    env.globals.update(snapshot=review, manual=manual)
+    index = env.get_template("index.html.j2")
+    if review or manual:
+        if review and "snapshot_selected" in thales:
+            data["thales_selected"] = thales["snapshot_selected"]
+        for filename, context in offline.pages(data, model):
+            (output / filename).write_text(index.render(offline=context, **data), encoding="utf-8")
+        if manual:
+            (output / "data" / "axi24.json").write_bytes(projection)
+        else:
+            public = {k: v for k, v in model.items() if k != "repo"}
+            (output / "data" / "axi24.json").write_text(
+                json.dumps(public, indent=1) + "\n", encoding="utf-8")
+    else:
+        (output / "index.html").write_text(index.render(**data), encoding="utf-8")
+    # Official detail pages always use the C3 style, independent of the candidate.
+    env.globals.update(manual=False)
     page = env.get_template("run.html.j2")
     stored = {permalink(r): r for r in history.get("runs", []) if isinstance(r, dict)}
     for record in data["runs"]:
