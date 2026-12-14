@@ -129,7 +129,7 @@ class RegistryTest(InRoot):
         enabled = [
             t for t, s in self.registry["targets"].items() if s["hello"] == "enabled"
         ]
-        self.assertEqual(enabled, BATCHES["A0"])
+        self.assertEqual(enabled, BATCHES["A0"] + BATCHES["A1"] + BATCHES["A2"])
         self.assertEqual(
             self.registry["targets"]["fpga_linux_cv32a6"],
             {
@@ -265,6 +265,27 @@ class PlanTest(InRoot):
         self.assertEqual(
             axi24.matrix(self.registry, ",".join(names[1:])), {"include": rows[1:]}
         )
+
+    def test_a1_and_a2_plan_only_the_selected_batch(self):
+        for batch in ("A1", "A2"):
+            with self.subTest(batch=batch):
+                rows = [
+                    {
+                        "target": name,
+                        "batch": batch,
+                        "mode": "native Hello",
+                        "artifact": f"axi24-hello-{name}",
+                    }
+                    for name in BATCHES[batch]
+                ]
+                self.assertEqual(axi24.matrix(self.registry, batch), {"include": rows})
+
+    def test_pending_batches_and_mixed_selections_are_refused(self):
+        for batch in ("A3", "A4"):
+            for selection in (batch, f"A1,{batch}", *BATCHES[batch]):
+                with self.subTest(selection=selection):
+                    with self.assertRaisesRegex(ValueError, "native Hello not enabled"):
+                        axi24.matrix(self.registry, selection)
 
     def test_cli(self):
         out = io.StringIO()
