@@ -51,16 +51,16 @@
     "summit_saentis":         {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imf_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb", "mabi": "ilp32f", "hello": "enabled"},
     "summit_galenstock":      {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmt", "mabi": "ilp32", "hello": "enabled"},
     "summit_toedi":           {"batch": "A2", "xlen": 32, "rvh": false, "march": "rv32imc_zicsr_zifencei_zcb_zcmt", "mabi": "ilp32", "hello": "enabled"},
-    "summit_nadelhorn":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "pending"},
-    "summit_grandcombin":     {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
-    "summit_finsteraarhorn":  {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64", "hello": "pending"},
-    "summit_monterosa":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
-    "summit_lyskamm":         {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "pending"},
-    "profile_rva23s64":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64d", "hello": "pending"},
-    "summit_dentblanche":     {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imah_zicsr_zifencei", "mabi": "lp64", "hello": "pending"},
-    "summit_dom":             {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "pending"},
-    "summit_grandesjorasses": {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdh_zicsr_zifencei", "mabi": "lp64d", "hello": "pending"},
-    "summit_matterhorn":      {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "pending"},
-    "summit_weisshorn":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "pending"}
+    "summit_nadelhorn":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "enabled"},
+    "summit_grandcombin":     {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "enabled"},
+    "summit_finsteraarhorn":  {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64", "hello": "enabled"},
+    "summit_monterosa":       {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imfd_zicsr_zifencei", "mabi": "lp64d", "hello": "enabled"},
+    "summit_lyskamm":         {"batch": "A3", "xlen": 64, "rvh": false, "march": "rv64imac_zicsr_zifencei_zba_zbb_zbs_zbc_zbkb_zcb_zcmp_zcmt", "mabi": "lp64", "hello": "enabled"},
+    "profile_rva23s64":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zba_zbb_zbs_zbc_zcb", "mabi": "lp64d", "hello": "enabled"},
+    "summit_dentblanche":     {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imah_zicsr_zifencei", "mabi": "lp64", "hello": "enabled"},
+    "summit_dom":             {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdch_zicsr_zifencei_zcb", "mabi": "lp64d", "hello": "enabled"},
+    "summit_grandesjorasses": {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imafdh_zicsr_zifencei", "mabi": "lp64d", "hello": "enabled"},
+    "summit_matterhorn":      {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "enabled"},
+    "summit_weisshorn":       {"batch": "A4", "xlen": 64, "rvh": true, "march": "rv64imach_zicsr_zifencei_zcb_zcmp", "mabi": "lp64", "hello": "enabled"}
   }
 }

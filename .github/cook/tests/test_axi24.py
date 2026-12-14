@@ -129,7 +129,7 @@ class RegistryTest(InRoot):
         enabled = [
             t for t, s in self.registry["targets"].items() if s["hello"] == "enabled"
         ]
-        self.assertEqual(enabled, BATCHES["A0"] + BATCHES["A1"] + BATCHES["A2"])
+        self.assertEqual(enabled, [t for names in BATCHES.values() for t in names])
         self.assertEqual(
             self.registry["targets"]["fpga_linux_cv32a6"],
             {
@@ -267,7 +267,13 @@ class PlanTest(InRoot):
         )
 
     def test_a1_and_a2_plan_only_the_selected_batch(self):
-        for batch in ("A1", "A2"):
+        self.check_selected_batches("A1", "A2")
+
+    def test_a3_and_a4_plan_only_the_selected_batch(self):
+        self.check_selected_batches("A3", "A4")
+
+    def check_selected_batches(self, *batches):
+        for batch in batches:
             with self.subTest(batch=batch):
                 rows = [
                     {
@@ -282,10 +288,19 @@ class PlanTest(InRoot):
 
     def test_pending_batches_and_mixed_selections_are_refused(self):
         for batch in ("A3", "A4"):
+            for target in BATCHES[batch]:
+                self.registry["targets"][target]["hello"] = "pending"
             for selection in (batch, f"A1,{batch}", *BATCHES[batch]):
                 with self.subTest(selection=selection):
                     with self.assertRaisesRegex(ValueError, "native Hello not enabled"):
                         axi24.matrix(self.registry, selection)
+
+    def test_one_pending_target_blocks_the_whole_selection(self):
+        self.registry["targets"]["summit_dom"]["hello"] = "pending"
+        for selection in ("A4", "A3,A4", "summit_lyskamm,summit_dom"):
+            with self.subTest(selection=selection):
+                with self.assertRaisesRegex(ValueError, "not enabled for summit_dom"):
+                    axi24.matrix(self.registry, selection)
 
     def test_cli(self):
         out = io.StringIO()
