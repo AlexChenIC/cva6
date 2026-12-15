@@ -443,15 +443,84 @@ class PublicationOrderTest(unittest.TestCase):
         self.assertNotIn("--force", commit["run"])
         self.assertNotIn("+HEAD", commit["run"])
 
+    # Separate reviewed versions. Never infer the expected identity from the
+    # workflow under test. Pin changes require review of this file as well.
+    LAUNCHER_DUT = "ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56"
+    DISPLAY_VERSION = "0869f1a441bfe0439c417b0710a512b7b3c51c1e"
+
+    def check_stage2_versions(self, jobs, launcher):
+        self.assertNotEqual(self.DISPLAY_VERSION, self.LAUNCHER_DUT)
+        for expected in (self.LAUNCHER_DUT, self.DISPLAY_VERSION):
+            self.assertRegex(expected, r"^[0-9a-f]{40}\Z")
+        root = "AlexChenIC/cva6/.github/workflows/"
+        self.assertEqual(launcher["uses"], root + "cook-tier2-regression.yml@" + self.LAUNCHER_DUT)
+        self.assertEqual(launcher["with"]["ref"], self.LAUNCHER_DUT)
+        site = jobs["stage2-site"]
+        self.assertEqual(site["uses"], root + "cook-ci-dashboard.yml@" + self.DISPLAY_VERSION)
+        self.assertEqual(site["with"]["ref"], self.DISPLAY_VERSION)
+        checks = [s for s in jobs["persist-stage2-data"]["steps"]
+                  if s.get("with", {}).get("path") == "stage2-code"]
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(checks[0]["uses"], "actions/checkout@v7")
+        self.assertNotIn("repository", checks[0]["with"])
+        self.assertEqual(checks[0]["with"]["persist-credentials"], "false")
+        self.assertEqual(checks[0]["with"]["ref"], self.DISPLAY_VERSION)
+        self.assertEqual(site["with"]["history-branch"], "gh-pages-cook-stage2-data")
+        self.assertEqual(site["with"]["manual-snapshot"], "true")
+        self.assertEqual(site["with"]["sources"].split(), [
+            "tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/ci/stage2-p01-tier2-regression",
+            "tier2:.github/workflows/cook-tier2-regression.yml@jchen/ci/stage2-p01-tier2-regression",
+            "tier1:.github/workflows/cook-tier-ci-regression.yml@jchen/ci/stage2-p02-dashboard",
+            "tier2:.github/workflows/cook-tier2-regression.yml@jchen/ci/stage2-p02-dashboard",
+            "tier2:.github/workflows/fork-only-cook-stage2-nightly.yml@master",
+        ])
+
     def test_stage2_code_is_one_full_commit(self):
-        pins = [self.jobs["stage2-site"]["uses"].rsplit("@", 1)[1],
-                self.jobs["stage2-site"]["with"]["ref"],
-                next(s for s in self.jobs["persist-stage2-data"]["steps"]
-                     if s.get("with", {}).get("path") == "stage2-code")["with"]["ref"]]
         launcher = workflow("fork-only-cook-stage2-nightly.yml")["jobs"]["tier2"]
-        pins += [launcher["uses"].rsplit("@", 1)[1], launcher["with"]["ref"]]
-        self.assertEqual(len(set(pins)), 1, pins)
-        self.assertRegex(pins[0], r"^[0-9a-f]{40}$")
+        self.check_stage2_versions(self.jobs, launcher)
+
+    def test_each_pin_and_both_reviewed_identities(self):
+        launcher = workflow("fork-only-cook-stage2-nightly.yml")["jobs"]["tier2"]
+        for position in range(7):
+            for wrong in ("master", "a" * 39, "C" * 40, "a" * 40,
+                          self.LAUNCHER_DUT if position in (2, 3, 4, 6) else self.DISPLAY_VERSION):
+                ops, run = copy.deepcopy(self.jobs), copy.deepcopy(launcher)
+                site = ops["stage2-site"]
+                checkout = next(s["with"] for s in ops["persist-stage2-data"]["steps"]
+                                if s.get("with", {}).get("path") == "stage2-code")
+                if position in (0, 5):
+                    run["uses"] = run["uses"].split("@")[0] + "@" + wrong
+                if position in (1, 5):
+                    run["with"]["ref"] = wrong
+                if position in (2, 6):
+                    site["uses"] = site["uses"].split("@")[0] + "@" + wrong
+                if position in (3, 6):
+                    site["with"]["ref"] = wrong
+                if position in (4, 6):
+                    checkout["ref"] = wrong
+                with self.subTest(position=position, value=wrong), self.assertRaises(AssertionError):
+                    self.check_stage2_versions(ops, run)
+
+    def test_stage2_foreign_repository_or_duplicate_checkout(self):
+        launcher = workflow("fork-only-cook-stage2-nightly.yml")["jobs"]["tier2"]
+        for mutation in ("repo", "duplicate", "workflow", "version-swap", "sources", "switch"):
+            ops = copy.deepcopy(self.jobs)
+            steps = ops["persist-stage2-data"]["steps"]
+            c = next(s for s in steps if s.get("with", {}).get("path") == "stage2-code")
+            if mutation == "sources":
+                ops["stage2-site"]["with"]["sources"] += " tier2:.github/workflows/cook-axi24-hello.yml@master"
+            elif mutation == "switch":
+                del ops["stage2-site"]["with"]["manual-snapshot"]
+            elif mutation == "repo":
+                c["with"]["repository"] = "other/repo"
+            elif mutation == "duplicate":
+                steps.append(copy.deepcopy(c))
+            elif mutation == "workflow":
+                ops["stage2-site"]["uses"] = "other/repo/workflow.yml@" + self.DISPLAY_VERSION
+            else:
+                ops["stage2-site"]["uses"] = launcher["uses"]
+            with self.subTest(mutation=mutation), self.assertRaises((AssertionError, KeyError)):
+                self.check_stage2_versions(ops, launcher)
 
 
 if __name__ == "__main__":
