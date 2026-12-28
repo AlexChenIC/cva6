@@ -8,9 +8,309 @@ name: bender-up-to-date
 
 on: [ push, pull_request, workflow_dispatch ]
 
+permissions: {}
+concurrency:
+  group: cambridge-ab-bender-04-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   bender-up-to-date:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Check Bender up-to-date
-        uses: pulp-platform/pulp-actions/bender-up-to-date@v2
+        shell: /usr/bin/python3 -ISB {0}
+        env:
+          AB_HOST: ${{ runner.environment }}
+          AB_SPEC: >-
+            {"base":"ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56","count":60,"deps":{"axi":{"edges":["common_cells","common_verification"],"hi":[0,32,0],"layout":[["https://github.com/pulp-platform/axi.git",".bender/git/db/axi-534fb2b8ef38908f",".bender/git/checkouts/axi-f14341c32cf56c49"]],"lo":[0,31,0],"manifest":"a99d0a60a35469bf025b37c9428d5f9ee27f0e2b0f04cace2894df851395618a","oid":"9251564ed67e3e71adf46dbeba62ef4435d2524c","tags":{"v0.31.0":["f168124ac43d973ac8ab843a21479f546ab5505d","697f13ff67153a5243e347f2d1992a125018b6c2"],"v0.31.1":["748765ef46219bfe2c1615ad2311440c83fcb7ff","9251564ed67e3e71adf46dbeba62ef4435d2524c"]},"transport":"https://github.com/pulp-platform/axi.git","version":"0.31.1"},"common_cells":{"edges":["common_verification","tech_cells_generic"],"hi":[2,0,0],"layout":[["https://github.com/pulp-platform/common_cells",".bender/git/db/common_cells-ba554e5924e55b88",".bender/git/checkouts/common_cells-7e395bb92335c3c4"],["https://github.com/pulp-platform/common_cells.git",".bender/git/db/common_cells-eaa64ecbd4dffd2b",".bender/git/checkouts/common_cells-71a194a0897bebc7"]],"lo":[1,23,0],"manifest":"9f078d75a02f3c274358538b1496a49029228f1cca52e358f820003461f58913","oid":"1281545696eb3fcba50ec5b4275993476a3c710e","tags":{"v1.23.0":["dc555643226419b7a602f0aa39d449545ea4c1f2","dc555643226419b7a602f0aa39d449545ea4c1f2"],"v1.24.0":["6fa6f66b9f9a2d45d7a7bdc4c01e055a544ea636","b5ec8905ed7828655155b0ae971023adf793c600"],"v1.24.1":["713acf6e78bd9ec001dba216ce4ac301a04a057f","88a08fd4e365ec258375a326c30c20726eaa4fa2"],"v1.25.0":["a8e6c3d421588a7a89cf6d497519c16f47b4789e","16c5bcac796f055d661b4820152398ecc27fa4fe"],"v1.26.0":["bbe5c8863f7e62051962e8cc6544e2c8abc31dd0","b59eca3c1747b28022573e37aa91a151808d1db5"],"v1.27.0":["02dc52b7e3d139cd8f0da162946e3858210e1f14","02dc52b7e3d139cd8f0da162946e3858210e1f14"],"v1.27.1":["9c1a1bdbd1a0928340863cad90c6fc0503da43a7","9c1a1bdbd1a0928340863cad90c6fc0503da43a7"],"v1.28.0":["4dc9413990622dcbf4b37a19f792834c800da5c7","4dc9413990622dcbf4b37a19f792834c800da5c7"],"v1.29.0":["4ac82b420e46fd0005513ca2283cb3c905e7599a","4ac82b420e46fd0005513ca2283cb3c905e7599a"],"v1.30.0":["88942228c971898ee732091a689105c82c1b20bf","0989ff73d0315922791bf42137c0ce0cbb4a76ca"],"v1.31.0":["aed978efcef722859025085ae72e52c41ea45b32","aed978efcef722859025085ae72e52c41ea45b32"],"v1.31.1":["53b0b58af2db5bd3c850a7038fae170ed78326bb","53b0b58af2db5bd3c850a7038fae170ed78326bb"],"v1.32.0":["2bd027cb87eaa9bf7d17196ec5f69864b35b630f","2bd027cb87eaa9bf7d17196ec5f69864b35b630f"],"v1.33.0":["13f28aa0021fc22c0d01a12d618fda58d2c93239","13f28aa0021fc22c0d01a12d618fda58d2c93239"],"v1.33.1":["ad22699793d98ef714f120c6268fe92d096a61e1","ad22699793d98ef714f120c6268fe92d096a61e1"],"v1.34.0":["7773d971b9d7bef7f5f6a2ef36ee1e4d02cefcd3","7773d971b9d7bef7f5f6a2ef36ee1e4d02cefcd3"],"v1.35.0":["0d67563b6b592549542544f1abc0f43e5d4ee8b4","0d67563b6b592549542544f1abc0f43e5d4ee8b4"],"v1.36.0":["be3866eb3ed5b8ac7bc9a9ec9f8ae86137cd0a45","be3866eb3ed5b8ac7bc9a9ec9f8ae86137cd0a45"],"v1.37.0":["c27bce39ebb2e6bae52f60960814a2afca7bd4cb","c27bce39ebb2e6bae52f60960814a2afca7bd4cb"],"v1.38.0":["9afda9abb565971649c2aa0985639c096f351171","9afda9abb565971649c2aa0985639c096f351171"],"v1.39.0":["9ca8a7655f741e7dd5736669a20a301325194c28","9ca8a7655f741e7dd5736669a20a301325194c28"],"v1.40.0":["1281545696eb3fcba50ec5b4275993476a3c710e","1281545696eb3fcba50ec5b4275993476a3c710e"]},"transport":"https://github.com/pulp-platform/common_cells.git","version":"1.40.0"},"common_verification":{"edges":[],"hi":[0,3,0],"layout":[["https://github.com/pulp-platform/common_verification.git",".bender/git/db/common_verification-d2866221945eeb82",".bender/git/checkouts/common_verification-fd5a4c811d618157"]],"lo":[0,2,0],"manifest":"565a954c7a0e29d6d8444c2ab8cc992620c21bdb7a44791b6aacc200a9ae4e2c","oid":"fb1885f48ea46164a10568aeff51884389f67ae3","tags":{"v0.2.0":["70351333c358c3bbf8ec34bee23250ee9fdb9e33","6fc76fb013315af9fabbb90b431863d498df2d6d"],"v0.2.1":["9ba56886a4505dbeda971807dfc19855cd69139e","b616c1a25aea3b76e32dcbed2ec87d057efdcffd"],"v0.2.2":["898b0e707650ecf9c0fe27e3ffaa47b580b0f8d0","5def6fee3f010b603357d7b941661892aeafcc5d"],"v0.2.3":["7cd9ad4b8b16adcc345b37f165d5a2776606961d","9c07fa860593b2caabd9b5681740c25fac04b878"],"v0.2.4":["6cc66ed4dc2348210ea9bda1173a871fc6ff8811","fa2630f61666f61d9d78451c4d8b4d1ea403944e"],"v0.2.5":["7afcb763fda7f783f3ced2e71e3a19a69b21127d","fb1885f48ea46164a10568aeff51884389f67ae3"]},"transport":"https://github.com/pulp-platform/common_verification.git","version":"0.2.5"},"fpnew":{"edges":["common_cells","fpu_div_sqrt_mvp"],"layout":[["https://github.com/openhwgroup/cvfpu.git",".bender/git/db/fpnew-cbab8d16fbeb4a88",".bender/git/checkouts/fpnew-e0f7063a95eee5e4"]],"manifest":"a3cc44f21f24b4caf8f9372a4575d13d5ec386d48fe215d4541b063ad07f407c","oid":"3eb6afeab2cb33f7d8689222955d0171aeb3a801","tags":{},"transport":"https://github.com/openhwfoundation/cvfpu.git","version":"null"},"fpu_div_sqrt_mvp":{"edges":["common_cells"],"hi":[2,0,0],"layout":[["https://github.com/pulp-platform/fpu_div_sqrt_mvp.git",".bender/git/db/fpu_div_sqrt_mvp-00f84c8039bf38a1",".bender/git/checkouts/fpu_div_sqrt_mvp-dd98d4eaba0b805e"]],"lo":[1,0,4],"manifest":"ec59e42d465a36124577dcb6d9964a042663a877f82ee46f3b9050d8d0c8fe2f","oid":"86e1f558b3c95e91577c41b2fc452c86b04e85ac","tags":{"v1.0.4":["a013a89fdbf7725577d4f984a791bbbb2d4cc849","86e1f558b3c95e91577c41b2fc452c86b04e85ac"]},"transport":"https://github.com/pulp-platform/fpu_div_sqrt_mvp.git","version":"1.0.4"},"tech_cells_generic":{"edges":["common_verification"],"hi":[0,3,0],"layout":[["https://github.com/pulp-platform/tech_cells_generic.git",".bender/git/db/tech_cells_generic-2cbe9d0c0db49477",".bender/git/checkouts/tech_cells_generic-cc24c124b7267269"]],"lo":[0,2,13],"manifest":"4a8349184ee8d4543a620a057645e7e95e486b6faac2764b20477851a2136153","oid":"3a3de73632a06826b1bd9c65a0a2e92b32016845","tags":{"v0.2.13":["7968dd6e6180df2c644636bc6d2908a49f2190cf","7968dd6e6180df2c644636bc6d2908a49f2190cf"],"v0.2.14":["3a3de73632a06826b1bd9c65a0a2e92b32016845","3a3de73632a06826b1bd9c65a0a2e92b32016845"]},"transport":"https://github.com/pulp-platform/tech_cells_generic.git","version":"0.2.14"}},"modules":{"core/cache_subsystem/hpdcache":["40d2897eda70644df2eb857efd9fa573eaacafab","https://github.com/openhwgroup/cv-hpdcache.git","https://github.com/openhwfoundation/cv-hpdcache.git",""],"core/cvfpu":["3eb6afeab2cb33f7d8689222955d0171aeb3a801","https://github.com/openhwgroup/cvfpu.git","https://github.com/openhwfoundation/cvfpu.git",""],"core/cvfpu/src/common_cells":["6aeee85d0a34fedc06c14f04fd6363c9f7b4eeea","https://github.com/pulp-platform/common_cells.git","https://github.com/pulp-platform/common_cells.git","core/cvfpu/"],"core/cvfpu/src/fpu_div_sqrt_mvp":["86e1f558b3c95e91577c41b2fc452c86b04e85ac","https://github.com/pulp-platform/fpu_div_sqrt_mvp.git","https://github.com/pulp-platform/fpu_div_sqrt_mvp.git","core/cvfpu/"],"core/cvfpu/tb/flexfloat":["28be2d4fbf41b38fc37763bb6e90a1c88f6aaa61","https://github.com/oprecomp/flexfloat.git","https://github.com/oprecomp/flexfloat.git","core/cvfpu/"],"corev_apu/axi_mem_if":["b494701501886ad71ba0c128560cc371610bcf1a","https://github.com/pulp-platform/axi_mem_if.git","https://github.com/pulp-platform/axi_mem_if.git",""],"corev_apu/fpga/src/apb":["77ddf073f194d44b9119949d2421be59789e69ae","https://github.com/pulp-platform/apb.git","https://github.com/pulp-platform/apb.git",""],"corev_apu/fpga/src/apb_node":["157e5f00a37440d53f2e5b3aabfc9d454530e688","https://github.com/pulp-platform/apb_node.git","https://github.com/pulp-platform/apb_node.git",""],"corev_apu/fpga/src/apb_timer":["6c84f69d2e92bd766f609b5dd47ece723359bd24","https://github.com/pulp-platform/apb_timer.git","https://github.com/pulp-platform/apb_timer.git",""],"corev_apu/fpga/src/apb_uart":["6c7dde3d749ac8274377745c105da8c8b8cd27c6","https://github.com/pulp-platform/apb_uart.git","https://github.com/pulp-platform/apb_uart.git",""],"corev_apu/fpga/src/ariane-ethernet":["6a5436bf110f83ebb13119dbd82650ccd8f947c9","https://github.com/lowRISC/ariane-ethernet.git","https://github.com/lowRISC/ethernet.git",""],"corev_apu/fpga/src/axi2apb":["53e7b9f1b16e3f4d4aadc8fbf880d05879f54fe8","https://github.com/pulp-platform/axi2apb.git","https://github.com/pulp-platform/axi2apb.git",""],"corev_apu/fpga/src/axi_slice":["aae8ca49dcfbfa8e44e1938a2e4a768db83006cb","https://github.com/pulp-platform/axi_slice.git","https://github.com/pulp-platform/axi_slice.git",""],"corev_apu/fpga/src/gpio":["7f5e7b50a3d275fcbdae156ed14b7236ad5d7c0b","https://github.com/pulp-platform/gpio.git","https://github.com/pulp-platform/gpio.git",""],"corev_apu/register_interface":["73de8e51b79f416350229b1d2420b2c527e002b8","https://github.com/pulp-platform/register_interface.git","https://github.com/pulp-platform/register_interface.git",""],"corev_apu/riscv-dbg":["643607e19df3435cfd77cc56143e2637f5900a6e","https://github.com/pulp-platform/riscv-dbg.git","https://github.com/pulp-platform/riscv-dbg.git",""],"corev_apu/rv_plic":["5b5c5a4c1c15c3d7bb833071d344b2c2bc5f599d","https://github.com/pulp-platform/rv_plic.git","https://github.com/pulp-platform/rv_plic.git",""],"corev_apu/tb/common_verification":["a1e569119cdf2d25cecceee4016acd98030f6886","https://github.com/pulp-platform/common_verification.git","https://github.com/pulp-platform/common_verification.git",""],"docs/riscv-isa/riscv-isa-manual":["4f277ff8ea8c0fc9394dfccd1da0ace34b1aef68","https://github.com/riscv/riscv-isa-manual.git","https://github.com/riscv/riscv-isa-manual.git",""],"docs/riscv-isa/riscv-isa-manual/docs-resources":["a76dd1d390cba28e3b1ce86313af03ce9b69399d","https://github.com/riscv/docs-resources","https://github.com/riscv/docs-resources","docs/riscv-isa/riscv-isa-manual/"],"verif/core-v-verif":["b137fd2518df92b5101c9229a59aee9d7bdf1e92","https://github.com/openhwgroup/core-v-verif","https://github.com/openhwfoundation/core-v-verif.git",""],"verif/core-v-verif/vendor/riscv/riscv-isa-sim/yaml-cpp":["f7320141120f720aecc4c32be25586e7da9eb978","https://github.com/jbeder/yaml-cpp.git","https://github.com/jbeder/yaml-cpp.git","verif/core-v-verif/"],"verif/sim/dv":["7e54b678ab7499040336255550cdbd99ae887431","https://github.com/google/riscv-dv.git","https://github.com/chipsalliance/riscv-dv.git",""]},"order":"fc27e4a7861ce4d48fafc399cb2ed4aa9673a735e134fac13a7ec8facab195c0","ref":"refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke","roots":{".gitmodules":"c4aaf34864a620fbaf7410030e2257451442f4f31d804ceb7a3e67d8a0c1d300","Bender.yml":"a5ee01c4749152332de90a46f8051a12db05fa91cd9cc60a24dc0adc3c0462ba","vendor/pulp-platform_axi.lock.hjson":"836c10210dd7ec4915a97a08eb5b8be9927e7c346d7b6ffdb469391def9d8fe8","vendor/pulp-platform_common_cells.lock.hjson":"7746610a22f5eb1718e54c49ecd227c58c130e2899afeb6b4209734821146c45","vendor/pulp-platform_tech_cells_generic.lock.hjson":"924a1086dece643f715a3c743948864ad4663e69bbca39e1de0fc6e33eb34785"},"tree":"973f97346803f78aa280593a24e951cf0c690717"}
+        run: |
+          # SPDX-License-Identifier: Apache-2.0
+          # AB experiment only. No injected lock, no runner credentials in child processes.
+          import concurrent.futures as cf
+          import contextlib, hashlib, http.client, io, json, os, re, shutil, signal, subprocess, tarfile, tempfile, time
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          P = json.loads(os.environ["AB_SPEC"])
+          phase = "identity"
+          metrics = {}
+          def need(ok):
+              if not ok:
+                  raise ValueError("ab")
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+          def identity(e):
+              need(e["GITHUB_REPOSITORY"] == "AlexChenIC/cva6" and e["GITHUB_REPOSITORY_ID"] == "1128911372")
+              need(e["GITHUB_RUN_ATTEMPT"] == "1" and e["GITHUB_EVENT_NAME"] in ("push","pull_request","workflow_dispatch"))
+              ref = e["GITHUB_REF"]
+              if e["GITHUB_EVENT_NAME"] == "pull_request":
+                  need(re.fullmatch(r"refs/pull/[0-9]+/merge", ref))
+              else:
+                  need(ref == P["ref"])
+              h = e["GITHUB_SHA"]
+              need(re.fullmatch("[0-9a-f]{40}", h) and h != P["base"])
+              return h
+          def regular(p):
+              need(p.resolve(strict=True) == p and p.is_file() and p.stat().st_nlink == 1)
+              return p.read_bytes()
+          def call(path,cmd,env):
+              rem = deadline - time.monotonic()
+              need(rem > 1)
+              return subprocess.run(cmd, cwd=path, env=env, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=rem)
+          def git(path,*args):
+              r = call(path,["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
+                  "-c", "gc.auto=0", "-c", "fetch.recurseSubmodules=false", *args], env)
+              need(r.returncode == 0)
+              return r.stdout
+          def rev(d,s):
+              return git(d,"rev-parse","--verify",s).decode().strip()
+          def fetch(u,n,redirect=False):
+              a = urlsplit(u)
+              need(a.scheme == "https" and not a.fragment and a.netloc in (
+                  "github.com","raw.githubusercontent.com","api.github.com","release-assets.githubusercontent.com"))
+              with contextlib.closing(http.client.HTTPSConnection(a.netloc,timeout=40)) as conn:
+                  conn.request("GET", a.path+("?"+a.query if a.query else ""),headers={"User-Agent":"AB-bender-check"})
+                  with conn.getresponse() as r:
+                      if redirect and r.status == 302:
+                          dest = r.getheader("location")
+                          need(dest.startswith("https://release-assets.githubusercontent.com/"))
+                          return fetch(dest,n)
+                      need(r.status == 200 and not r.getheader("Content-Encoding"))
+                      b = r.read(n+1)
+                      need(0 < len(b) <= n)
+                      return b
+          def tool():
+              archive = fetch("https://github.com/pulp-platform/bender/releases/download/v0.29.1/bender-0.29.1-x86_64-linux-gnu-ubuntu24.04.tar.gz",3830468,True)
+              need(len(archive) == 3830468 and digest(archive) == "0603a9b9f9091a89ed0804089626e252c03527ccec31fb75eefa746237f70d16")
+              with tarfile.open(fileobj=io.BytesIO(archive),mode="r:gz") as t:
+                  m, = t.getmembers()
+                  need(m.name=="bender" and m.type==b"0" and not m.linkname and m.size==12711376)
+                  elf = t.extractfile(m).read()
+              need(digest(elf)=="f73f2f345afc98f630e63195baa1dd93d39f78d247e21997f8156386f659cb20")
+              orig = fetch("https://raw.githubusercontent.com/pulp-platform/pulp-actions/bbd0f3b2f7e08269c60052757a34a3d26d39c1a9/bender-up-to-date/bender-up-to-date.sh",404)
+              need(digest(orig)=="2ce28c10c3124ca2b77a20c996e2a1ca015b9cc5b3a101af0cf1cd9c388f08a0")
+              (tmp/"original.sh").write_bytes(orig)
+              (tmp/"bender").write_bytes(elf)
+              (tmp/"bender").chmod(0o500)
+          def checkout(path,url,h,depth):
+              need(path.resolve()==path and (not path.exists() or not list(path.iterdir())))
+              path.mkdir(exist_ok=True,parents=True)
+              git(path,"init","-q","--template=")
+              git(path,"fetch","--quiet","--no-tags","--no-recurse-submodules","--depth="+str(depth),url,h)
+              need(rev(path,"FETCH_HEAD")==h)
+              git(path,"checkout","-q","--detach",h)
+              need(rev(path,"HEAD")==h)
+              git(path,"diff-files","--quiet","--ignore-submodules=all")
+          def verify_root(head):
+              cur = head
+              if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
+                  left,cur = git(root,"show","-s","--format=%P",head).decode().split()
+                  need(left==P["base"])
+              for _ in range(3):
+                  parent, = git(root,"show","-s","--format=%P",cur).decode().split()
+                  if parent == P["base"]:
+                      break
+                  cur = parent
+              need(parent == P["base"] and rev(root,parent+"^{tree}")==P["tree"])
+              for f,h in P["roots"].items():
+                  need(digest(regular(root/f)) == h)
+              for f in (".bender",".bender.yml","Bender.lock","Bender.local","Bender.local.yml","Bender.toml"):
+                  need(not os.path.lexists(root/f))
+          def children(path):
+              rows = git(path,"ls-tree","-rz","HEAD").split(b"\0")
+              return {r.split(b"\t",1)[1].decode():r.split(b"\t",1)[0].split()[2].decode()
+                      for r in rows if r.startswith(b"160000 ")}
+          def verify_children(path,links):
+              actual = children(path)
+              need(actual == {name:v[0] for name,v in links.items()})
+              if not actual:
+                  return
+              regular(path/".gitmodules")
+              cfg = git(path,"config","--no-includes","--file",".gitmodules","--null","--list")
+              props = {}
+              for pair in cfg.rstrip(b"\0").decode().split("\0"):
+                  key,value = pair.split("\n",1)
+                  need(key not in props)
+                  props[key] = value
+              for name in actual:
+                  prefix, = [k[:-4] for k,v in props.items() if k.endswith(".path") and v==name]
+                  need(props[prefix+"url"]==links[name][1])
+          def recursive(prefix):
+              links = {f[len(prefix):]:v for f,v in P["modules"].items() if v[3]==prefix}
+              verify_children(root/prefix,links)
+              return [(prefix+f,v) for f,v in links.items()]
+          def sub(item):
+              f,(h,_,url,_) = item
+              checkout(root/f,url,h,1)
+              return recursive(f+"/")
+          def parallel(fn,items):
+              with cf.ThreadPoolExecutor(max_workers=5) as pool:
+                  return list(pool.map(fn,items))
+          def tag_set(raw,dep):
+              tags = {}
+              for line in raw.decode().splitlines():
+                  h,f = line.split("\t")
+                  need(re.fullmatch("[0-9a-f]{40}",h))
+                  m = re.fullmatch(r"refs/tags/v(\d+)\.(\d+)\.(\d+)(\+.*)?",f)
+                  if m and dep["lo"] <= list(map(int,m.groups()[:3])) < dep["hi"]:
+                      need(f[10:] not in tags)
+                      tags[f[10:]]=h
+              need(tags and tags=={t:pair[0] for t,pair in dep["tags"].items()})
+          def prepare(item):
+              name,d = item
+              h = d["oid"]
+              for url,dbc,ck in d["layout"]:
+                  db = root/dbc
+                  out = root/ck
+                  db.mkdir(parents=True)
+                  git(db,"init","--bare","--template=")
+                  git(db,"remote","add","origin",url)
+                  src = d["transport"]
+                  if name == "fpnew":
+                      alias = h[:7]
+                      need(not git(db,"ls-remote","--heads","--tags",src,"refs/heads/"+alias,"refs/tags/"+alias))
+                      info = fetch("https://api.github.com/repositories/149990255/commits/"+alias,4500000)
+                      need(json.loads(info)["sha"]==h)
+                      specs = [h+":refs/ab/pinned"]
+                  else:
+                      tag_set(git(db,"ls-remote","--tags","--refs",src),d)
+                      specs = [pair[0]+":refs/tags/"+tag for tag,pair in d["tags"].items()]
+                  git(db,"fetch","--no-recurse-submodules","--no-tags",src,*specs)
+                  for tag,(oid,commit) in d["tags"].items():
+                      ref = "refs/tags/"+tag
+                      need(rev(db,ref)==oid and rev(db,ref+"^{commit}")==commit)
+                  need((db/"FETCH_HEAD").stat().st_mtime_ns > (root/"Bender.yml").stat().st_mtime_ns)
+                  if name=="fpnew":
+                      need([s for s in git(db,"rev-list","--all").decode().splitlines() if s.startswith(alias)]==[h])
+                      shutil.copytree(root/"core/cvfpu",out,symlinks=True)
+                  else:
+                      need(not children_at(db,h))
+                      out.parent.mkdir(parents=True,exist_ok=True)
+                      git(db,"worktree","add","--quiet","--detach",str(out),h)
+                  need(rev(out,"HEAD")==h and digest(regular(out/"Bender.yml"))==d["manifest"])
+          def children_at(db,h):
+              return any(s.startswith(b"160000 ") for s in git(db,"ls-tree","-rz",h).split(b"\0"))
+          WRAPPER = r"""
+          bender() {
+              set +e
+              "$D/bender" "$@" 2>"$D/solver.err" | /usr/bin/tee "$D/raw"
+              local status=("${PIPESTATUS[@]}")
+              printf '%s\n' "${status[@]}" >"$D/bender.rc" || exit 92
+              return "${status[0]}"
+          }
+          sed() {
+              set +e
+              /usr/bin/tee "$D/input" | /usr/bin/sed "$@" 2>"$D/sed.err" | /usr/bin/tee "$D/list"
+              local status=("${PIPESTATUS[@]}")
+              printf '%s\n' "${status[@]}" >"$D/filter.rc" || exit 93
+              return "${status[1]}"
+          }
+          source "$D/original.sh"
+          """
+          def inspect_codes(rc,first,second):
+              b,t = map(int,first.splitlines())
+              i,s,o = map(int,second.splitlines())
+              metrics.update(original=rc,solver_flist=b,filter=s,tee=[t,i,o])
+              need((b,t,i,s,o,rc)==(0,0,0,0,0,0))
+          def inspect_list(raw,stdin,filtered):
+              need(0<len(raw)<=262144 and raw==stdin and filtered==raw)
+              rows = []
+              for line in filtered.decode().splitlines():
+                  if not line:
+                      continue
+                  need(not re.search(r"\s",line))
+                  p = Path(line)
+                  rel = p.relative_to(root).as_posix()
+                  need(re.fullmatch(r"[a-zA-Z0-9_./-]+",rel) and line==str(root/rel) and ".." not in p.parts)
+                  content = regular(p)
+                  oid = hashlib.sha1(b"blob "+str(len(content)).encode()+b"\0"+content).hexdigest()
+                  rows.append(rel+"\t"+oid+"\n")
+              h = digest("".join(rows).encode())
+              metrics.update(files=len(rows),ordered=h)
+              need(rows and len(rows)==len(set(rows))==P["count"] and h==P["order"])
+          def inspect_lock(b):
+              need(0<len(b)<32768)
+              text = b.decode()
+              parts = re.split(r"(?m)^  ([a-z0-9_]+):\n",text)
+              need(parts[0].strip() in ("packages:","---\npackages:"))
+              names = parts[1::2]
+              need(sorted(names)==sorted(P["deps"]))
+              for n,body in zip(names,parts[2::2]):
+                  d=P["deps"][n]
+                  revision, = re.findall(r"(?m)^    revision: ([0-9a-f]{40})$",body)
+                  url, = re.findall(r"(?m)^      Git: (https://github\.com/[\w./-]+)$",body)
+                  version, = re.findall(r"(?m)^    version: ([a-z0-9.]+)$",body)
+                  need(revision==d["oid"] and url in [x[0] for x in d["layout"]])
+                  need(version==d["version"])
+                  expected = ("    revision: "+revision+"\n    version: "+version+
+                              "\n    source:\n      Git: "+url+"\n    dependencies:")
+                  edges = d["edges"]
+                  forms = ["".join("\n"+" "*depth+"- "+v for v in edges) for depth in (4,6)] if edges else [" []"]
+                  need(body.rstrip("\n") in [expected+tail for tail in forms])
+              metrics.update(packages=len(names),lock=digest(b))
+          def check():
+              global phase
+              phase="checkout"
+              checkout(root,"https://github.com/AlexChenIC/cva6.git",head,5)
+              verify_root(head)
+              metrics.update(sha=head,tree=rev(root,"HEAD^{tree}"))
+              phase="recursive"
+              queue = recursive("")
+              seen=set()
+              while queue:
+                  for path,_ in queue:
+                      need(path not in seen)
+                      seen.add(path)
+                  queue=[i for batch in parallel(sub,queue) for i in batch]
+                  metrics["gitlinks"]=len(seen)
+              need(seen==set(P["modules"]))
+              phase="tools"
+              tool()
+              phase="sources"
+              def one(name):
+                  try:
+                      prepare((name,P["deps"][name]))
+                  except Exception:
+                      metrics["failed_"+name]=1
+                      raise
+              parallel(one,P["deps"])
+              need(not os.path.lexists(root/"Bender.lock"))
+              phase="original"
+              isolated = dict(env,D=str(tmp),GIT_ALLOW_PROTOCOL="",GIT_CONFIG_COUNT="2",
+                  GIT_CONFIG_KEY_0="protocol.allow",GIT_CONFIG_VALUE_0="never",
+                  GIT_CONFIG_KEY_1="core.hooksPath",GIT_CONFIG_VALUE_1="/dev/null")
+              r = call(root,["/usr/bin/bash","--noprofile","--norc","-c",WRAPPER],isolated)
+              metrics["original"]=r.returncode
+              inspect_codes(r.returncode,regular(tmp/"bender.rc"),regular(tmp/"filter.rc"))
+              need(not r.stderr and not r.stdout and not regular(tmp/"sed.err"))
+              metrics["stderr_bytes"] = len(regular(tmp/"solver.err"))
+              phase="resolved"
+              inspect_lock(regular(root/"Bender.lock"))
+              phase="coverage"
+              inspect_list(regular(tmp/"raw"),regular(tmp/"input"),regular(tmp/"list"))
+              phase="complete"
+          def main():
+              global tmp,root,env,deadline,head
+              os.umask(0o077)
+              deadline=time.monotonic()+272
+              signal.alarm(280)
+              head=identity(os.environ)
+              need(os.environ["AB_HOST"]=="github-hosted" and os.geteuid()!=0 and os.uname().machine=="x86_64")
+              need(os.confstr("CS_GNU_LIBC_VERSION")=="glibc 2.39")
+              with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as td:
+                  tmp=Path(td).resolve()
+                  root=tmp/"repo"
+                  env=dict(HOME=str(tmp),TMPDIR=str(tmp),LC_ALL="C",PATH="/usr/bin:/bin",
+                      GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL="/dev/null",GIT_ALLOW_PROTOCOL="https",
+                      GIT_TERMINAL_PROMPT="0",GIT_NO_REPLACE_OBJECTS="1",GIT_LFS_SKIP_SMUDGE="1")
+                  check()
+          if __name__=="__main__":
+              try:
+                  main()
+              except Exception:
+                  raise SystemExit(1) from None
+              finally:
+                  with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+                      print("AB Bender · "+phase+" · "+json.dumps(metrics,sort_keys=True),file=out)
+                  print("AB Bender stage",phase)

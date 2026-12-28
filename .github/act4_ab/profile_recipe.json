@@ -1,0 +1,1190 @@
+{
+  "extensions": [
+    [
+      "I",
+      "2.1"
+    ],
+    [
+      "A",
+      "2.1.0"
+    ],
+    [
+      "M",
+      "2.0"
+    ],
+    [
+      "C",
+      "2.0"
+    ],
+    [
+      "B",
+      "1.0.0"
+    ],
+    [
+      "Zicbom",
+      "1.0.0"
+    ],
+    [
+      "Zicntr",
+      "2.0"
+    ],
+    [
+      "Zicsr",
+      "2.0"
+    ],
+    [
+      "Zifencei",
+      "2.0.0"
+    ],
+    [
+      "Zihpm",
+      "2.0.0"
+    ],
+    [
+      "Zmmul",
+      "1.0.0"
+    ],
+    [
+      "Zaamo",
+      "1.0.0"
+    ],
+    [
+      "Zalrsc",
+      "1.0.0"
+    ],
+    [
+      "Zca",
+      "1.0.0"
+    ],
+    [
+      "Zba",
+      "1.0.0"
+    ],
+    [
+      "Zbb",
+      "1.0.0"
+    ],
+    [
+      "Zbs",
+      "1.0.0"
+    ],
+    [
+      "Zbc",
+      "1.0.0"
+    ],
+    [
+      "Zbkb",
+      "1.0.0"
+    ],
+    [
+      "Zbkc",
+      "1.0.0"
+    ],
+    [
+      "Zbkx",
+      "1.0.0"
+    ],
+    [
+      "Zknh",
+      "1.0.0"
+    ],
+    [
+      "Zknd",
+      "1.0.0"
+    ],
+    [
+      "Zkne",
+      "1.0.0"
+    ],
+    [
+      "U",
+      "1.0.0"
+    ],
+    [
+      "S",
+      "1.12.0"
+    ],
+    [
+      "Sv32",
+      "1.0.0"
+    ],
+    [
+      "Svade",
+      "1.0.0"
+    ],
+    [
+      "Svbare",
+      "1.0.0"
+    ],
+    [
+      "Sm",
+      "1.12.0"
+    ]
+  ],
+  "params": [
+    [
+      "MISALIGNED_AMO",
+      "false"
+    ],
+    [
+      "LRSC_RESERVATION_STRATEGY",
+      "reserve exactly enough to cover the access"
+    ],
+    [
+      "LRSC_FAIL_ON_VA_SYNONYM",
+      "false"
+    ],
+    [
+      "LRSC_MISALIGNED_BEHAVIOR",
+      "always raise access fault"
+    ],
+    [
+      "LRSC_FAIL_ON_NON_EXACT_LRSC",
+      "true"
+    ],
+    [
+      "MUTABLE_MISA_A",
+      "false"
+    ],
+    [
+      "MUTABLE_MISA_M",
+      "false"
+    ],
+    [
+      "MUTABLE_MISA_C",
+      "false"
+    ],
+    [
+      "MUTABLE_MISA_B",
+      "false"
+    ],
+    [
+      "CACHE_BLOCK_SIZE",
+      "16"
+    ],
+    [
+      "FORCE_UPGRADE_CBO_INVAL_TO_FLUSH",
+      "false"
+    ],
+    [
+      "TIME_CSR_IMPLEMENTED",
+      "false"
+    ],
+    [
+      "MUTABLE_MISA_U",
+      "false"
+    ],
+    [
+      "U_MODE_ENDIANNESS",
+      "little"
+    ],
+    [
+      "UXLEN",
+      [
+        "32"
+      ]
+    ],
+    [
+      "TRAP_ON_ECALL_FROM_U",
+      "true"
+    ],
+    [
+      "MUTABLE_MISA_S",
+      "false"
+    ],
+    [
+      "ASID_WIDTH",
+      "1"
+    ],
+    [
+      "S_MODE_ENDIANNESS",
+      "little"
+    ],
+    [
+      "SXLEN",
+      [
+        "32"
+      ]
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_LOAD_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_STORE_AMO_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_INSTRUCTION_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_BREAKPOINT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_LOAD_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_STORE_AMO_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_INSTRUCTION_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_LOAD_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_STORE_AMO_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_INSTRUCTION_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_LOAD_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_STORE_AMO_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_STVAL_ON_INSTRUCTION_PAGE_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_ENCODING_IN_STVAL_ON_ILLEGAL_INSTRUCTION",
+      "true"
+    ],
+    [
+      "STVAL_WIDTH",
+      "32"
+    ],
+    [
+      "SCOUNTENABLE_EN",
+      [
+        "true",
+        "false",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ]
+    ],
+    [
+      "STVEC_MODES",
+      [
+        "0",
+        "1"
+      ]
+    ],
+    [
+      "STVEC_BASE_ALIGNMENT_VECTORED",
+      "4"
+    ],
+    [
+      "SATP_MODE_BARE",
+      "true"
+    ],
+    [
+      "TRAP_ON_ECALL_FROM_S",
+      "true"
+    ],
+    [
+      "MSTATUS_VS_LEGAL_VALUES",
+      [
+        "0"
+      ]
+    ],
+    [
+      "MXLEN",
+      "32"
+    ],
+    [
+      "PRECISE_SYNCHRONOUS_EXCEPTIONS",
+      "true"
+    ],
+    [
+      "TRAP_ON_ECALL_FROM_M",
+      "true"
+    ],
+    [
+      "TRAP_ON_EBREAK",
+      "true"
+    ],
+    [
+      "MARCHID_IMPLEMENTED",
+      "true"
+    ],
+    [
+      "ARCH_ID_VALUE",
+      "3"
+    ],
+    [
+      "MIMPID_IMPLEMENTED",
+      "true"
+    ],
+    [
+      "IMP_ID_VALUE",
+      "0"
+    ],
+    [
+      "VENDOR_ID_BANK",
+      "12"
+    ],
+    [
+      "VENDOR_ID_OFFSET",
+      "2"
+    ],
+    [
+      "MISALIGNED_LDST",
+      "false"
+    ],
+    [
+      "MISALIGNED_LDST_EXCEPTION_PRIORITY",
+      "low"
+    ],
+    [
+      "TRAP_ON_ILLEGAL_WLRL",
+      "false"
+    ],
+    [
+      "TRAP_ON_UNIMPLEMENTED_INSTRUCTION",
+      "true"
+    ],
+    [
+      "TRAP_ON_RESERVED_INSTRUCTION",
+      "true"
+    ],
+    [
+      "TRAP_ON_UNIMPLEMENTED_CSR",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_BREAKPOINT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_LOAD_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_STORE_AMO_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_INSTRUCTION_MISALIGNED",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_LOAD_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_STORE_AMO_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_VA_IN_MTVAL_ON_INSTRUCTION_ACCESS_FAULT",
+      "true"
+    ],
+    [
+      "REPORT_ENCODING_IN_MTVAL_ON_ILLEGAL_INSTRUCTION",
+      "true"
+    ],
+    [
+      "MTVAL_WIDTH",
+      "32"
+    ],
+    [
+      "CONFIG_PTR_ADDRESS",
+      "0"
+    ],
+    [
+      "PMA_GRANULARITY",
+      "3"
+    ],
+    [
+      "PHYS_ADDR_WIDTH",
+      "34"
+    ],
+    [
+      "M_MODE_ENDIANNESS",
+      "little"
+    ],
+    [
+      "MISA_CSR_IMPLEMENTED",
+      "true"
+    ],
+    [
+      "MTVEC_ACCESS",
+      "rw"
+    ],
+    [
+      "MTVEC_MODES",
+      [
+        "0",
+        "1"
+      ]
+    ],
+    [
+      "MTVEC_BASE_ALIGNMENT_DIRECT",
+      "4"
+    ],
+    [
+      "MTVEC_BASE_ALIGNMENT_VECTORED",
+      "256"
+    ],
+    [
+      "MTVEC_ILLEGAL_WRITE_BEHAVIOR",
+      "retain"
+    ],
+    [
+      "NUM_PMP_ENTRIES",
+      "64"
+    ],
+    [
+      "PMP_GRANULARITY",
+      "3"
+    ],
+    [
+      "NUM_USABLE_PMP_ENTRIES",
+      "8"
+    ],
+    [
+      "PMP_NA4_SUPPORTED",
+      "false"
+    ],
+    [
+      "PMP_NAPOT_SUPPORTED",
+      "true"
+    ],
+    [
+      "PMP_TOR_SUPPORTED",
+      "true"
+    ],
+    [
+      "HPM_COUNTER_EN",
+      [
+        "false",
+        "false",
+        "false",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ]
+    ],
+    [
+      "HPM_EVENTS",
+      [
+        "0"
+      ]
+    ],
+    [
+      "MCOUNTINHIBIT_IMPLEMENTED",
+      "true"
+    ],
+    [
+      "COUNTINHIBIT_EN",
+      [
+        "true",
+        "false",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ]
+    ],
+    [
+      "MCOUNTENABLE_EN",
+      [
+        "true",
+        "false",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "true",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false",
+        "false"
+      ]
+    ],
+    [
+      "MSTATUS_FS_LEGAL_VALUES",
+      [
+        "0"
+      ]
+    ]
+  ],
+  "device_lines": [
+    [
+      1,
+      2,
+      [
+        "# RVMODEL macro definitions for C3 fpga_linux_cv32a6 core"
+      ]
+    ],
+    [
+      6,
+      6,
+      [
+        "",
+        "// The pinned ACT environment gates its M-mode trap prolog, handler and IRQ",
+        "// entry points on this platform define. It is separate from UDB SM_SUPPORTED.",
+        "#define STANDARD_SM_SUPPORTED"
+      ]
+    ],
+    [
+      80,
+      81,
+      [
+        "#define RVMODEL_MAX_CYCLES_PER_TIMER_TICK 4",
+        "#define RVMODEL_MTIME_ADDRESS 0x0200bff8",
+        "#define RVMODEL_MTIMECMP_ADDRESS 0x02004000"
+      ]
+    ],
+    [
+      91,
+      92,
+      [
+        "// On the exclusive one-hart harness, enable PLIC source 4 for target 0.",
+        "// Writing all ones to stopped timer 0 pulses its overflow IRQ once. The PLIC",
+        "// gateway latches it until claim, independent of global interrupt enable.",
+        "#define RVMODEL_SET_MEXT_INT(_R1, _R2) \\",
+        "  li _R1, 0x0c000010 ; \\",
+        "  li _R2, 1 ; \\",
+        "  sw _R2, 0(_R1) ; \\",
+        "  li _R1, 0x0c200000 ; \\",
+        "  sw zero, 0(_R1) ; \\",
+        "  li _R1, 0x0c002000 ; \\",
+        "  li _R2, 0x10 ; \\",
+        "  sw _R2, 0(_R1) ; \\",
+        "  fence iorw, iorw ; \\",
+        "  li _R1, 0x18000000 ; \\",
+        "  li _R2, -1 ; \\",
+        "  sw _R2, 0(_R1) ;"
+      ]
+    ],
+    [
+      93,
+      94,
+      [
+        "// Claim and complete a pending IRQ. The setup only enables source 4.",
+        "#define RVMODEL_CLR_MEXT_INT(_R1, _R2) \\",
+        "  li _R1, 0x0c200004 ; \\",
+        "  lw _R2, 0(_R1) ; \\",
+        "  beqz _R2, 1f ; \\",
+        "  sw _R2, 0(_R1) ; \\",
+        "  fence iorw, iorw ; \\",
+        "  1: ;"
+      ]
+    ],
+    [
+      95,
+      96,
+      [
+        "// Attempt a real CLINT MSIP write. This C3 target enables MSIP.",
+        "#define RVMODEL_SET_MSW_INT(_R1, _R2) \\",
+        "  li _R1, 0x02000000 ; \\",
+        "  li _R2, 1 ; \\",
+        "  sw _R2, 0(_R1) ;"
+      ]
+    ],
+    [
+      97,
+      98,
+      [
+        "#define RVMODEL_CLR_MSW_INT(_R1, _R2) \\",
+        "  li _R1, 0x02000000 ; \\",
+        "  sw zero, 0(_R1) ;"
+      ]
+    ]
+  ],
+  "sail_lines": [
+    [
+      1,
+      3,
+      [
+        "  \"$schema\": \"/opt/riscv/share/sail-riscv/sail_riscv_config_schema.json\","
+      ]
+    ],
+    [
+      10,
+      12,
+      [
+        "      \"value\": \"0x0000_01FD\""
+      ]
+    ],
+    [
+      27,
+      29,
+      [
+        "        \"supported\": true,",
+        "        \"base_alignment\": 8"
+      ]
+    ],
+    [
+      43,
+      44,
+      [
+        "        \"value\": \"0x0000_0000_0000_b3ff\""
+      ]
+    ],
+    [
+      49,
+      50,
+      [
+        "        \"value\": \"0x0000_0222\""
+      ]
+    ],
+    [
+      52,
+      53,
+      []
+    ],
+    [
+      54,
+      67,
+      [
+        "      \"illegal_instruction\": true,",
+        "      \"software_breakpoint\": true,",
+        "      \"hardware_breakpoint\": true,",
+        "      \"load_address_misaligned\": true,",
+        "      \"load_access_fault\": true,",
+        "      \"load_page_fault\": true,",
+        "      \"samo_address_misaligned\": true,",
+        "      \"samo_access_fault\": true,",
+        "      \"samo_page_fault\": true,",
+        "      \"fetch_address_misaligned\": true,",
+        "      \"fetch_access_fault\": true,",
+        "      \"fetch_page_fault\": true,",
+        "      \"software_check\": true,"
+      ]
+    ],
+    [
+      84,
+      85,
+      [
+        "    \"physaddr_bits\": 34,"
+      ]
+    ],
+    [
+      86,
+      91,
+      [
+        "      \"grain\": 1,",
+        "      \"count\": 64,",
+        "      \"usable_count\": 8,",
+        "      \"tor_supported\": true,"
+      ]
+    ],
+    [
+      92,
+      93,
+      [
+        "      \"napot_supported\": true"
+      ]
+    ],
+    [
+      96,
+      99,
+      [
+        "        \"load_store\": {",
+        "          \"Some\": \"AlignmentException\"",
+        "        },",
+        "        \"vector\": {",
+        "          \"Some\": \"AlignmentException\"",
+        "        },",
+        "        \"amo\": {",
+        "          \"None\": null",
+        "        },"
+      ]
+    ],
+    [
+      110,
+      111,
+      []
+    ],
+    [
+      130,
+      132,
+      [
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },"
+      ]
+    ],
+    [
+      144,
+      145,
+      []
+    ],
+    [
+      164,
+      166,
+      [
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },"
+      ]
+    ],
+    [
+      178,
+      179,
+      []
+    ],
+    [
+      198,
+      200,
+      [
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },"
+      ]
+    ],
+    [
+      212,
+      213,
+      []
+    ],
+    [
+      232,
+      234,
+      [
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },"
+      ]
+    ],
+    [
+      246,
+      247,
+      [
+        "      {",
+        "        \"base\": {",
+        "          \"len\": 64,",
+        "          \"value\": \"0x15000000\"",
+        "        },",
+        "        \"size\": {",
+        "          \"len\": 64,",
+        "          \"value\": \"0x00001000\"",
+        "        },",
+        "        \"attributes\": {",
+        "          \"mem_type\": \"IOMemory\",",
+        "          \"cacheable\": false,",
+        "          \"coherent\": true,",
+        "          \"executable\": false,",
+        "          \"readable\": true,",
+        "          \"writable\": true,",
+        "          \"read_idempotent\": false,",
+        "          \"write_idempotent\": false,",
+        "          \"misaligned_exceptions\": {",
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"amo\": \"AlignmentException\"",
+        "          },",
+        "          \"atomic_support\": \"AMONone\",",
+        "          \"misaligned_atomicity_granule_size_exp\": 0,",
+        "          \"vector_misaligned_atomicity_granule_size_exp\": 0,",
+        "          \"reservability\": \"RsrvNone\",",
+        "          \"supports_cbo_zero\": false,",
+        "          \"supports_pte_read\": false,",
+        "          \"supports_pte_write\": false",
+        "        },",
+        "        \"include_in_device_tree\": false",
+        "      },"
+      ]
+    ],
+    [
+      266,
+      268,
+      [
+        "            \"load_store\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },",
+        "            \"vector\": {",
+        "              \"Some\": \"AlignmentException\"",
+        "            },"
+      ]
+    ],
+    [
+      270,
+      271,
+      [
+        "          \"atomic_support\": \"AMOArithmetic\","
+      ]
+    ],
+    [
+      273,
+      274,
+      [
+        "          \"reservability\": \"RsrvEventual\","
+      ]
+    ],
+    [
+      275,
+      277,
+      [
+        "          \"supports_pte_read\": true,",
+        "          \"supports_pte_write\": true"
+      ]
+    ],
+    [
+      289,
+      290,
+      [
+        "      \"reservation_set_size_exp\": 2,"
+      ]
+    ],
+    [
+      299,
+      301,
+      [
+        "      \"supported\": true,",
+        "      \"base\": 352321536"
+      ]
+    ],
+    [
+      304,
+      307,
+      [
+        "    \"wfi_is_nop\": false,",
+        "    \"wfi_available_to_user_mode\": true,",
+        "    \"max_time_to_wait\": 200"
+      ]
+    ],
+    [
+      313,
+      314,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      324,
+      325,
+      [
+        "      \"vlen_exp\": 8,"
+      ]
+    ],
+    [
+      331,
+      332,
+      [
+        "      \"max_index_eew_exp\": 5,"
+      ]
+    ],
+    [
+      340,
+      341,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      343,
+      344,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      346,
+      347,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      351,
+      351,
+      [
+        "    \"Zic64b\": {",
+        "      \"supported\": false",
+        "    },"
+      ]
+    ],
+    [
+      352,
+      353,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      375,
+      378,
+      []
+    ],
+    [
+      388,
+      389,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      394,
+      395,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      403,
+      404,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      412,
+      413,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      421,
+      422,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      429,
+      430,
+      [
+        "        \"is_nop\": false"
+      ]
+    ],
+    [
+      432,
+      433,
+      [
+        "        \"is_nop\": false"
+      ]
+    ],
+    [
+      463,
+      464,
+      [
+        "      \"supported\": false"
+      ]
+    ],
+    [
+      481,
+      482,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      484,
+      485,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      487,
+      488,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      490,
+      491,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      493,
+      494,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      496,
+      497,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      502,
+      504,
+      [
+        "      \"sseed_read_only_zero\": false,",
+        "      \"useed_read_only_zero\": false"
+      ]
+    ],
+    [
+      577,
+      579,
+      []
+    ],
+    [
+      583,
+      584,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      616,
+      617,
+      [
+        "      \"supported\": true,"
+      ]
+    ],
+    [
+      620,
+      621,
+      [
+        "      \"supported\": true"
+      ]
+    ],
+    [
+      639,
+      640,
+      [
+        "      \"SE0_readonly_zero\": false"
+      ]
+    ],
+    [
+      643,
+      645,
+      [
+        "      \"rcid_length\": 12,",
+        "      \"mcid_length\": 12"
+      ]
+    ]
+  ]
+}

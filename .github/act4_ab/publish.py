@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Only export a strictly typed summary. Keep logs, binaries and traces in the guest."""
+import json
+import os
+import re
+import stat
+import sys
+import time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, digest,
+                    read, check, parse, finish)
+from profile_emit import HEADER
+
+HASH="[a-f0-9]{64}"
+OID="[a-f0-9]{40}"
+STAGES=("identity","host","sources","python","packages","cross","compile","modules","tools",
+        "dut","post","complete")
+FIELDS=("id","key","target","sha","tree","source","elf","manifest","imported","after","march",
+        "model","model_after","report","run_manifest","process","stdout","rvfi","dasm","cook_output",
+        "raw_status","diagnostic","original","mutation","observed_cook_status","cook_status","step_status",
+        "uart","rvcp_count","driver","driver_rc","cook_rc","decoded","cycles","core","retired_add_labels",
+        "entry_count","terminal_writes","tohost_raw","retired_pairs","terminal_cycle","terminal_pc",
+        "terminal_word")
+HASH_FIELDS=("source","elf","manifest","imported","after","model","model_after","report","run_manifest",
+             "process","stdout","rvfi","dasm","cook_output","original")
+TAGS={"raw_status":("PASS","FAIL","INCOMPLETE"),"diagnostic":("EXPECTED_CANARY_FAILURE",),
+      "mutation":("begin_signature[0] xor 1",),"observed_cook_status":("pass","fail","UNKNOWN"),
+      "cook_status":("pass","fail"),"step_status":("pass","fail"),"uart":("FAILED","PASSED"),
+      "driver":("FAILED","SUCCESS"),"core":("cv32a6",)}
+DIRECT=("startup","cook-packages","deb-info","deb-extract","trace-preflight","dpkg-query",
+        "gcc-intermediate","attributes-intermediate","sail","gcc-selfcheck","attributes-selfcheck",
+        "attributes-control","cook-patches","verilator-autoconf","verilator-configure","verilator-build",
+        "spike-configure","spike-yaml-cpp-static","spike-yaml-cpp","spike-build","spike-install",
+        "build-axi","cook-0","cook-1","evidence-0","evidence-1")
+TOOLS=("gcc","sail","as","ld","readelf","objdump","verilator","strace","dtc","host-python3","host-git",
+       "host-gcc","host-g++","host-autoconf","host-make","host-flex","host-bison","host-perl","host-dpkg-deb")
+GIT=("rev-parse","rev-list","diff","ls-tree","init","fetch","checkout","status")
+PHASES=("intermediate","selfcheck")
+PROOF=("workflow","lock","environment","supply","tools","model","build_report","build_cmd","source",
+       "header","profile","intermediate","selfcheck","signature","results","control","sail_log","commands",
+       "git_trees","licenses","site")
+
+
+REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-error",
+         "asset-pin","asset-host","asset-http","asset-digest","asset-length","release-redirect",
+         "host-path","host-mode","host-drift","tool-drift","platform","module-url","module-patch-scope",
+         "module-route","module-head","module-dirty","module-root","gitlink","wheel-version","wheel-meta",
+         "wheel-contents","wheel-index","wheel-record","wheel-directory-index","wheel-empty",
+         "elf-header","elf-abi","elf-attributes","elf-load","elf-offset","elf-symbol","elf-symbol-range",
+         "sail-signature","sail-verdict","sail-elf-map","sail-results","embedded-signature",
+         "control-delta","native-build-report","build-config","mixed-or-axi-error","unknown-output",
+         "uart-unique","driver-banner","driver-exit","exec-identity","exec-argv","exec-count",
+         "rvfi-order","rvfi-record","unique-raw-tohost","terminal-elf-pc","retired-add-set",
+         "cook-binding","cook-steps","cook-summary","canary-diagnosis","case-incomplete","pair-binding",
+         "unsafe-file","empty-output","deb-license","deb-version","tool-archive","binary-link",
+         "bad-input","deadline","checkout-sha","tracked-change","change-scope","job-identity")
+
+
+def reason(fault):
+    # Never export exception text or paths. Return a member of this fixed set.
+    import subprocess
+    from checks import Reject
+    if isinstance(fault,Reject):
+        code=str(fault)
+        return ("tool-exit" if code=="nonzero-exit" else
+                code if code in REASONS[6:] else "bad-input")
+    if isinstance(fault,(TimeoutError,subprocess.TimeoutExpired)):
+        return "timeout"
+    if isinstance(fault,FileNotFoundError):
+        return "missing-file"
+    if isinstance(fault,OSError):
+        return "os-error"
+    if isinstance(fault,(ValueError,TypeError,KeyError)):
+        return "malformed"
+    return "other"
+
+
+def fingerprint(obj):
+    return digest(json.dumps(obj,sort_keys=True,separators=(",",":"),allow_nan=False).encode())
+
+
+def project(job,status,failure):
+    d=job.record
+    pair=d.get("registered",[])
+    info=d.get("selfcheck",{})
+    model=d.get("model",{})
+    ref=d.get("sail_reference",{})
+    src=d.get("source",{})
+    command=job.calls[-1] if job.calls else {}
+    hashes=dict(workflow=d.get("workflow"),lock=d.get("lock"),environment=d.get("installed"),
+                supply=fingerprint(job.inputs),tools=fingerprint(job.tools),model=model.get("sha256"),
+                build_report=model.get("report"),build_cmd=model.get("compile_command"),
+                source=src.get("sha256"),header=src.get("header"),profile=fingerprint(src.get("profile")),
+                intermediate=d.get("intermediate",{}).get("sha256"),selfcheck=info.get("sha256"),
+                signature=ref.get("signature"),results=ref.get("results"),
+                control=pair[1]["sha256"] if len(pair)==2 else None,sail_log=ref.get("output"),
+                commands=fingerprint(job.calls),git_trees=fingerprint(d.get("git_tree")),
+                licenses=fingerprint(d.get("deb_licenses")),site=fingerprint(d.get("runner_image")))
+    return dict(schema="AB04-1",status=status,stage=job.stage,error=failure,step=job.step,
+                cause=getattr(job,"failure_code","none"),
+                last_rc=command.get("rc"),last_log=command.get("log"),attempt=1,run=int(os.environ["RUN_ID"]),
+                repo="AlexChenIC/cva6",base=BASE,sha=job.sha,tree=job.tree,target=TARGET,
+                original=ID,control=NEG,mode="AXI non-tandem",march=MARCH,arch=ARCH,mabi="ilp32",
+                hashes=hashes,versions={k:v["version"] for k,v in job.lock["assets"].items()},
+                tools=job.tools,elapsed_ms=int(1000*(time.monotonic()-job.start)),
+                elf={k:info.get(k) for k in ("begin","end","sigoff","tohost","fromhost","entry","flags")},
+                signature_words=ref.get("words"),module_count=len(d.get("git_tree",{})),
+                cases=[{k:item.get(k) for k in FIELDS} for item in d.get("cases",[])],
+                candidate_only=True,full_udb_validation=False)
+
+
+def number(n,lo=0,hi=2**32-1):
+    return type(n) is int and lo<=n<=hi
+
+
+def fp(value,fmt=HASH):
+    return type(value) is str and bool(re.fullmatch(fmt,value))
+
+
+def validate(d,lock,sha,tree,run,ok):
+    fixed={"schema":"AB04-1","attempt":1,"repo":"AlexChenIC/cva6","base":BASE,
+           "sha":sha,"target":TARGET,"original":ID,"control":NEG,"mode":"AXI non-tandem",
+           "march":MARCH,"arch":ARCH,"mabi":"ilp32","candidate_only":True,"full_udb_validation":False,
+           "versions":{k:v["version"] for k,v in lock["assets"].items()}}
+    check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","last_rc",
+          "last_log","hashes","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
+    for k,v in fixed.items():
+        check(type(d[k]) is type(v) and d[k]==v,"proof-fixed")
+    check(fp(sha,OID) and fp(tree,OID) and number(d["run"],1,2**63-1) and str(d["run"])==run
+          and (d["tree"]==tree or (not ok and d["tree"] is None)), "proof-run")
+    inputs=set(lock["wheels"]) | set(lock["assets"]) | set(lock["packages"])
+    steps=set(DIRECT)|{"input-"+k for k in inputs}|{"version-"+k for k in TOOLS}|{"git-"+k for k in GIT}
+    check(d["stage"] in STAGES and d["step"] in steps and d["status"]==("MATCH" if ok else "INCOMPLETE")
+          and (d["stage"]=="complete")==ok, "proof-stage")
+    check(d["cause"] in (("none",) if ok else REASONS[1:]),"proof-cause")
+    check(d["error"] in (("none",) if ok else ("timeout","tool-or-input","rejected"))
+          and number(d["elapsed_ms"],0,2160000) and number(d["module_count"],0,12)
+          and (d["last_rc"] is None or number(d["last_rc"],-127,255))
+          and (d["last_log"] is None or fp(d["last_log"])),"proof-time")
+    hashes=d["hashes"]
+    check(isinstance(hashes,dict) and set(hashes)==set(PROOF)
+          and all(fp(v) or (not ok and v is None) for v in hashes.values()),"proof-hashes")
+    check(type(d["tools"]) is dict and set(d["tools"])<=set(TOOLS),"proof-tool")
+    for t in d["tools"].values():
+        check(type(t) is dict and set(t)=={"file","version"} and all(fp(v) for v in t.values()),"proof-tool-pin")
+    info=d["elf"]
+    check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
+          and all(number(v) or (not ok and v is None) for v in info.values()), "proof-elf")
+    check(number(d["signature_words"]) or (not ok and d["signature_words"] is None), "proof-size")
+    cases=d["cases"]
+    check(type(cases) is list and len(cases)<=2, "proof-count")
+    for i,rec in enumerate(cases):
+        check(type(rec) is dict and set(rec)==set(FIELDS) and rec["id"]==[ID,NEG][i]
+              and rec["key"]=="ab04-"+["original-","canary-"][i]+sha[:12] and rec["sha"]==sha
+              and rec["tree"]==tree and rec["target"]==TARGET and rec["march"]==MARCH
+              and rec["source"]==SRC,"proof-case-id")
+        for field,v in rec.items():
+            if field in ("id","target","march","sha","tree","key"):
+                continue
+            if v is None and (not ok or (i==0 and field in ("diagnostic","mutation","original"))
+                              or (i==1 and field=="dasm")):
+                continue
+            if field in HASH_FIELDS:
+                check(fp(v),"proof-digest")
+            elif field in TAGS:
+                check(v in TAGS[field],"proof-value")
+            else:
+                check(number(v,-127 if field.endswith("_rc") else 0), "proof-integer")
+    if ok:
+        check(d["last_rc"]==0 and fp(d["last_log"]) and set(d["tools"])==set(TOOLS)
+              and d["module_count"]==12 and d["signature_words"]==15408,"completion")
+        check(hashes["source"]==SRC and hashes["header"]==HEADER and hashes["signature"]==SIG
+              and hashes["results"]==RESULTS and hashes["profile"]==fingerprint(lock["profile"]),
+              "reference")
+        check(info["flags"] in (0,1) and info["entry"]==0x80000000
+              and info["entry"]<info["begin"]<info["end"]<=info["tohost"]<info["fromhost"]<0xc0000000
+              and info["fromhost"]==info["tohost"]+8 and info["end"]-info["begin"]==4*d["signature_words"],
+              "symbol-range")
+        finish(cases)
+        for i,rec in enumerate(cases):
+            check(rec["observed_cook_status"]==rec["cook_status"] and rec["model"]==hashes["model"]
+                  and rec["elf"]==hashes[["selfcheck","control"][i]] and rec["terminal_word"]==0x0012a023
+                  and rec["retired_pairs"]>0 and rec["terminal_pc"]>=info["entry"],"proof-pair")
+        check(cases[0]["dasm"] and cases[1]["dasm"] is None and
+              all(cases[0][k] is None for k in ("diagnostic","mutation","original")), "proof-control")
+
+
+def emit():
+    root=Path(os.environ["AB_TEMP"])
+    stage=root/"ab04-stage"
+    out=root/"ab04-public"
+    for folder in (stage,out):
+        check(folder.resolve(strict=True)==folder and folder.is_dir() and folder.stat().st_uid==os.getuid()
+              and stat.S_IMODE(folder.stat().st_mode)==0o700, "proof-directory")
+    check(sorted(p.name for p in stage.iterdir())==["proof.json"] and not list(out.iterdir()),"proof-scope")
+    body=read(stage/"proof.json",49152)
+    d=parse(body)
+    check(body==(json.dumps(d,ensure_ascii=True,allow_nan=False,sort_keys=True)+"\n").encode(),"proof-canonical")
+    lock=read(Path(__file__).resolve().parent/"lock.json")
+    wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
+    outcome=os.environ["OUTCOME"]
+    check(outcome in ("success","failure"),"proof-outcome")
+    ok=outcome=="success"
+    validate(d,parse(lock),os.environ["JOB_SHA"],os.environ["JOB_TREE"],os.environ["JOB_ID"],ok)
+    for k,raw in (("lock",lock),("workflow",wf)):
+        check(d["hashes"][k]==digest(raw) or (not ok and d["hashes"][k] is None),"proof-recheck")
+    dst=out/"proof.json"
+    with dst.open("xb") as f:
+        check(f.write(body)==len(body),"proof-write")
+    check(list(out.iterdir())==[dst] and read(dst,49152)==body,"proof-final")
+
+
+if __name__=="__main__":
+    emit()

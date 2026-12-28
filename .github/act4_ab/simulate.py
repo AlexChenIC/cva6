@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Consume the exact Cook processes and files, retaining the control's raw failure."""
+import datetime
+import json
+import re
+from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, MODE, Reject, check,
+                    digest, read, unique, process, retire, banner, no_errors, cook, finish)
+from build_add import write_once
+
+
+def yaml_doc(path):
+    import yaml
+    class Single(yaml.SafeLoader):
+        def construct_mapping(self,node,deep=False):
+            return unique(self.construct_pairs(node,deep=deep))
+    raw = read(path)
+    doc = yaml.load(raw, Loader=Single)
+    check(type(doc) is dict, "yaml-shape")
+    return doc, digest(raw)
+
+
+def native_model(ctx):
+    parent = ctx.repo/"build"/TARGET
+    elab = parent/"elab"/MODE
+    model = elab/"Variane_testharness"
+    check(not parent.exists(),"prior-model")
+    cmd = ["cook.py","verilator-testharness-comp","-t",TARGET,"--jobs","3","--quiet"]
+    ctx.call("build-axi",[ctx.python,"-SB",*cmd],900)
+    rep,rhash = yaml_doc(elab/"cook_report.yml")
+    mf,mhash = yaml_doc(elab/"cook_manifest.yml")
+    check(rep["recipe"]==mf["recipe"]=="verilator-testharness-comp" and rep["status"]=="pass"
+          and rep["fail_kind"] is None and rep["context"]["cva6_hier"]=="axi"
+          and rep["context"]["jobs"]==3, "native-build-report")
+    for options in (rep["context"],mf["options"]):
+        check(options["target"]==TARGET and options["comp_mode"]=="rtl" and
+              options["trace_mode"]=="notrace" and options["tandem_enabled"] is False,"build-config")
+    cmdlog=read(elab/"compilation.command")
+    check(b"ariane_testharness" in cmdlog and b"SPIKE_TANDEM=1" not in cmdlog
+          and b"--no-assert" not in cmdlog and b"--noassert" not in cmdlog,"elaboration")
+    body=read(model, 768<<20)
+    check(body.startswith(b"\x7fELF\x02\x01"),"native-executable")
+    ctx.record["model"]=dict(target=TARGET,sha256=digest(body),report=rhash,manifest=mhash,
+         compile_command=digest(cmdlog),bytes=len(body),build_log=digest(read(elab/"compilation.log",128<<20)),
+         hierarchy="axi",mode=MODE,tandem=False)
+    return model
+
+
+def external(ctx, idx, test, source, meta):
+    path = ctx.repo/"build"/TARGET/"compile"/test
+    check(not path.exists(), "stale-import")
+    elf=path/(test+".elf")
+    data=read(source)
+    sd=digest(data)
+    check(sd==ctx.record["registered"][idx]["sha256"],"wrong-import")
+    write_once(elf,data)
+    options=dict(target=TARGET,test_name=test,toolchain=None,pk_dir=None,
+                 imported_from=str(source),imported_sha256=sd,elf_arch_attribute=ARCH,
+                 march=MARCH,mabi="ilp32",symbols={"tohost":format(meta["tohost"],"x")})
+    manifest=dict(recipe="external-elf-import",
+                  date=datetime.datetime.now(datetime.timezone.utc).isoformat(),options=options)
+    f = path/"cook_manifest.yml"
+    write_once(f,(json.dumps(manifest,sort_keys=True)+"\n").encode())
+    observed,md=yaml_doc(f)
+    check(observed==manifest and read(elf)==data, "manifest-readback")
+    return elf,md
+
+
+def one(ctx, model, item, idx, meta, pcs, word):
+    case,source=item
+    test = "ab04-" + ("canary-" if idx else "original-") + ctx.sha[:12]
+    path = ctx.repo/"build"/TARGET/"simulation"/MODE/test
+    rec = dict(id=case,target=TARGET,key=test,sha=ctx.sha,tree=ctx.tree,march=MARCH,source=SRC,
+               raw_status="INCOMPLETE",elf=digest(read(source)),model=digest(read(model,768<<20)))
+    ctx.record["cases"].append(rec)
+    check(rec["model"]==ctx.record["model"]["sha256"] and not path.exists(), "model-or-directory")
+    elf,md = external(ctx,idx,test,source,meta)
+    rec.update(imported=digest(read(elf)),manifest=md)
+    pf=ctx.temp/("exec-"+str(idx))
+    check(not pf.exists(),"stale-exec")
+    cmd=[ctx.strace,"-f","-s","4096","-e","trace=execve,execveat,exit_group","-o",pf,ctx.python,
+         "-SB","cook.py","verilator-testharness-run","-t",TARGET,"-n",test,"--quiet"]
+    rc,log=ctx.call("cook-"+str(idx),cmd,530,expected=None)
+    rec.update(cook_rc=rc,cook_output=digest(log.encode()))
+    check(rc in (0,1), "abnormal-tool-exit")
+    ctx.step="evidence-"+str(idx)
+    no_errors(log)
+    check(not re.search(r"RVCP-SUMMARY|\*\*\* (?:SUCCESS|FAILED) \*\*\*",log), "second-channel")
+    rep,rhash=yaml_doc(path/"cook_report.yml")
+    run_mf,rmd=yaml_doc(path/"cook_manifest.yml")
+    opts = run_mf["options"]
+    check(run_mf["recipe"]=="verilator-testharness-run" and opts["target"]==TARGET
+          and opts["test_name"]==test and opts["tandem_enabled"] is False
+          and opts["comp_mode"]=="rtl" and opts["trace_mode"]=="notrace" and opts["spike_config"] is None
+          and opts["run_name"] is None and opts["interactive_gui"] is False, "simulation-manifest")
+    rec.update(report=rhash,run_manifest=rmd,observed_cook_status=rep["status"] if rep.get("status")
+               in ("fail","pass") else "UNKNOWN")
+    data=read(path/"testharness.log")
+    trace=read(path/"trace_rvfi_hart_00.dasm",64<<20)
+    ps=read(pf)
+    rec.update(stdout=digest(data),rvfi=digest(trace),process=digest(ps))
+    rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
+    rec.update(banner(data.decode(),elf,word,idx))
+    dasm=path/"spike_dasm.log"
+    if idx==0:
+        body=read(dasm,64<<20)
+        rec["dasm"]=digest(body)
+        decoded=body.decode()
+    else:
+        check(not dasm.exists(), "negative-dasm")
+        decoded=None
+    rec.update(retire(trace.decode(),meta["tohost"],pcs,idx,decoded,meta,read(elf)))
+    rec.update(cook(rep,test,rc,idx))
+    rec.update(after=digest(read(elf)),model_after=digest(read(model,768<<20)))
+    check(rec["elf"]==rec["after"]==digest(read(source)) and rec["model"]==rec["model_after"]
+          and rec["manifest"]==digest(read(elf.parent/"cook_manifest.yml")),"run-drift")
+    rec["raw_status"]="FAIL" if idx else "PASS"
+    if idx:
+        rec.update(diagnostic="EXPECTED_CANARY_FAILURE",mutation="begin_signature[0] xor 1",
+                   original=ctx.record["selfcheck"]["sha256"])
+    return test
+
+
+def simulate(ctx,pair,meta,pcs,word):
+    check([k for k,_ in pair]==[ID,NEG] and [r["id"] for r in ctx.record["registered"]]==[ID,NEG],
+          "selection")
+    model=native_model(ctx)
+    ctx.record["cases"]=[]
+    keys=[]
+    for i,case in enumerate(pair):
+        keys.append(one(ctx,model,case,i,meta,pcs,word))
+    base=ctx.repo/"build"/TARGET
+    for d in (base/"compile",base/"simulation"/MODE):
+        check(sorted(x.name for x in d.iterdir())==sorted(keys) and len(set(keys))==2,"extra-case")
+    for rec,(_,path) in zip(ctx.record["cases"],pair,strict=True):
+        copied=base/"compile"/rec["key"]/(rec["key"]+".elf")
+        check(digest(read(path))==digest(read(copied))==rec["elf"], "post-run-elf")
+    ctx.record["result"]=finish(ctx.record["cases"])

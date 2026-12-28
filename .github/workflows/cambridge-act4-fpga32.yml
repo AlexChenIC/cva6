@@ -1,0 +1,89 @@
+name: Cambridge AB ACT4 FPGA32 Candidate
+on:
+  push:
+    branches:
+      - jchen/ci/stage3-p02-act4-fpga32-smoke
+permissions:
+  contents: read
+concurrency:
+  group: cambridge-ab-04-act4-add-fpga32
+  cancel-in-progress: false
+jobs:
+  add:
+    name: ACT4 I-add on FPGA32 AXI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 39
+    steps:
+      - name: Require this fork and its one dedicated first push attempt
+        shell: bash
+        env:
+          HOST_KIND: ${{ runner.environment }}
+          REF_KIND: ${{ github.ref_type }}
+          AFTER: ${{ github.event.after }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          FORCED: ${{ github.event.forced }}
+          DELETED: ${{ github.event.deleted }}
+          PUBLIC_FORK: ${{ github.event.repository.fork && !github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == AlexChenIC/cva6 && "$GITHUB_REPOSITORY_ID" == 1128911372 ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$REF_KIND" == branch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]]
+          [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]]
+          [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]]
+          [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+      - name: Checkout the exact pushed commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          fetch-tags: false
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Build, run and reconcile original and canary
+        id: smoke
+        shell: bash
+        timeout-minutes: 36
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
+          clean_home="$private_dir/home"
+          mkdir -m 700 "$clean_home"
+          mkdir -m 700 "$RUNNER_TEMP/ab04-public" "$RUNNER_TEMP/ab04-stage"
+          umask 077
+          env -i HOME="$clean_home" TMPDIR="$private_dir" PATH=/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+            RUN_SHA="$GITHUB_SHA" RUN_ID="$GITHUB_RUN_ID" RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            JOB_REF="$GITHUB_REF" IMAGE_VERSION="$ImageVersion" \
+            STAGED_REPORT="$RUNNER_TEMP/ab04-stage/proof.json" \
+            /usr/bin/python3 -ISB .github/act4_ab/runner.py >"$private_dir/console" 2>&1
+      - name: Validate the only publishable receipt
+        id: receipt
+        if: ${{ always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure') }}
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          set -euo pipefail
+          umask 077
+          env -i PATH=/usr/bin:/bin LANG=C.UTF-8 AB_TEMP="$RUNNER_TEMP" OUTCOME="$OUTCOME" \
+            JOB_SHA="$GITHUB_SHA" JOB_TREE="$(git rev-parse 'HEAD^{tree}')" JOB_ID="$GITHUB_RUN_ID" \
+            /usr/bin/python3 -ISB .github/act4_ab/publish.py
+          echo "### ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$OUTCOME" == success ]]; then
+            echo 'I-add PASS. Canary FAIL (expected). One original, one diagnostic.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Incomplete or failed. No approval.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Only the bounded JSON receipt
+        if: ${{ always() && steps.receipt.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: act4-fpga32-${{ github.sha }}-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/ab04-public/proof.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: false

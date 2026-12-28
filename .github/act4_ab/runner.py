@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Entrypoint of one AB04 job, run in a clean Ubuntu guest. No dispatch capability."""
+import datetime
+import hashlib
+import json
+import os
+import platform
+import re
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CODE=Path(__file__).resolve().parent
+sys.path.insert(0,str(CODE))
+from checks import BASE, ID, TARGET, check, digest, parse, read, Reject
+import supply
+import build_add
+import simulate
+from publish import project, reason
+
+
+def system_binary(path):
+    # Ubuntu can ship multiple hard links for one root-managed executable.
+    # This is separate from the single-link checks for inputs, logs and outputs.
+    check(path.parent==Path("/usr/bin") and path.resolve(strict=True)==path,"host-path")
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
+        st=os.fstat(f.fileno())
+        check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o6022
+              and st.st_mode & 0o111 and 0<st.st_size<=512<<20,"host-mode")
+        fp=hashlib.file_digest(f,"sha256").hexdigest()
+        after=path.stat(follow_symlinks=False)
+        check((st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)==
+              (after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns),"host-drift")
+        return fp
+
+
+class Job:
+    def __init__(self):
+        self.repo=Path.cwd()
+        self.code=CODE
+        self.temp=Path(os.environ["TMPDIR"])
+        self.python=Path("/usr/bin/python3")
+        self.env={k:os.environ[k] for k in ("PATH","LANG","LC_ALL","HOME","TMPDIR")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL="/dev/null",
+                        GIT_TERMINAL_PROMPT="0",GIT_ALLOW_PROTOCOL="https",GIT_NO_LAZY_FETCH="1",
+                        GIT_NO_REPLACE_OBJECTS="1",GIT_LFS_SKIP_SMUDGE="1",GIT_OPTIONAL_LOCKS="0",
+                        PYTHONNOUSERSITE="1",PYTHONDONTWRITEBYTECODE="1",NO_COLOR="1")
+        self.sha=os.environ["RUN_SHA"]
+        self.tree=None
+        self.start=time.monotonic()
+        self.stage="identity"
+        self.step="startup"
+        self.calls=[]
+        self.inputs={}
+        self.tools={}
+        self.record={"inputs":self.inputs, "tools":self.tools,"commands":self.calls}
+        self.lock=parse(read(CODE/"lock.json"))
+        self.clock=0
+
+    def call(self, step, args, timeout, cwd=None, expected=0):
+        self.step=step
+        started=time.monotonic()
+        seconds=min(timeout,2040-(started-self.start))
+        check(seconds>1,"deadline")
+        args=list(map(str,args))
+        path=self.temp/("command-%04d.log"%len(self.calls))
+        result={"step":step,"argv":digest(json.dumps(args).encode()),"rc":None}
+        self.calls.append(result)
+        with path.open("xb") as f:
+            p=subprocess.Popen(args,cwd=cwd or self.repo,env=self.env,stdin=subprocess.DEVNULL,
+                  stdout=f,stderr=subprocess.STDOUT,close_fds=True,start_new_session=True)
+            try:
+                code=p.wait(timeout=seconds)
+            except BaseException:
+                try:
+                    os.killpg(p.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait(timeout=5)
+                raise
+        result.update(rc=code,ms=round(1000*(time.monotonic()-started)))
+        data=read(path,128<<20,empty=True)
+        result["log"]=digest(data)
+        if expected is not None:
+            check(code==expected,"nonzero-exit")
+        text=data.decode("utf-8","replace")
+        return (code,text) if expected is None else text
+
+    def git(self,path,*args):
+        return self.call("git-"+args[0],["/usr/bin/git","-c","core.hooksPath=/dev/null",
+                "-c","http.followRedirects=false","-c","gc.auto=0","-c","transfer.fsckObjects=true",
+                "-c","fetch.fsckObjects=true","-c","protocol.file.allow=never",
+                "-c","protocol.ext.allow=never","-C",path,*args],125)
+
+    def tool(self,key,path,version_args):
+        real=path.resolve(strict=True)
+        host=key.startswith("host-")
+        check((host and path==Path("/usr/bin")/key[5:]) or
+              (not host and real.is_relative_to(self.temp)),"tool-path")
+        measure=lambda:system_binary(real) if host else digest(read(real,512<<20))
+        initial=measure()
+        version=self.call("version-"+key,[path,*version_args],20)
+        check(version.strip() and path.resolve(strict=True)==real and initial==measure(),"tool-drift")
+        self.tools[key]={"file":initial,"version":digest(version.encode())}
+        return version
+
+    def verify(self,final=False):
+        root=self.repo
+        t=self.lock
+        check(os.geteuid()!=0 and self.temp.resolve()==self.temp and self.temp.is_dir()
+              and self.temp.name.startswith("ab04.") and self.code==root/".github/act4_ab"
+              and sys.platform=="linux" and platform.machine()=="x86_64"
+              and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
+              and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
+        check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
+              and os.environ["JOB_REF"]==t["identity"]["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke"
+              and os.environ["RUN_ATTEMPT"]=="1" and re.fullmatch("[1-9][0-9]+",os.environ["RUN_ID"])
+              and re.fullmatch("[a-f0-9]{40}",self.sha),"job-identity")
+        check(self.git(root,"rev-parse","HEAD").strip()==self.sha,"checkout-sha")
+        tree=self.git(root,"rev-parse","HEAD^{tree}").strip()
+        check(self.tree in (None,tree) and re.fullmatch("[0-9a-f]{40}",tree)
+              and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
+        self.tree=tree
+        steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
+        check(1<=len(steps)<=3 and all(len(x.split())==2 for x in steps)
+              and steps[-1].split()[1]==BASE and steps[0].split()[0]==self.sha,"linear-chain")
+        changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
+        permitted={t["identity"]["workflow"],t["side_file"]}
+        permitted.update(".github/act4_ab/"+n for n in
+          ("runner.py","checks.py","supply.py","profile_emit.py","profile_recipe.json","build_add.py",
+           "publish.py","simulate.py","lock.json","README.md","test_ab.py"))
+        check(set(changed)==permitted and len(changed)==len(permitted),"change-scope")
+        for path,fp in {**t["c3"],t["side_file"]:t["side"]}.items():
+            check(digest(read(root/path))==fp, "base-files")
+        check(not self.git(root,"diff","--name-only","HEAD","--ignore-submodules=all").strip(),
+              "tracked-change")
+        self.record.update(sha=self.sha,tree=tree,base=BASE,runner_image=os.environ["IMAGE_VERSION"],
+                           workflow=digest(read(root/t["identity"]["workflow"])),lock=digest(read(CODE/"lock.json")))
+        if final:
+            for path,pin in t["modules"].items():
+                check(self.git(root/path,"rev-parse","HEAD").strip()==pin["commit"],"module-drift")
+
+    def execute(self):
+        self.verify()
+        self.stage="host"
+        self.record["installed"]=digest(self.call("dpkg-query",["dpkg-query","-W"],25).encode())
+        for name in ("python3","git","gcc","g++","autoconf","make","flex","bison","perl","dpkg-deb"):
+            self.tool("host-"+name,Path("/usr/bin")/name,["--version"])
+        self.stage="sources"
+        data,template=supply.act_inputs(self)
+        self.stage="python"
+        supply.wheels(self)
+        self.stage="packages"
+        supply.system_libraries(self)
+        self.stage="cross"
+        supply.binaries(self)
+        self.stage="compile"
+        pair,info,pcs,word=build_add.build(self,data,template)
+        self.stage="modules"
+        supply.modules(self)
+        self.stage="tools"
+        supply.native_tools(self)
+        self.stage="dut"
+        simulate.simulate(self,pair,info,pcs,word)
+        self.stage="post"
+        self.verify(final=True)
+        self.stage="complete"
+
+
+def alarm(*_):
+    raise TimeoutError("deadline")
+
+
+def main():
+    job=Job()
+    status="INCOMPLETE"
+    failure="none"
+    signal.signal(signal.SIGALRM,alarm)
+    signal.alarm(2070)
+    try:
+        job.execute()
+        status="MATCH"
+    except Exception as fault:
+        failure=("timeout" if isinstance(fault,(TimeoutError,subprocess.TimeoutExpired)) else
+                 "rejected" if isinstance(fault,Reject) else "tool-or-input")
+        job.failure_code=reason(fault)
+        print(type(fault).__name__,job.step,file=sys.stderr)
+    finally:
+        signal.alarm(0)
+    payload=project(job,status,failure)
+    target=Path(os.environ["STAGED_REPORT"])
+    check(target.parent.resolve()==target.parent and target.name=="proof.json"
+          and not list(target.parent.iterdir()),"receipt-dir")
+    with target.open("x", encoding="ascii") as f:
+        json.dump(payload,f,ensure_ascii=True,allow_nan=False,sort_keys=True)
+        f.write("\n")
+    return 0 if status=="MATCH" else 1
+
+
+if __name__=="__main__":
+    sys.exit(main())

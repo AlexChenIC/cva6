@@ -1,0 +1,415 @@
+{
+  "schema": "AB04-1",
+  "base": "ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56",
+  "tree": "973f97346803f78aa280593a24e951cf0c690717",
+  "target": "fpga_linux_cv32a6",
+  "source": "rv32i/I/I-add-00.S",
+  "identity": {
+    "round": "AB",
+    "lane": "04",
+    "repo": "AlexChenIC/cva6",
+    "ref": "refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke",
+    "base": "ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56",
+    "workflow": ".github/workflows/cambridge-act4-fpga32.yml"
+  },
+  "workflow_name": "Cambridge AB ACT4 FPGA32 Candidate",
+  "side_file": ".github/workflows/bender-up-to-date.yml",
+  "side": "1c48e44bd4e2b8dafa9be1135c791a588ce81c91f7eade7564af3002aacdcb2b",
+  "c3": {
+    "cook.py": "930078483cf33699a7139020baf7717671819996d3d86249d6171bd5fc111cfc",
+    "flows/recipes/git_dependencies.py": "f7c14fba49480b9d580bc73906bfc7d2f409d9e7e523797b71b64e3fea6ca811",
+    "flows/recipes/verilator_testharness_comp.py": "e5c76600ee66897fdba76b77ba218c1fe6ae3dd1c6a2a352a82c69064e11c58e",
+    "flows/recipes/verilator_testharness_run.py": "603bec309f397e6e89c8082473745334501ae364d5c7e328179c0f1affc2fc44",
+    "flows/repo_config/dependencies.yml": "85bce98082847c6a4dffdd05a161dda4c4f170631cf80e1a7d6686dcdaea79f5",
+    "corev_apu/tb/ariane_tb.cpp": "04f69d2720c56a8af37492b3ef5732f7df14332e2cc9ac1947a0865aeb9dd47c",
+    ".gitmodules": "c4aaf34864a620fbaf7410030e2257451442f4f31d804ceb7a3e67d8a0c1d300",
+    "verif/tb/core/Flist.testharness": "82cd6027c8b813513ded39270e95fa4473f35d3c27f09fc8dc25928a84ed9782",
+    "core/Flist.cva6": "89a5a80f7d1fdb85f8271bbff04b8c8fd780978ca47fce4c8cea7d1b35a4edd8",
+    "config/target/fpga_linux_cv32a6/testbench_cfg.yml": "f0739d78c5e63931fb4afaaf5c0563f2e62c291177eb4d747d06ef3239e802d0",
+    "config/target/fpga_linux_cv32a6/spike.yaml": "414ec666b4fccdb1afe17b8d8debc4a53aa9165bf44a0a84b1ec89be263bea9b",
+    "config/target/fpga_linux_cv32a6/Flist.cva6": "e60a1824bdbbb294b0e2f34f945f6b70af08fd491ec6287a294785ca8b084aa5",
+    "verif/regress/install-spike.sh": "9c19f532a86a62ae1a5ec0386894e0f84d69fb231eb8fcc16a9ec227a4d46cdb",
+    "config/target/fpga_linux_cv32a6/rtl_cfg_pkg.sv": "4ae8120c672e1305d1dba43fc891f6aa10279b5c70576ec10472fc3bef97ed1a",
+    "config/target/fpga_linux_cv32a6/isa.yml": "21c2b4825b8bc9157cad7afe9ab03d911f5ac325d4472799e8b699a914a390b1",
+    "verif/patches/core-v-verif-axi-amo-synchronizer.patch": "8023277bc3ecedfc512d2e870f2ec7f972b3e8462e5732fb6dc93341f2c87a4e",
+    "verif/patches/core-v-verif-obi-assert-aid-queue-depth.patch": "2904696b3a48b5c1915d9b3155e1336ff11555532513382b6c782977c8b22940",
+    "verif/patches/core-v-verif-obi-assert-outstanding-counter.patch": "73b8b3825ffd507084ffa4ce9fed43f4ec7247653cdf0332dbd08c10d2f359b2",
+    "verif/patches/core-v-verif-obi-slave-rvalid-until-rready.patch": "54cdf5571b365a8f9f1871f6d70bb14b44de8bcd7a881ee877c5239958fa5fc4",
+    "verif/patches/core-v-verif-tandem-isa-from-config.patch": "bc0d90f6eab9fe46b44e4748602e8acad53f72f76c512af986c9b536d59586f0",
+    "verif/patches/core-v-verif-axi5-atomic-read-data.patch": "a05b29bc9b4709d1977232a621d9e32ca36d4b9b8811f8a899a65c32c361115b",
+    "verif/patches/core-v-verif-axi5-exclusive-monitor.patch": "1bbad8e0164df3b1584e23313a9d17f51d7c08290c1a1e4ce4ccde173a6fb775",
+    "verif/patches/hpdcache-bufferable-attribute.patch": "cadef86be2579a7262015d7cc59dae9a75b71a2b7a4f9c55032167cf4113e01e"
+  },
+  "modules": {
+    "core/cache_subsystem/hpdcache": {
+      "commit": "40d2897eda70644df2eb857efd9fa573eaacafab",
+      "declared": "https://github.com/openhwgroup/cv-hpdcache.git",
+      "url": "https://github.com/openhwfoundation/cv-hpdcache.git",
+      "relative_to": ""
+    },
+    "core/cvfpu": {
+      "commit": "3eb6afeab2cb33f7d8689222955d0171aeb3a801",
+      "declared": "https://github.com/openhwgroup/cvfpu.git",
+      "url": "https://github.com/openhwfoundation/cvfpu.git",
+      "relative_to": ""
+    },
+    "core/cvfpu/src/fpu_div_sqrt_mvp": {
+      "commit": "86e1f558b3c95e91577c41b2fc452c86b04e85ac",
+      "declared": "https://github.com/pulp-platform/fpu_div_sqrt_mvp.git",
+      "url": "https://github.com/pulp-platform/fpu_div_sqrt_mvp.git",
+      "relative_to": "core/cvfpu/"
+    },
+    "corev_apu/axi_mem_if": {
+      "commit": "b494701501886ad71ba0c128560cc371610bcf1a",
+      "declared": "https://github.com/pulp-platform/axi_mem_if.git",
+      "url": "https://github.com/pulp-platform/axi_mem_if.git",
+      "relative_to": ""
+    },
+    "corev_apu/fpga/src/apb_timer": {
+      "commit": "6c84f69d2e92bd766f609b5dd47ece723359bd24",
+      "declared": "https://github.com/pulp-platform/apb_timer.git",
+      "url": "https://github.com/pulp-platform/apb_timer.git",
+      "relative_to": ""
+    },
+    "corev_apu/fpga/src/axi2apb": {
+      "commit": "53e7b9f1b16e3f4d4aadc8fbf880d05879f54fe8",
+      "declared": "https://github.com/pulp-platform/axi2apb.git",
+      "url": "https://github.com/pulp-platform/axi2apb.git",
+      "relative_to": ""
+    },
+    "corev_apu/fpga/src/axi_slice": {
+      "commit": "aae8ca49dcfbfa8e44e1938a2e4a768db83006cb",
+      "declared": "https://github.com/pulp-platform/axi_slice.git",
+      "url": "https://github.com/pulp-platform/axi_slice.git",
+      "relative_to": ""
+    },
+    "corev_apu/register_interface": {
+      "commit": "73de8e51b79f416350229b1d2420b2c527e002b8",
+      "declared": "https://github.com/pulp-platform/register_interface.git",
+      "url": "https://github.com/pulp-platform/register_interface.git",
+      "relative_to": ""
+    },
+    "corev_apu/riscv-dbg": {
+      "commit": "643607e19df3435cfd77cc56143e2637f5900a6e",
+      "declared": "https://github.com/pulp-platform/riscv-dbg.git",
+      "url": "https://github.com/pulp-platform/riscv-dbg.git",
+      "relative_to": ""
+    },
+    "corev_apu/rv_plic": {
+      "commit": "5b5c5a4c1c15c3d7bb833071d344b2c2bc5f599d",
+      "declared": "https://github.com/pulp-platform/rv_plic.git",
+      "url": "https://github.com/pulp-platform/rv_plic.git",
+      "relative_to": ""
+    },
+    "verif/core-v-verif": {
+      "commit": "b137fd2518df92b5101c9229a59aee9d7bdf1e92",
+      "declared": "https://github.com/openhwgroup/core-v-verif",
+      "url": "https://github.com/openhwfoundation/core-v-verif.git",
+      "relative_to": ""
+    },
+    "verif/core-v-verif/vendor/riscv/riscv-isa-sim/yaml-cpp": {
+      "commit": "f7320141120f720aecc4c32be25586e7da9eb978",
+      "declared": "https://github.com/jbeder/yaml-cpp.git",
+      "url": "https://github.com/jbeder/yaml-cpp.git",
+      "relative_to": "verif/core-v-verif/"
+    }
+  },
+  "wheels": {
+    "typer": {
+      "version": "0.27.2",
+      "size": 123130,
+      "sha256": "b3a5fc4342d5fc8fda8fc3010b1cf117e9249aab7fae800c2eff62fd3842d97d",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/dc/bf/205d0004930ede8f542fb58f601526fccf4ae7626075ca1e6c4de5d3d652/typer-0.27.2-py3-none-any.whl"
+    },
+    "rich": {
+      "version": "15.0.0",
+      "size": 310654,
+      "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl"
+    },
+    "pyyaml": {
+      "version": "6.0.3",
+      "size": 807870,
+      "sha256": "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    "plotly": {
+      "version": "7.0.0",
+      "size": 9052859,
+      "sha256": "78cbf7bd06d1b05bb3b8ec1b709864695229b55151b6f7530fbf55517ead6fdd",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/e0/2f/6f492108d9955bac97979d9949c1b35eab30fc630b1f22bbdd2c7cacbab4/plotly-7.0.0-py3-none-any.whl"
+    },
+    "pyelftools": {
+      "version": "0.33",
+      "size": 201178,
+      "sha256": "f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036",
+      "license": "Public domain",
+      "url": "https://files.pythonhosted.org/packages/46/2a/f9697576603dae937727827505a6126a066affb227034e77e6f9068910da/pyelftools-0.33-py3-none-any.whl"
+    },
+    "jinja2": {
+      "version": "3.1.6",
+      "size": 134899,
+      "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+      "license": "BSD-3-Clause",
+      "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl"
+    },
+    "click": {
+      "version": "8.5.0",
+      "size": 125251,
+      "sha256": "255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360",
+      "license": "BSD-3-Clause",
+      "url": "https://files.pythonhosted.org/packages/58/50/6c0d534c5f134586a8e1ba4e330569e32f057e33372ae556463212fb4cd3/click-8.5.0-py3-none-any.whl"
+    },
+    "markdown-it-py": {
+      "version": "4.2.0",
+      "size": 91687,
+      "sha256": "9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/b3/81/4da04ced5a082363ecfa159c010d200ecbd959ae410c10c0264a38cac0f5/markdown_it_py-4.2.0-py3-none-any.whl"
+    },
+    "packaging": {
+      "version": "26.3",
+      "size": 129956,
+      "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl"
+    },
+    "narwhals": {
+      "version": "2.25.0",
+      "size": 467373,
+      "sha256": "1f0f403e8c7e4463cde9bfe78b12fdd809e3ae3dda6d9b2f802934fb9c7a6a8f",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/eb/dc/55481808fd70ef1567cf13540ffd4702af3f74b112e35427564b03f79c2d/narwhals-2.25.0-py3-none-any.whl"
+    },
+    "pygments": {
+      "version": "2.21.0",
+      "size": 1250147,
+      "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+      "license": "BSD-2-Clause",
+      "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl"
+    },
+    "shellingham": {
+      "version": "1.5.4",
+      "size": 9755,
+      "sha256": "7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686",
+      "license": "ISC License",
+      "url": "https://files.pythonhosted.org/packages/e0/f9/0595336914c5619e5f28a1fb793285925a8cd4b432c9da0a987836c7f822/shellingham-1.5.4-py2.py3-none-any.whl"
+    },
+    "mdurl": {
+      "version": "0.1.2",
+      "size": 9979,
+      "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl"
+    },
+    "annotated-doc": {
+      "version": "0.0.5",
+      "size": 5302,
+      "sha256": "117bac03a25ede5df5440e855b32d556049ca169ead221505badf432fed4b101",
+      "license": "MIT",
+      "url": "https://files.pythonhosted.org/packages/3e/30/e900b21425a860e195f32e37657aa1f7c7f2b1bfb26f03ca209b90933c06/annotated_doc-0.0.5-py3-none-any.whl"
+    },
+    "markupsafe": {
+      "version": "3.0.4",
+      "size": 22985,
+      "sha256": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581",
+      "license": "BSD-3-Clause",
+      "url": "https://files.pythonhosted.org/packages/4f/a7/aeedb5140afa41fc74c225e9184ab96723a6e873b6ee1c9fede7283456d8/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    "typing-extensions": {
+      "version": "4.16.0",
+      "size": 45571,
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "license": "PSF-2.0",
+      "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
+    }
+  },
+  "profile": {
+    "c3_fpga_linux_cv32a6.yaml": "08d59f5c3c5c7ea080a54546ad6cf9737a0ff7eeb9d602d81dc99913510eb53e",
+    "link.ld": "b7ba2c8ad79953eb2d7ee93fd84ce74c73c24e592993d1ec6b154cb5a0dc69bc",
+    "rvmodel_macros.h": "cf90a25a333884a79cb9d4acc0dca370bd0523ec4b524de6a41048213bef55d0",
+    "sail.json": "111803346d6539c21cd21f28d4147954f9b0690f4446d5664172a8046f4e5c66",
+    "test_config.yaml": "0f7fd909ffdca375e2f8510f06df42f9f2db0f1d5697c7245529acd19bc984be"
+  },
+  "b0": "ffb1fffc78b264c6c0a0676532d89eaa2e8d8918",
+  "members": {
+    "config/cores/cva6/cv32a65x/sail.json": "14e3ba1dc10ea9b3496b348f2bf1d615ec02f086f303af30be7121f46720dd9a",
+    "config/cores/cva6/link.ld": "b7ba2c8ad79953eb2d7ee93fd84ce74c73c24e592993d1ec6b154cb5a0dc69bc",
+    "config/cores/cva6/rvmodel_macros.h": "49a19429cbac6bab4722fb47a37b835b58ba0cb7a31b7b1214fd26969e562885",
+    "framework/src/act/build_plan.py": "703b23972f379335e5976e5b353f2bcd5309e32f26220e2704819a657448fda0",
+    "framework/src/act/config.py": "189b339d897f7e86ec0ef75d15148653688f23f6670181807ed9aeefbb8176e3",
+    "framework/src/act/data/Gemfile.lock": "d3821957ab9a4cebee14bebb0573614b87ef7787a1ec01e870b0090d212de79b",
+    "framework/src/act/parse_test_constraints.py": "2632c94604a20d0107a8fa37fc0bd4ce584e13aba9c4ee1df956b33dc2250caf",
+    "framework/src/act/sig_modify.py": "1051fc5c9044acbce52ecd1bb889f3658e0c2a3069fe2196fd868b64b01da6d5",
+    "framework/src/act/toolchain.py": "86ef9f842ec1abf8555975f9295daa5eeb93ba60025d2b350506525fd72dc39b",
+    "tests/env/c_test.h": "121024adeab9b4d9d8a4d0bfc1c99b1386efb65369a9801cdf1fa0267e926c8b",
+    "tests/env/check_defines.h": "cfb720f95cf133028b42c2834d8c633ff9909bb59d2386d05c6b9916581345cf",
+    "tests/env/derived_config.h": "e842eee627e50df957e80054a27544d6b2073b15283452ea4cf33c379d41604b",
+    "tests/env/encoding.h": "a1047813971b83fcce4b6701b244a0d9552287e53a21774defc1aa96e31820dc",
+    "tests/env/riscv_arch_test.h": "63c2ddc0f887629d313f6613792676ac20233ab01a45b75cbbde347ad1b4ed5f",
+    "tests/env/rvtest_failure_code.h": "897d96d100d93fcb5b0924a9c0bcf8a077e7e79b9ff6320b15f5f9a6fdb5ae26",
+    "tests/env/rvtest_macros.h": "8488ba93d99c0213b9b3ce6a0f149ebda870ef7ce8aa17f4cac6f1beb731ba3f",
+    "tests/env/rvtest_macros_hypervisor.h": "808b3ee1d916b0f6fdcdb5f22e2f4d10e4fc1a9058b8f2c51d73258e5396427f",
+    "tests/env/rvtest_macros_vector.h": "7cf5e8e890de7fe44d6653b2e9d19fb571793cd5060ae8d4fadda3f98cbf1633",
+    "tests/env/rvtest_pmp_macros.h": "fa38a9b79bf703dfb16bcda858dbd7afd2be79b79efd334fe7a0feba2642813b",
+    "tests/env/rvtest_setup.h": "96d5131fb4556191460428d9d150505bb1e546cbbe790196f26f091ea6b2df59",
+    "tests/env/rvtest_trap_handler.h": "8e1ee2428b9efc74d928f1bb72231ceb8559579df0d9652f8e1299388aa4ce1c",
+    "tests/env/sail_macros.h": "6822e11339a42b08f7137e2e93c7ad24d9918b1f1cb807d299bf15968675cf27",
+    "tests/env/signature.h": "d4e7f032695ccd4bfb7dcf92687909aa20d4140e7f4ec7d999b829382f0ccacb",
+    "tests/env/utils.h": "a3d861a14e716df7486aec24c2f113934b1733edf1f1db2c9b2c65ed2017be78",
+    "tests/rv32i/I/I-add-00.S": "6831bc1b0b1fcba604e5c59e94af20aa9e7f30a5d413674534a7e7cd51bd00a3"
+  },
+  "assets": {
+    "sail": {
+      "size": 2572163,
+      "sha256": "ee052f64494a2f5f071afd9c2cb4aa5eaae4ba84753e4f77e442b4f83f2e9469",
+      "url": "https://github.com/riscv/sail-riscv/releases/download/0.13.1/sail-riscv-Linux-x86_64.tar.gz",
+      "version": "0.13.1",
+      "id": 494584045,
+      "license": "BSD-2-Clause and bundled notices"
+    },
+    "gcc": {
+      "size": 554869816,
+      "sha256": "9a4e3bad759a2669b98dbe1af56d09f07a22678d7b5f9259ff813e4a5c2f0a36",
+      "url": "https://github.com/riscv-collab/riscv-gnu-toolchain/releases/download/2026.07.15/riscv64-elf-ubuntu-24.04-gcc.tar.xz",
+      "version": "2026.07.15",
+      "id": 477509957,
+      "license": "GPL-3.0-or-later with component-specific terms (GCC, binutils, newlib)"
+    },
+    "udb": {
+      "size": 68096,
+      "sha256": "1bbca4e06494dc225a30ffc4c55bb2a327f2e9089ee61c2b7cc3ac1287a47ba5",
+      "url": "https://rubygems.org/gems/udb-gen-0.1.15.gem",
+      "version": "0.1.15",
+      "license": "BSD-3-Clause-Clear"
+    },
+    "arch": {
+      "size": 44865212,
+      "sha256": "7556ade2f5feac39177b7939d22e7f2bf0235081e2cdf1bbd9b6bb6b4a81a533",
+      "url": "https://codeload.github.com/riscv/riscv-arch-test/tar.gz/ffb1fffc78b264c6c0a0676532d89eaa2e8d8918",
+      "version": "ffb1fffc78b264c6c0a0676532d89eaa2e8d8918",
+      "license": "Apache-2.0 and configuration-specific SHL-2.1 notices"
+    },
+    "verilator": {
+      "url": "https://codeload.github.com/verilator/verilator/tar.gz/848d926ebd4addacacd294dc84e35d9d4ae8078c",
+      "size": 6347117,
+      "sha256": "0e8e4243a98ca7d806a04b8cb19d5f0ed18a246da8f8f1725a075d5ee2e0964e",
+      "license": "LGPL-3.0-only OR Artistic-2.0",
+      "version": "5.050",
+      "commit": "848d926ebd4addacacd294dc84e35d9d4ae8078c",
+      "license_files": {
+        "LICENSE": "996af0513df21f7496288951c41428a03c174e9e4a9d63665c57d670f845ccb1",
+        "README.rst": "d1a1afc276885fc54dbd965f0ff2cb71a53e56981bbebab95161475b8e22e8f4"
+      }
+    }
+  },
+  "packages": {
+    "libfdt1": {
+      "version": "1.7.0-2build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/d/device-tree-compiler/libfdt1_1.7.0-2build1_amd64.deb",
+      "size": 20128,
+      "sha256": "274d20dfab9d6b216b5de85446a93f6ce5b2cd82c847b8dfdc508577f76eb96a",
+      "depends": "libc6 (>= 2.14)",
+      "license": "usr/share/doc/libfdt1/copyright"
+    },
+    "device-tree-compiler": {
+      "version": "1.7.0-2build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/d/device-tree-compiler/device-tree-compiler_1.7.0-2build1_amd64.deb",
+      "size": 228180,
+      "sha256": "b2c1e8c86f18b6bda26408f92bfb9ec1a1e40bfdc41f1034600ccd68e82d2ed7",
+      "depends": "libc6 (>= 2.34), libfdt1 (>= 1.7.0), libyaml-0-2",
+      "license": "usr/share/doc/device-tree-compiler/copyright"
+    },
+    "libyaml-0-2": {
+      "version": "0.2.5-1build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/liby/libyaml/libyaml-0-2_0.2.5-1build1_amd64.deb",
+      "size": 51492,
+      "sha256": "f5271b120d936dcc7ddf17b9e718df41d55386a6075555d0c634925eaef0b2ac",
+      "depends": "libc6 (>= 2.14)",
+      "license": "usr/share/doc/libyaml-0-2/copyright"
+    },
+    "libboost1.83-dev": {
+      "version": "1.83.0-2.1ubuntu3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost1.83-dev_1.83.0-2.1ubuntu3_amd64.deb",
+      "size": 10746098,
+      "sha256": "747b364a7d578babed9efa4c40446be4ba3470ac5b2c9951b0e3bde3d7bb47d6",
+      "depends": "libstdc++-13-dev",
+      "license": "usr/share/doc/libboost1.83-dev/copyright"
+    },
+    "libboost-regex1.83-dev": {
+      "version": "1.83.0-2.1ubuntu3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost-regex1.83-dev_1.83.0-2.1ubuntu3_amd64.deb",
+      "size": 354716,
+      "sha256": "cb914038aeae603137ca7558c46d794d99eb0cc9e503b21a02d7eead12ff79a0",
+      "depends": "libboost1.83-dev (= 1.83.0-2.1ubuntu3), libboost-regex1.83.0 (= 1.83.0-2.1ubuntu3), libicu-dev",
+      "license": "usr/share/doc/libboost-regex1.83-dev/copyright"
+    },
+    "libboost-regex1.83.0": {
+      "version": "1.83.0-2.1ubuntu3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost-regex1.83.0_1.83.0-2.1ubuntu3_amd64.deb",
+      "size": 339340,
+      "sha256": "4a29fa0349d95cfbc969905d2d46539ce12d13c449e4ba7a4dc7403c70a4831d",
+      "depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 11)",
+      "license": "usr/share/doc/libboost-regex1.83.0/copyright"
+    },
+    "libboost-system1.83-dev": {
+      "version": "1.83.0-2.1ubuntu3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost-system1.83-dev_1.83.0-2.1ubuntu3_amd64.deb",
+      "size": 230994,
+      "sha256": "81aaa1d554d1fac9c99389e3e80accfcf5d4d8b5875fbd30cda2a25d3b538b6f",
+      "depends": "libboost1.83-dev (= 1.83.0-2.1ubuntu3), libboost-system1.83.0 (= 1.83.0-2.1ubuntu3)",
+      "license": "usr/share/doc/libboost-system1.83-dev/copyright"
+    },
+    "libboost-system1.83.0": {
+      "version": "1.83.0-2.1ubuntu3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost-system1.83.0_1.83.0-2.1ubuntu3_amd64.deb",
+      "size": 236078,
+      "sha256": "8a342235990817cf02da4bb36c606030aaf7607201b527990bc792f0c38f1777",
+      "depends": "",
+      "license": "usr/share/doc/libboost-system1.83.0/copyright"
+    },
+    "libfl-dev": {
+      "version": "2.6.4-8.2build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/f/flex/libfl-dev_2.6.4-8.2build1_amd64.deb",
+      "size": 6250,
+      "sha256": "5d3438b7a8bd82c8e5859dbf2fefd7523a204eff8ed5f5736fe732047e938be0",
+      "depends": "flex (= 2.6.4-8.2build1), libfl2 (= 2.6.4-8.2build1)",
+      "license": "usr/share/doc/libfl-dev/copyright"
+    },
+    "libfl2": {
+      "version": "2.6.4-8.2build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/f/flex/libfl2_2.6.4-8.2build1_amd64.deb",
+      "size": 9768,
+      "sha256": "098db71e672ded6e8194eec7132a2ca31dee49022848c7b0f77ce912d99cb445",
+      "depends": "libc6 (>= 2.2.5)",
+      "license": "usr/share/doc/libfl2/copyright"
+    },
+    "libunwind8": {
+      "version": "1.6.2-3build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/libu/libunwind/libunwind8_1.6.2-3build1_amd64.deb",
+      "size": 55198,
+      "sha256": "658977d18976149b75391850ba0ccacaf7bde3201f0284189da50cd634334d17",
+      "depends": "libc6 (>= 2.34), liblzma5 (>= 5.1.1alpha+20110809)",
+      "license": "usr/share/doc/libunwind8/copyright"
+    },
+    "strace": {
+      "version": "6.8-0ubuntu2",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/s/strace/strace_6.8-0ubuntu2_amd64.deb",
+      "size": 584172,
+      "sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "depends": "libc6 (>= 2.38), libunwind8",
+      "license": "usr/share/doc/strace/copyright"
+    }
+  },
+  "udb_source": "2e123f2b94eee82e89544cf7ba3fff4c582f6a493c0ea564272c3496595cca38",
+  "sail_reference": {
+    "sig": "cd140b5a8c270401bb0a35aa114eab6e9b6d4e54d9b2a30a52e5467c92b9d781",
+    "results": "c06023f04897a6da6a26cd927fe071bd021016f84c6261a3d5e719be7112be73"
+  },
+  "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+  "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451"
+}
