@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Cambridge AB OBI60X Candidate
+'on':
+  push:
+    branches:
+      - jchen/ci/stage3-p03-obi60x-smoke
+permissions:
+  contents: read
+concurrency:
+  group: cambridge-ab-only-obi60x
+  cancel-in-progress: false
+jobs:
+  control:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'AlexChenIC/cva6' &&
+      github.repository_id == '1128911372' &&
+      github.ref == 'refs/heads/jchen/ci/stage3-p03-obi60x-smoke' &&
+      github.event.after == github.sha &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - name: Fetch the single candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          submodules: false
+          persist-credentials: false
+          clean: false
+          lfs: false
+      - name: Build once and compare C1 C2 C3 with their original outcomes
+        shell: bash
+        timeout-minutes: 36
+        env:
+          AB_RUNNER: ${{ runner.environment }}
+          AB_WORKFLOW: ${{ github.workflow_ref }}
+          AB_LAUNCHER: ${{ github.workflow_sha }}
+          AB_AFTER: ${{ github.event.after }}
+          AB_BEFORE: ${{ github.event.before }}
+          AB_CREATED: ${{ github.event.created }}
+        run: |
+          umask 077
+          exec /usr/bin/python3 -ISB .github/obi60x/runner.py >/dev/null 2>&1
+      - name: Retain the reduced control receipt
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        timeout-minutes: 2
+        with:
+          name: ab-obi60x-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ab-obi60x-public/result.json
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
