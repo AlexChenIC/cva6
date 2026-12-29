@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "79698cc9ec38603bcd34ea78c46e9e00e7d1dd20"
-PREVIOUS_TREE = "acdf2135f8a63a42da9bf62d7a376ccd5d0321b5"
+PREVIOUS = "ac36fe551ba37acd649d8ea2ce1b1cc059af26fa"
+PREVIOUS_TREE = "0f9e1a8d694f6ef211c7b44d9c55f3b38107d7cf"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'a6597e010b13efbcf8dcbcada307d1ff0eee5046150f7df91ff1dc91d9ebe021')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '7c2cd29bc6be1cb366c36b6038278bbbc4cef14a4b730a656620c1d9c7103b00')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -785,7 +785,38 @@ def compare_repo(path, body):
     return dict(id=number, metadata_sha256=digest(body), approved_by_observation=False)
 
 
-def repository_identity(path,number,deadline):
+# Fixed classification only. No response text, addresses, headers, or
+# credentials leave the process. This cannot authorize an identity.
+META_FLAGS = frozenset("""
+ok redirect auth refused absent limited server other location encoding
+retry_hint exhausted
+""".split())
+
+
+def metadata_view(x):
+    if (type(x) is not dict or set(x) != META_FLAGS or
+            not all(type(k) is str and type(v) is int and v in (0, 1)
+                    for k, v in x.items()) or
+            sum(x[k] for k in ("ok", "redirect", "auth", "refused", "absent",
+                               "limited", "server", "other")) != 1):
+        return {"incomplete": 1}
+    return dict(x)
+
+
+def metadata_failure(res):
+    flags = dict.fromkeys(META_FLAGS, 0)
+    status = res.status
+    category = {200: "ok", 401: "auth", 403: "refused", 404: "absent", 429: "limited"}
+    flags[category.get(status, "redirect" if 300 <= status < 400 else
+                       "server" if 500 <= status < 600 else "other")] = 1
+    flags["location"] = int(res.getheader("Location") is not None)
+    flags["encoding"] = int(res.getheader("Content-Encoding") not in (None, "identity"))
+    flags["retry_hint"] = int(res.getheader("Retry-After") is not None)
+    flags["exhausted"] = int(res.getheader("X-RateLimit-Remaining") == "0")
+    return metadata_view(flags)
+
+
+def repository_identity(path,number,deadline,doc):
     # Three fixed public repository metadata records only. No redirect, token,
     # URL substitution, retry, recursive HTTP object reader or archive fallback.
     import http.client
@@ -796,8 +827,15 @@ def repository_identity(path,number,deadline):
         conn.request("GET","/repositories/"+str(number),
                      headers={"User-Agent":"AB-cva6-obi-dependencies","Accept-Encoding":"identity"})
         with conn.getresponse() as res:
-            need(res.status==200 and res.getheader("Location") is None and
-                 res.getheader("Content-Encoding") in (None,"identity"), "metadata_endpoint")
+            try:
+                need(res.status==200 and res.getheader("Location") is None and
+                     res.getheader("Content-Encoding") in (None,"identity"), "metadata_endpoint")
+            except ValueError:
+                try:
+                    doc["metadata_failure"] = metadata_failure(res)
+                except Exception:
+                    doc["metadata_failure"] = {"incomplete": 1}
+                raise
             fields=res.headers.get_all("Content-Length",[])
             need(not fields or len(fields)==1 and fields[0].isdecimal() and
                  0<int(fields[0])<=131072 and not res.chunked, "metadata_length")
@@ -2027,7 +2065,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=12" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=13" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2066,7 +2104,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "95bc092116a8bcb9aa8826baa4b32ef6de3bb2f9", "bender_preimage")
+             "96348f12094b7c73371c927d37c4d91d9d486fb4", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2107,7 +2145,7 @@ class Candidate:
             need(entries[owner+"url"]==v["url"], "declared_url")
             doc["dependency_index"]=paths.index(k)
             number,transport = route_spec(k,entries[owner+"url"],v)
-            identity = (repository_identity(k,number,self.stop_at) if number is not None
+            identity = (repository_identity(k,number,self.stop_at,doc) if number is not None
                         else dict(id=None,direct=True))
             doc.setdefault("repository_identity",{})[k]=identity
             self.repo(b/k, transport, v["head"], v["tree"])
@@ -2513,6 +2551,8 @@ def project(doc):
                  "image_drift","image_os","abi","host","lock_sha256","inherited_seccomp",
                  "rtlib_absent_path_sha256","difference","materials","capability")
     result = {k:v for k,v in doc.items() if k not in ("tools","steps","cases")}
+    if "metadata_failure" in doc:
+        result["metadata_failure"] = metadata_view(doc["metadata_failure"])
     result["steps"] = [{k:v for k,v in step.items() if k in
         ("rc","argv","output","captured","seconds","writers_stopped","diagnostic",
          "diagnostic_sha256","probe_source","line","adopted","reaped_zero",
