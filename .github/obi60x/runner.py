@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 1900
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "2e9345f15c8d1057c4a3b1db06cbd7853cb413ba"
-PREVIOUS_TREE = "3f58311520764d209ea23c5333317f7feb5a6c1e"
+PREVIOUS = "3de7106c1bbe0a5ff51f54c6d27fb7dd460289c2"
+PREVIOUS_TREE = "92102b0e9cd85928cf4bb73cc6dda6aebdaf0266"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '56e0581d791529f0aa25bf9f5f74577d82772245e95c9bef7e3b6bef3fe75bff')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '3c22bdcc38def4de1fbb637dd91ad1bd9f2c7c65dd119f230d94e552b74446f9')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -162,7 +162,8 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    paths = (BENDER, WF, LOCK_PATH, ".github/obi60x/runner.py")
+    paths = (BENDER, WF, LOCK_PATH, ".github/obi60x/runner.py",
+             "verif/tb/obi_probe/n_taps.sv")
     need(rows == ["M\t"+path for path in sorted(paths)], "delta")
 
 
@@ -1611,7 +1612,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=6" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=7" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1650,7 +1651,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "fc09e0647a3e74c8e303a976fe29a70f6ac22d0f", "bender_preimage")
+             "91df672e6ca88caa26df219ee6ae28f8c68b27a7", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")

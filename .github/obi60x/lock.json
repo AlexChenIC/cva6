@@ -797,12 +797,12 @@
     "verif/tb/obi_probe/cva6_obi_probe_port.sv": "cce848439c4aa4f51690a197c68d029b86b12299e40dfe4d4b35a0031200ab43",
     "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "32cbee00cc1d7ffd5f11d23aed820a7811f3e2dbad60c26faa479605e28ae512",
     "verif/tb/obi_probe/n_observe.svh": "f6d6c5fa8ef17d196979c532b3ee3122019a2131b595e58346231c6e150fa00d",
-    "verif/tb/obi_probe/n_taps.sv": "05147e1d9711f44529b85becbdc16c43b9c7120f519e33ee8d4b57a1966721e4",
+    "verif/tb/obi_probe/n_taps.sv": "1aba9e3867746377c6322a318122f5b5116b6ae94fd64edbeec89a3c2d8dd56e",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S": "3c30feaa15c12f90ba991b7bb28d161d26716986c9851d0bddb9f6d5f8328975",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b"
   },
-  "combined": "5e04a142495ab8be0dd5a8fc567c18136321ed6a99aff151eeb691580b3b3e20",
-  "workflow": "6fcadf8d98f8327364222cc7d644fbd9b1ac1225a53fd4df30a95cfbaaf1fde2",
+  "combined": "aa55a6726a460d7f71146c957ba4a5f6dfd9c59288ad03bcbba690ff6baccd08",
+  "workflow": "24d9f6ea91ed890e330ccca54a3f2b7a504ea5edb51e0555b42a57f0d753769b",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -1467,14 +1467,14 @@
   "ci_sources": {
     ".github/obi60x/evidence.py": "2b4e63d97527d09f8b05b32f5c9dccb8e657356bac14a50d403b47f12f45c038",
     ".github/obi60x/test_evidence.py": "61c23037dfecc066eaf6b785327d208d623eb3cd091b04b6a309b4df1340f711",
-    ".github/obi60x/runner.py": "271fafee65cec2917cefb35024f74193f25039a7d4ee176f0e12937a15204233"
+    ".github/obi60x/runner.py": "84697adbdcfcb3b2aca1efef210174fb7aaf6e4a7b7f8ab02b281c04bfc59353"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "56e0581d791529f0aa25bf9f5f74577d82772245e95c9bef7e3b6bef3fe75bff"
+    "after": "3c22bdcc38def4de1fbb637dd91ad1bd9f2c7c65dd119f230d94e552b74446f9"
   },
   "experimental": {
     "reference_image_only": true,

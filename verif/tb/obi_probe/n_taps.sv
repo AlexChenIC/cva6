@@ -142,7 +142,7 @@ bind cva6_pipeline r_dispatch i_r_dispatch (
     .tid(issue_stage_i.i_scoreboard.issue_instr_o[0].trans_id),
     .st_commit(lsu_commit_commit_ex), .st_tid(lsu_commit_trans_id),
     .width($bits(issue_stage_i.i_scoreboard.issue_instr_o[0].trans_id)),
-    .depth(CVA6Cfg.NrScoreboardEntries)
+    .depth(CVA6Cfg.NR_SB_ENTRIES)
 );
 `undef N_CLOCK
 `endif
