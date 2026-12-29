@@ -105,8 +105,9 @@ jobs:
           def verify_root(head, *, before_checkout=False):
               cur = head
               if os.environ["GITHUB_EVENT_NAME"]=="push":
-                  # AG only. The new tip and its tree come from the actual checked-out event.
+                  # AI6 only. The new tip and its tree come from the actual checked-out event.
                   chain = (
+                      ("41183005e3b69faecf3efa3c68e81a89d888ffa5","4058cbd2ca744678840890ae07f1df0b164c307c"),
                       ("059c1fa3b7df232c955c50d183e1e96e356a82f7","8386080521aa44a8ca27733bc8a660aacb5cd667"),
                       ("b7437a0c18a45f077bb8b92e090b80f1a370628a","6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"),
                       ("ceab6b4c70bafdf97bfe182cf0345f7130bd6b48","0277080c7bf9d04d4dc2ff44669d6e65b280c518"),
@@ -121,7 +122,7 @@ jobs:
                   need(event["ref"]==P["ref"] and event["after"]==head and event["before"]==chain[0][0])
                   need(all(event[key] is False for key in ("created","deleted","forced")))
                   if before_checkout:
-                      return 6
+                      return 7
                   need(head==rev(root,"HEAD"))
                   tree=rev(root,"HEAD^{tree}")
                   need(re.fullmatch("[0-9a-f]{40}",tree))

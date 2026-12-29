@@ -14,7 +14,7 @@
   },
   "workflow_name": "Cambridge AB ACT4 FPGA32 Candidate",
   "side_file": ".github/workflows/bender-up-to-date.yml",
-  "side": "6c4be0d6ff8dc3510dee50f2d028c6ca4bf4cddaf44948ecd23c0f8217c46d56",
+  "side": "2f6102420bc1ef2b3b0135949bfd107b7b89dd79e70a10dbb42ceaab5d4455d5",
   "c3": {
     "cook.py": "930078483cf33699a7139020baf7717671819996d3d86249d6171bd5fc111cfc",
     "flows/recipes/git_dependencies.py": "f7c14fba49480b9d580bc73906bfc7d2f409d9e7e523797b71b64e3fea6ca811",
@@ -412,7 +412,7 @@
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
   "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-  "workflow_sha256": "bde093ad2b40e0763634ca2491b20f66c3628151c5d0c0e00939ce1e89539de7",
+  "workflow_sha256": "45e952400cb05c78def4dcdca0afede782647362b20866273747572678ef5cb0",
   "cmake": {
     "packages": {
       "cmake": {
@@ -1304,5 +1304,37 @@
     "module_tree": "1dcfcf18fa64c0b85e9e70b252d7ce7fb4352248009620d59989195d09dc42b6",
     "spike": "63f9f003b6d7b14edc4b78254e4182b07c85091977d80c1c3853c1264e1ea822",
     "yaml": "d0c3194e276f87e99af788a641c4c7c39f1c831b3139e9178d1e789103bb70fb"
-  }
+  },
+  "engineering": {
+    "snapshot": "20261129T000000Z",
+    "suite": "noble-updates",
+    "arch": "amd64",
+    "fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+    "release": "9cbda1d9f46930f08664421bf29ef4b9fa79fed0e6db6fe46c4ab4b067e6b322",
+    "payload": "5cfe17dbfa68de7bc6235e5eb31a3b00feea745c4328cabd7310b9aafeeb766f",
+    "index": "9e6336a8322f908dbeddcd2de57f19d22756fb11f161458f04204914ba85e6ff",
+    "archives": {
+      "gcc-14-base": {
+        "bytes": 51014,
+        "sha256": "b95c172411a7fdae70307cf33a9f5320ba5e056b556454543dd5b679d5ce1c4f"
+      },
+      "libc6": {
+        "bytes": 3264258,
+        "sha256": "d821b41fc59cb4978ecd53bc83e5c964ac15d305c8d2ac4c8a35aebe55010fb9"
+      },
+      "libgcc-s1": {
+        "bytes": 78392,
+        "sha256": "aa7fadbe33b78bcf99885318040601c550c208929565b179891d9a3cc2aa68cd"
+      },
+      "libstdc++6": {
+        "bytes": 792064,
+        "sha256": "a51f8de7829211db961a31f02158058ad1a95f92ac6d0a5dff6350e2821c54c0"
+      },
+      "procps": {
+        "bytes": 707170,
+        "sha256": "08d7baeff0285804178a8ed99b49514f210d38881bd118157cd9e222646c17a5"
+      }
+    }
+  },
+  "engineering_source": "cdc65bb576c16fd0058c23491ada627d4b716225ca0316ae4c548c1662633c73"
 }

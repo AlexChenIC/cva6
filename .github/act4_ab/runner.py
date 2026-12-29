@@ -22,8 +22,10 @@ import simulate
 from publish import project, reason
 
 
-PREVIOUS="059c1fa3b7df232c955c50d183e1e96e356a82f7"
-PREVIOUS_TREE="8386080521aa44a8ca27733bc8a660aacb5cd667"
+PREVIOUS="41183005e3b69faecf3efa3c68e81a89d888ffa5"
+PREVIOUS_TREE="4058cbd2ca744678840890ae07f1df0b164c307c"
+AF="059c1fa3b7df232c955c50d183e1e96e356a82f7"
+AF_TREE="8386080521aa44a8ca27733bc8a660aacb5cd667"
 AE="b7437a0c18a45f077bb8b92e090b80f1a370628a"
 AE_TREE="6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"
 AD="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
@@ -69,6 +71,7 @@ class Job:
         self.record={"inputs":self.inputs, "tools":self.tools,"commands":self.calls}
         self.lock=parse(read(CODE/"lock.json"))
         self.clock=0
+        self.engineering_only=True
 
     def call(self, step, args, timeout, cwd=None, expected=0):
         self.step=step
@@ -129,7 +132,8 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="fc5d864f0c65c84b8ceafe661ebcac55aa26e618242bec4f29aa1ca2e193034a"
+        check(digest(read(CODE/"lock.json"))=="a9b59f6e0e16f12710d3054ee4e5563378384208050239564ca49c3f52c211a4"
+              and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
               and os.environ["JOB_REF"]==t["identity"]["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke"
@@ -141,13 +145,15 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AE],[AE,AD],
+        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AF],[AF,AE],[AE,AD],
                                            [AD,ORIGINAL],[ORIGINAL,BASE]]
+              and self.git(root,"rev-parse",AF+"^{tree}").strip()==AF_TREE
               and self.git(root,"rev-parse",AD+"^{tree}").strip()==AD_TREE
               and self.git(root,"rev-parse",ORIGINAL+"^{tree}").strip()==ORIGINAL_TREE
               and self.git(root,"rev-parse",AE+"^{tree}").strip()==AE_TREE
               and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
-        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AE),
+        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AF),
+                                  (AF,AF_TREE,AE),
                                   (AE,AE_TREE,AD),
                                   (AD,AD_TREE,ORIGINAL),(ORIGINAL,ORIGINAL_TREE,BASE)):
             headers=self.git(root,"cat-file","commit",child).split("\n\n",1)[0].splitlines()
@@ -155,13 +161,13 @@ class Job:
                   and [x for x in headers if x.startswith("tree ")]==["tree "+want],"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={t["identity"]["workflow"],t["side_file"]}|{".github/act4_ab/"+n for n in
-               ("supply.py","runner.py","publish.py","test_ab.py","lock.json")}
+               ("supply.py","runner.py","publish.py","engineering.py","test_ab.py","lock.json")}
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}
         permitted.update(".github/act4_ab/"+n for n in
           ("runner.py","checks.py","supply.py","profile_emit.py","profile_recipe.json","build_add.py",
-           "publish.py","simulate.py","lock.json","README.md","test_ab.py"))
+           "publish.py","simulate.py","engineering.py","lock.json","README.md","test_ab.py"))
         check(set(changed)==permitted and len(changed)==len(permitted),"change-scope")
         for path,fp in {**t["c3"],t["side_file"]:t["side"]}.items():
             check(digest(read(root/path))==fp, "base-files")

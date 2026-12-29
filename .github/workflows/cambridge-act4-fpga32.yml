@@ -12,7 +12,7 @@ jobs:
   add:
     name: ACT4 I-add on FPGA32 AXI
     runs-on: ubuntu-24.04
-    timeout-minutes: 39
+    timeout-minutes: 37
     steps:
       - name: Require this fork and its one dedicated first push attempt
         shell: bash
@@ -34,14 +34,14 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == 059c1fa3b7df232c955c50d183e1e96e356a82f7 ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == 41183005e3b69faecf3efa3c68e81a89d888ffa5 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 6
+          fetch-depth: 7
           fetch-tags: false
           persist-credentials: false
           submodules: false
@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 059c1fa3b7df232c955c50d183e1e96e356a82f7" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 8386080521aa44a8ca27733bc8a660aacb5cd667 ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 41183005e3b69faecf3efa3c68e81a89d888ffa5" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 4058cbd2ca744678840890ae07f1df0b164c307c ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"
@@ -77,7 +77,8 @@ jobs:
           env -i PATH=/usr/bin:/bin LANG=C.UTF-8 AB_TEMP="$RUNNER_TEMP" OUTCOME="$OUTCOME" \
             JOB_SHA="$GITHUB_SHA" JOB_TREE="$(git rev-parse 'HEAD^{tree}')" JOB_ID="$GITHUB_RUN_ID" \
             /usr/bin/python3 -ISB .github/act4_ab/publish.py
-          echo "### ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "### ENGINEERING_ONLY (no release credit) ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3 -ISB -c 'import json,sys; v=json.load(open(sys.argv[1])); print("Native",v["native"],"· official phases",len(v["bound"]),"· DUT",v["dut"])' "$RUNNER_TEMP/ab04-public/proof.json" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" == success ]]; then
             echo 'I-add PASS. Canary FAIL (expected). One original, one diagnostic.' >> "$GITHUB_STEP_SUMMARY"
           else

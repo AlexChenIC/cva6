@@ -430,7 +430,13 @@ def _at(root,relative,*,recheck=False):
         def folder(name,level,fd=None):
             handle=os.open(name,flags,dir_fd=fd)
             stack.callback(os.close,handle)
-            _root_owned(os.fstat(handle),level,point+"opened")
+            info=os.fstat(handle)
+            try:
+                _root_owned(info,level,point+"opened")
+            except Reject as err:
+                if level=="doc-root":
+                    err.observed=_stamp(info)
+                raise
             return handle
         top=folder(root,"doc-root" if root==DOCROOT else "abi-root")
         parent=top
@@ -509,7 +515,7 @@ def _installed(ctx):
     return host
 
 
-def _observe(root,relative,previous,owners,*,key=None,modes=None):
+def _observe(root,relative,previous,owners,*,key=None,modes=None,denied_roots=None):
     try:
         item=_host_data(root,relative)
         if owners is not None:
@@ -526,6 +532,8 @@ def _observe(root,relative,previous,owners,*,key=None,modes=None):
         if str(err)=="mode" and modes is not None:
             check(key in HOST_KEYS and key not in modes and hasattr(err,"detail"),"abi-internal")
             modes[key]=err.detail
+            if denied_roots is not None and hasattr(err,"observed"):
+                denied_roots.append(err.observed)
         return str(err),None
     except FileNotFoundError:
         return "missing",None
@@ -560,11 +568,12 @@ def host_evidence(ctx,spec,phase):
     checks={}
     snapshots={}
     modes={}
+    denied_roots=[]
     prev={} if phase=="early" else ctx.host_snapshot
     for name in CM_HOST:
         key="notice-"+name
         checks[key],snapshots[key]=_observe(DOCROOT,Path(name)/"copyright",prev.get(key),None,
-                                              key=key,modes=modes)
+                                              key=key,modes=modes,denied_roots=denied_roots)
     for soname,(pkg,label) in ABI.items():
         key="abi-"+label
         checks[key],snapshots[key]=_observe(ABIROOT,Path(soname),prev.get(key),owned[pkg],
@@ -576,12 +585,30 @@ def host_evidence(ctx,spec,phase):
                versions=digest(json.dumps(versions,sort_keys=True).encode()),
                verified={k:s[1] for k,s in snapshots.items() if s is not None})
     history.append(event)
-    for key in HOST_KEYS:
-        check(checks[key]=="ok","abi-"+checks[key])
+    # Record every native observation first. Do not treat notice rejection as native success.
+    import engineering
+    official_docs=None
+    try:
+        for key in HOST_KEYS:
+            check(checks[key]=="ok","abi-"+checks[key])
+    except Reject as err:
+        if not (getattr(ctx,"engineering_only",False) and str(err)=="abi-mode"
+                and engineering.eligible(event) and engineering.eligible(history[0])):
+            raise
+        ctx.step="eng-status"
+        check(len(ctx.record.get("bound",[]))==len(history)-1,"eng-order")
+        check(len(denied_roots)==4 and len(set(denied_roots))==1 and
+              getattr(ctx,"denied_root",denied_roots[0])==denied_roots[0],"eng-drift")
+        ctx.denied_root=denied_roots[0]
+        official_docs=engineering.bind(ctx,versions,snapshots,ABI,phase)
+        ctx.step="host-files"
+    else:
+        check(not ctx.record.get("bound"),"eng-drift")
     if phase=="early":
         ctx.host_versions=versions
         ctx.host_snapshot=snapshots
-        ctx.record["deb_licenses"]={"host-"+k:snapshots["notice-"+k][1] for k in CM_HOST}
+        ctx.record["deb_licenses"]={"host-"+k:(official_docs[k] if official_docs is not None else
+                                                snapshots["notice-"+k][1]) for k in CM_HOST}
         ctx.cm_system={n:(snapshots["abi-"+label][0],snapshots["abi-"+label][1],versions[pkg])
                        for n,(pkg,label) in ABI.items()}
 

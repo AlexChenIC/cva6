@@ -184,7 +184,7 @@ def test():
         refuse("root-"+key,validate,{**good,key:bad})
     for key in ("header","signature","results","profile","source","model","selfcheck","control"):
         refuse("hash-"+key,validate,{**good,"hashes":{**good["hashes"],key:"a"*64}})
-    fail={**good,"cases":[],"status":"INCOMPLETE","stage":"host","error":"timeout","cause":"timeout","tools":{}}
+    fail={**good,"cases":[],"status":"INCOMPLETE","dut":"NOT_RUN","stage":"host","error":"timeout","cause":"timeout","tools":{}}
     p.validate(fail,lock,"a"*40,"b"*40,"345",False)
     refuse("incomplete",validate,fail)
     assert p.reason(c.Reject("nonzero-exit"))=="tool-exit"
@@ -327,7 +327,7 @@ def copy_tests():
         denied("ordinary-empty","unsafe-file",c.read,lib/"demo/py.typed")
 
     lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
-    fail={**fixture(lock),"status":"INCOMPLETE","cases":[],"stage":"cross","error":"rejected","tools":{}}
+    fail={**fixture(lock),"status":"INCOMPLETE","dut":"NOT_RUN","cases":[],"stage":"cross","error":"rejected","tools":{}}
     for code in ("tool-copy-source","tool-copy-write","tool-copy-readback","archive-link-size",
                  "tool-link","unsafe-file","tool-drift"):
         for step in ("input-gcc","version-pre-gcc","version-gcc","version-post-gcc"):
@@ -576,7 +576,7 @@ def host_tests():
     good=fixture(lock)
     validate=lambda d:p.validate(d,lock,"a"*40,"b"*40,"345",True)
     validate(good)
-    fail={**good,"host_checks":guest.record["host_checks"],"cases":[],"status":"INCOMPLETE",
+    fail={**good,"native":"REJECTED","host_checks":guest.record["host_checks"],"cases":[],"status":"INCOMPLETE","dut":"NOT_RUN",
           "step":"host-files","stage":"host","cause":"abi-empty","error":"rejected","cmake":None}
     p.validate(fail,lock,"a"*40,"b"*40,"345",False)
     for tag in supply.HOST_REASONS:
@@ -756,9 +756,63 @@ def mode_tests():
                                 confirmed_no_download=True,model_executed=False)))
 
 
+
+def engineering_tests():
+    import copy
+    import engineering as e
+    lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
+    good=fixture(lock)
+    good.update(native="REJECTED")
+    for row in good["host_checks"]:
+        for name in supply.CM_HOST:
+            k="notice-"+name
+            row["checks"][k]="mode"
+            row["modes"][k]=dict(e.REJECTION)
+            del row["verified"][k]
+        assert e.eligible(row)
+        good["bound"].append(dict(phase=row["phase"],pin=e.fp(lock["engineering"]),
+            authority="a"*64,packages="b"*64,archives=5,shared=2,
+            licenses=dict.fromkeys(supply.CM_HOST,"c"*64),abi=dict(row["verified"])))
+    def validate(d):
+        p.validate(d,lock,"a"*40,"b"*40,"345",True)
+    validate(good)
+    rejected=[]
+    for k in ("native","scope","credit","empty","drift","bits","location","point",
+              "one","one-abi","coexist","license","authority","alias","count","dut"):
+        d=copy.deepcopy(good)
+        row=d["host_checks"][0]
+        ev=d["bound"][0]
+        key="notice-libc6"
+        if k=="native": d["native"]="VERIFIED"
+        if k=="scope": d["scope"]="RELEASE"
+        if k=="credit": d["release_credit"]=True
+        if k=="empty": d["bound"].clear()
+        if k=="drift": d["bound"][-1]["authority"]="d"*64
+        if k=="bits": row["modes"][key]["bits"]=["group-write"]
+        if k=="location": row["modes"][key]["level"]="leaf"
+        if k=="point": row["modes"][key]["point"]="recheck-opened"
+        if k=="one": row["checks"][key]="ok"
+        if k=="one-abi": ev["abi"]["abi-c"]="a"*64
+        if k=="coexist": row["checks"]["abi-c"]="link"
+        if k=="license": del ev["licenses"]["procps"]
+        if k=="authority": ev["authority"]="/untrusted"
+        if k=="alias": ev["licenses"]["libgcc-s1"]="a"*64
+        if k=="count": ev["archives"]=4
+        if k=="dut": d["dut"]="NOT_RUN"
+        try:
+            validate(d)
+        except c.Reject as ex:
+            rejected.append([k,str(ex)])
+        else:
+            raise AssertionError(k)
+    print(c.json.dumps({"mode":"local-synthetic-AI6","refused":rejected,
+                        "native":"REJECTED","release_credit":False,"model_executed":False}))
+
+
 if __name__=="__main__":
     test()
     copy_tests()
     cmake_tests()
     host_tests()
     mode_tests()
+    engineering_tests()
