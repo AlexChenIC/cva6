@@ -76,6 +76,9 @@ def fixture(lock):
           "sail_reference":{"signature":c.SIG,"results":c.RESULTS,"output":fp(28),"words":15408},
           "cases":[mock_case(i,sha,tree) for i in (0,1)],"git_tree":dict.fromkeys(range(12),"d"*40)}
     tools={k:{"file":fp(7),"version":fp(12)} for k in p.TOOLS}
+    rec["host_checks"]=[dict(phase=phase,checks=dict.fromkeys(supply.HOST_KEYS,"ok"),
+                             versions=fp(12),verified=dict.fromkeys(supply.HOST_KEYS,fp(8)))
+                        for phase in supply.HOST_PHASES]
     rec["workflow"]=lock["workflow_sha256"]
     rec["lock"]=c.digest(c.read(Path(__file__).resolve().parent/"lock.json"))
     rec["cmake"]={"version":supply.CM_VERSION,"modules":lock["cmake"]["module_tree"],"archive":fp(50),
@@ -405,7 +408,9 @@ def cmake_tests():
         supply.write_once(root/"usr/share/cmake-3.28/Modules/CMake.cmake",b"modified")
         denied("missing-modules","cmake-modules",supply._module_check,root,spec)
         denied("bad-exe","cmake-binary",supply._private_bytes,root,spec["executable"],"cmake-binary")
-        with supply._cmake_environment(ctx,root),patch.object(supply,"_host_data",return_value=c.digest(sample)):
+        ctx.host_versions=dict.fromkeys(supply.CM_HOST,"version")
+        ctx.host_snapshot={"abi-"+supply.ABI[n][1]:v[:2] for n,v in ctx.cm_system.items()}
+        with supply._cmake_environment(ctx,root):
             cmd,files=supply._cmake_paths(ctx,root,fake)
             assert cmd==binary and len(files)==47 and ctx.env["NUM_JOBS"]=="3"
             for key in ("PATH","LD_LIBRARY_PATH","CXX","CC"):
@@ -461,7 +466,142 @@ def cmake_tests():
                        "fake_maps":47,"restored":True,"executed":False}))
 
 
+def host_tests():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
+    spec=lock["cmake"]
+    rejected_af=[]
+    def denied(name,code,fn,*args):
+        try:
+            fn(*args)
+        except c.Reject as ex:
+            assert str(ex)==code,(name,str(ex))
+            rejected_af.append(name)
+        else:
+            raise AssertionError(name)
+    def attrs(mode,uid=0,size=8):
+        return SimpleNamespace(st_uid=uid,st_mode=stat.S_IFREG|mode,st_size=size)
+    supply._leaf(attrs(0o644))
+    for label,field,expected in [("nonroot",attrs(0o644,42),"owner"),("group",attrs(0o664),"mode"),
+            ("world",attrs(0o646),"mode"),("setuid",attrs(0o4644),"mode"),
+            ("setgid",attrs(0o2644),"mode"),("oversize",attrs(0o644,size=(64<<20)+1),"oversize")]:
+        denied(label,expected,supply._leaf,field)
+    before=(1,2,0,0,0o644,5,1,7,8)
+    for i in range(len(before)):
+        after=list(before)
+        after[i]+=1
+        denied("change-"+str(i),"object" if i<2 else "changed",supply._same,before,tuple(after))
+
+    class Guest:
+        def __init__(self):
+            self.record={}
+            self.version="10"
+            self.omit=None
+            self.owner=True
+            self.steps=[]
+        def call(self,step,args,seconds):
+            self.step=step
+            self.steps.append(step)
+            if step=="cmake-host":
+                return "\n".join(f"{k}|amd64|{self.version}|installed" for k in supply.CM_HOST if k!=self.omit)
+            if step=="cmake-owners":
+                return "\n".join(str(abi/k) for k,(pkg,_) in supply.ABI.items()
+                                 if pkg==args[-1] and self.owner)
+            assert step=="cmake-compare"
+            return ""
+    original=supply._root_owned
+    def owned(st):
+        # The local test directory is owned by this test process.
+        assert st.st_uid==os.getuid()
+        original(SimpleNamespace(st_mode=st.st_mode,st_uid=0))
+    with TemporaryDirectory() as tmp:
+        base=Path(tmp).resolve()
+        docs=base/"docs"
+        abi=base/"abi"
+        abi.mkdir()
+        for k in supply.CM_HOST:
+            supply.write_once(docs/k/"copyright",b"license\n")
+        for k in supply.ABI:
+            supply.write_once(abi/k,b"library\n")
+        with patch.object(supply,"DOCROOT",docs),patch.object(supply,"ABIROOT",abi),\
+             patch.object(supply,"_root_owned",owned):
+            (docs/"alias").symlink_to("libc6")
+            (docs/"escape").symlink_to("../abi")
+            (docs/"cycle").symlink_to("cycle")
+            (docs/"bad").touch()
+            (docs/"absolute").symlink_to(base/"abi")
+            (docs/"broken").symlink_to("absent")
+            assert supply._host_data(docs,Path("alias/copyright"))[0]==docs/"libc6/copyright"
+            for rel,reason in (("bad","empty"),("absent","missing"),("cycle","link"),
+                     ("broken","missing"),("escape","boundary"),("absolute","boundary"),
+                     ("libc6","type"),("bad/leaf","directory")):
+                assert supply._observe(docs,Path(rel),None,None)==(reason,None)
+                rejected_af.append(rel)
+            guest=Guest()
+            supply.host_evidence(guest,spec,"early")
+            for phase in supply.HOST_PHASES[1:]:
+                supply.host_evidence(guest,spec,phase)
+            assert len(guest.cm_system)==6 and len(guest.record["deb_licenses"])==4
+            denied("repeat","abi-order",supply.host_evidence,guest,spec,"installed")
+            guest=Guest()
+            guest.omit="procps"
+            denied("absent-pkg","abi-package",supply.host_evidence,guest,spec,"early")
+            guest.omit=None
+            guest.version="!"
+            denied("bad-version","abi-version",supply.host_evidence,guest,spec,"early")
+            guest=Guest()
+            guest.owner=False
+            denied("ownership","abi-package",supply.host_evidence,guest,spec,"early")
+            guest=Guest()
+            supply.host_evidence(guest,spec,"early")
+            guest.version="12"
+            denied("version-drift","abi-version",supply.host_evidence,guest,spec,"probe")
+            guest=Guest()
+            supply.host_evidence(guest,spec,"early")
+            target=abi/"libc.so.6"
+            target.rename(abi/"former")
+            supply.write_once(target,b"library\n")
+            denied("replaced-ABI","abi-object",supply.host_evidence,guest,spec,"probe")
+            guest=Guest()
+            supply.host_evidence(guest,spec,"early")
+            target.write_bytes(b"edited")
+            denied("in-place-ABI","abi-changed",supply.host_evidence,guest,spec,"probe")
+            guest=Guest()
+            (docs/"libc6/copyright").write_bytes(b"")
+            denied("zero-first","abi-empty",supply.host_evidence,guest,spec,"early")
+            codes=guest.record["host_checks"][0]["checks"]
+            assert codes["notice-libc6"]=="empty" and list(codes.values()).count("ok")==9
+    good=fixture(lock)
+    validate=lambda d:p.validate(d,lock,"a"*40,"b"*40,"345",True)
+    validate(good)
+    fail={**good,"host_checks":guest.record["host_checks"],"cases":[],"status":"INCOMPLETE",
+          "step":"host-files","stage":"host","cause":"abi-empty","error":"rejected","cmake":None}
+    p.validate(fail,lock,"a"*40,"b"*40,"345",False)
+    for tag in supply.HOST_REASONS:
+        assert p.reason(c.Reject("abi-"+tag))=="abi-"+tag
+    for key in ("checks","verified","versions","phase"):
+        bad=copy.deepcopy(good)
+        bad["host_checks"][0][key]="untrusted"
+        try:
+            validate(bad)
+        except c.Reject:
+            rejected_af.append("bad-"+key)
+        else:
+            raise AssertionError(key)
+    denied("none-on-success","proof-host-count",validate,{**good,"host_checks":[]})
+    denied("incomplete-on-success","proof-host-count",validate,{**good,"host_checks":fail["host_checks"]})
+    bad=copy.deepcopy(good)
+    bad["host_checks"][-1]["verified"]["abi-c"]="9"*64
+    denied("late-drift","proof-host-drift",validate,bad)
+    denied("wrong-cause","proof-host-result",p.validate,{**fail,"cause":"abi-type"},
+           lock,"a"*40,"b"*40,"345",False)
+    print(c.json.dumps({"mode":"local-synthetic-AF","refused":rejected_af,"phases":len(supply.HOST_PHASES),
+                         "checks":len(supply.HOST_KEYS),"model_executed":False}))
+
+
 if __name__=="__main__":
     test()
     copy_tests()
     cmake_tests()
+    host_tests()

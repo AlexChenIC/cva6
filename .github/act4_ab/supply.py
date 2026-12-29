@@ -190,7 +190,7 @@ def system_libraries(ctx):
         lic=(root/d["license"]).resolve(strict=True)
         check(lic.is_relative_to(root) and lic.is_file(),"deb-license")
         docs[name]=digest(lic.read_bytes())
-    ctx.record["deb_licenses"]=docs
+    ctx.record["deb_licenses"].update(docs)
     lib=root/"usr/lib/x86_64-linux-gnu"
     ctx.strace=root/"usr/bin/strace"
     ctx.env.update(PATH=str(root/"usr/bin")+":/usr/bin:/bin",LD_LIBRARY_PATH=str(lib),
@@ -379,30 +379,195 @@ def _version_edges(spec,host):
     check(reached==set(versions),"cmake-deps")
 
 
-def _host_data(path):
-    # Only for root-managed platform ABI files and their notices, not guest inputs.
-    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
-        st=os.fstat(f.fileno())
-        check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o6022
-              and 0<st.st_size<=64<<20 and path.resolve(strict=True)==path,"cmake-host")
-        fp=hashlib.file_digest(f,"sha256").hexdigest()
-        check(os.path.samestat(st,path.stat(follow_symlinks=False)),"cmake-host")
-        return fp
+ABI={"libresolv.so.2":("libc6","resolve"),"libc.so.6":("libc6","c"),
+     "libm.so.6":("libc6","math"),"ld-linux-x86-64.so.2":("libc6","loader"),
+     "libgcc_s.so.1":("libgcc-s1","gcc"),"libstdc++.so.6":("libstdc++6","cpp")}
+HOST_KEYS=tuple("notice-"+k for k in CM_HOST)+tuple("abi-"+v[1] for v in ABI.values())
+HOST_PHASES=("early","probe","loaded","compiled","spike","installed")
+HOST_REASONS=("root","boundary","link","missing","denied","owner","directory","type","mode",
+              "empty","oversize","object","short","changed","io","package","digest","version")
+DOCROOT=Path("/usr/share/doc")
+ABIROOT=Path("/")/CM_LIB
 
 
-def _cmake_packages(ctx,root,spec):
-    root.mkdir()
+def _stamp(st):
+    return (st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_size,
+            st.st_nlink,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def _root_owned(st):
+    check(st.st_uid==0,"owner")
+    if not stat.S_ISLNK(st.st_mode):
+        check(not st.st_mode & 0o6022,"mode")
+
+
+def _leaf(st):
+    _root_owned(st)
+    check(stat.S_ISREG(st.st_mode),"type")
+    check(st.st_size>0,"empty")
+    check(st.st_size<=64<<20,"oversize")
+
+
+def _same(before,after):
+    check(before[:2]==after[:2],"object")
+    check(before==after,"changed")
+
+
+@contextlib.contextmanager
+def _at(root,relative):
+    # Walk from the trusted root with directory FDs. Never follow a kernel
+    # symlink implicitly. A link may only name another member under this root.
+    check(root in (DOCROOT,ABIROOT) and root.is_absolute() and root.resolve(strict=True)==root,"root")
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY
+    with contextlib.ExitStack() as stack:
+        def folder(name,fd=None):
+            handle=os.open(name,flags,dir_fd=fd)
+            stack.callback(os.close,handle)
+            _root_owned(os.fstat(handle))
+            return handle
+        top=folder(root)
+        parent=top
+        route=[]
+        done=[]
+        todo=list(relative.parts)
+        links=0
+        while todo:
+            name=todo.pop(0)
+            check(name not in ("",".","..","/") and "/" not in name,"boundary")
+            st=os.stat(name,dir_fd=parent,follow_symlinks=False)
+            _root_owned(st)
+            if stat.S_ISLNK(st.st_mode):
+                links+=1
+                check(links<=8,"link")
+                target=Path(os.readlink(name,dir_fd=parent))
+                route.append((name,_stamp(st),str(target)))
+                if target.is_absolute():
+                    check(target.is_relative_to(root),"boundary")
+                    items=list(target.relative_to(root).parts)
+                else:
+                    items=done+list(target.parts)
+                check(".." not in items,"boundary")
+                todo=items+todo
+                done=[]
+                parent=top
+            elif todo:
+                check(stat.S_ISDIR(st.st_mode),"directory")
+                parent=folder(name,parent)
+                check(os.path.samestat(st,os.fstat(parent)),"object")
+                done.append(name)
+            else:
+                _leaf(st)
+                actual=root.joinpath(*done,name)
+                check(actual.is_relative_to(root) and (root!=ABIROOT or actual.parent==root),"boundary")
+                yield parent,name,actual,_stamp(st),tuple(route)
+                return
+        raise Reject("link")
+
+
+def _host_data(root,relative):
+    with _at(root,relative) as (parent,key,path,before,route):
+        flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+        with os.fdopen(os.open(key,flags,dir_fd=parent),"rb") as f:
+            start=os.fstat(f.fileno())
+            _leaf(start)
+            _same(before,_stamp(start))
+            content=f.read(start.st_size+1)
+            check(len(content)==start.st_size,"short")
+            fp=digest(content)
+            _same(before,_stamp(os.fstat(f.fileno())))
+            _same(before,_stamp(os.stat(key,dir_fd=parent,follow_symlinks=False)))
+            with _at(root,relative) as (_,_,again,after,aliases):
+                check(again==path and aliases==route,"link")
+                _same(before,after)
+            return path,fp,before,route
+
+
+def _installed(ctx):
     installed=ctx.call("cmake-host",["/usr/bin/dpkg-query","-W",
         "-f="+chr(36)+"{Package}|"+chr(36)+"{Architecture}|"+chr(36)+"{Version}|"+
         chr(36)+"{db:Status-Status}\\n",*CM_HOST],10)
     host={}
     for line in installed.splitlines():
-        key,arch,version,status=line.split("|")
-        check(key in CM_HOST and key not in host and arch=="amd64" and status=="installed"
-              and re.fullmatch(r"[a-zA-Z0-9:+.~_-]+",version),"cmake-host")
+        fields=line.split("|")
+        check(len(fields)==4,"abi-package")
+        key,arch,version,status=fields
+        check(key in CM_HOST and key not in host and arch=="amd64" and status=="installed","abi-package")
+        check(re.fullmatch(r"[a-zA-Z0-9:+.~_-]+",version),"abi-version")
         host[key]=version
-    for v,op,w in sorted(set(_version_edges(spec,host))):
-        ctx.call("cmake-compare",["/usr/bin/dpkg","--compare-versions",v,op,w],5)
+    check(set(host)==set(CM_HOST),"abi-package")
+    return host
+
+
+def _observe(root,relative,previous,owners):
+    try:
+        item=_host_data(root,relative)
+        if owners is not None:
+            check(item[0] in owners,"package")
+        if previous is not None:
+            check(item[0]==previous[0] and item[3]==previous[3],"link")
+            _same(previous[2],item[2])
+            check(item[1]==previous[1],"digest")
+        return "ok",item
+    except TimeoutError:
+        raise
+    except Reject as err:
+        check(str(err) in HOST_REASONS,"abi-internal")
+        return str(err),None
+    except FileNotFoundError:
+        return "missing",None
+    except PermissionError:
+        return "denied",None
+    except (RuntimeError,NotADirectoryError):
+        return "link",None
+    except OSError:
+        return "io",None
+
+
+def host_evidence(ctx,spec,phase):
+    history=ctx.record.setdefault("host_checks",[])
+    check(len(history)<len(HOST_PHASES) and phase==HOST_PHASES[len(history)],"abi-order")
+    check(spec["platform"]=={k:v[0] for k,v in ABI.items()},"abi-package")
+    versions=_installed(ctx)
+    if phase=="early":
+        for v,op,w in sorted(set(_version_edges(spec,versions))):
+            ctx.call("cmake-compare",["/usr/bin/dpkg","--compare-versions",v,op,w],5)
+    else:
+        check(versions==ctx.host_versions,"abi-version")
+    owned={}
+    for key in CM_HOST:
+        if key=="procps":
+            continue
+        listed=ctx.call("cmake-owners",["/usr/bin/dpkg-query","-L",key],10)
+        # dpkg may retain pre-usrmerge names. Compare the canonical target to
+        # its installed file list without opening unrelated listed files.
+        owned[key]={Path("/usr"+s if s.startswith("/lib/") else s) for s in listed.splitlines()
+                    if (s.startswith(str(ABIROOT)+"/") or s.startswith("/lib/")) and ".so" in s}
+    ctx.step="host-files"
+    checks={}
+    snapshots={}
+    prev={} if phase=="early" else ctx.host_snapshot
+    for name in CM_HOST:
+        key="notice-"+name
+        checks[key],snapshots[key]=_observe(DOCROOT,Path(name)/"copyright",prev.get(key),None)
+    for soname,(pkg,label) in ABI.items():
+        key="abi-"+label
+        checks[key],snapshots[key]=_observe(ABIROOT,Path(soname),prev.get(key),owned[pkg])
+    event=dict(phase=phase,checks=checks,
+               versions=digest(json.dumps(versions,sort_keys=True).encode()),
+               verified={k:s[1] for k,s in snapshots.items() if s is not None})
+    history.append(event)
+    for key in HOST_KEYS:
+        check(checks[key]=="ok","abi-"+checks[key])
+    if phase=="early":
+        ctx.host_versions=versions
+        ctx.host_snapshot=snapshots
+        ctx.record["deb_licenses"]={"host-"+k:snapshots["notice-"+k][1] for k in CM_HOST}
+        ctx.cm_system={n:(snapshots["abi-"+label][0],snapshots["abi-"+label][1],versions[pkg])
+                       for n,(pkg,label) in ABI.items()}
+
+
+def _cmake_packages(ctx,root,spec):
+    root.mkdir()
     fmt="--showformat="+"|".join(chr(36)+"{"+field+"}" for field in
                                   ("Package","Version","Architecture","Depends"))
     for name,pin in spec["packages"].items():
@@ -415,26 +580,6 @@ def _cmake_packages(ctx,root,spec):
         fp=digest(read(root/pin["license"]))
         check(fp==pin["notice"],"cmake-notice")
         ctx.record["deb_licenses"][name]=fp
-    # The Ubuntu runtime ABI belongs to the hosted image. Bind, do not replace it.
-    ctx.cm_system={}
-    for name in CM_HOST:
-        notice=(Path("/usr/share/doc")/name/"copyright").resolve(strict=True)
-        check(notice.is_relative_to(Path("/usr/share/doc")) and notice.stat().st_uid==0,"cmake-host")
-        ctx.record["deb_licenses"]["host-"+name]=_host_data(notice)
-        if name=="procps":
-            continue
-        listed=ctx.call("cmake-owners",["/usr/bin/dpkg-query","-L",name],10)
-        owners={Path(p).resolve() for p in listed.splitlines()
-                if p.startswith(("/usr/lib/","/lib/","/lib64/")) and ".so" in p}
-        for soname,package in spec["platform"].items():
-            if package!=name:
-                continue
-            path=(Path("/")/CM_LIB/soname).resolve(strict=True)
-            st=path.stat()
-            check(path.parent==Path("/")/CM_LIB and path in owners and st.st_uid==0
-                  and not st.st_mode & 0o6022,"cmake-host")
-            ctx.cm_system[soname]=(path,_host_data(path),host[name])
-    check(set(ctx.cm_system)==set(spec["platform"]),"cmake-host")
 
 
 def _private_bytes(root,pin,code):
@@ -477,7 +622,8 @@ def _cmake_paths(ctx,root,spec):
         seen.add(name)
         if name in spec["platform"]:
             path,fp,version=ctx.cm_system[name]
-            check(_host_data(path)==fp,"cmake-host")
+            check(ctx.host_snapshot["abi-"+ABI[name][1]][:2]==(path,fp)
+                  and ctx.host_versions[spec["platform"][name]]==version,"cmake-host")
         else:
             check(name in spec["libraries"],"cmake-library")
             pin=spec["libraries"][name]
@@ -552,6 +698,7 @@ def _cmake_environment(ctx,root):
 
 
 def _cmake_probe(ctx,root,spec):
+    host_evidence(ctx,spec,"probe")
     ctx.step="cmake-files"
     modules=_module_check(root,spec)
     exe,expected=_cmake_paths(ctx,root,spec)
@@ -572,6 +719,7 @@ set_target_properties(ae_probe PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED 
 """)
     write_once(source/"probe.cpp",b'extern "C" int ae_probe(int n) { return n+1; }\n')
     ctx.call("cmake-configure",["cmake","-S",source,"-B",build],45,cwd=source)
+    host_evidence(ctx,spec,"loaded")
     ctx.step="cmake-bind"
     _cache(build,root)
     _observed(read(build/"loaded",1<<20).decode(),expected)
@@ -583,6 +731,8 @@ set_target_properties(ae_probe PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED 
     check(members.splitlines()==["probe.cpp.o"],"cmake-archive")
     names=ctx.call("cmake-symbol",["/usr/bin/nm","--defined-only",lib],10)
     check(len(re.findall(r"^[0-9a-fA-F]+ T ae_probe$",names,re.M))==1,"cmake-archive")
+    host_evidence(ctx,spec,"compiled")
+    ctx.step="cmake-bind"
     check(_cmake_paths(ctx,root,spec)==(exe,expected) and _module_check(root,spec)==modules,"cmake-bind")
     ctx.record["cmake"]={"version":CM_VERSION,"modules":modules,"archive":digest(code),
          "private":len(spec["libraries"]),"host":len(ctx.cm_system),
@@ -592,6 +742,7 @@ set_target_properties(ae_probe PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED 
 
 
 def _spike(ctx,root,spec,vendor,prefix):
+    host_evidence(ctx,spec,"spike")
     ctx.step="cmake-before-spike"
     _cmake_paths(ctx,root,spec)
     _module_check(root,spec)
@@ -606,6 +757,7 @@ def _spike(ctx,root,spec,vendor,prefix):
                  360 if target.startswith("yaml-cpp") else 840,cwd=work)
         if target.startswith("yaml-cpp"):
             _cache(vendor/"yaml-cpp/build",root)
+    host_evidence(ctx,spec,"installed")
     ctx.step="cmake-after-spike"
     _cmake_paths(ctx,root,spec)
     _module_check(root,spec)

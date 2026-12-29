@@ -104,14 +104,39 @@ jobs:
               git(path,"diff-files","--quiet","--ignore-submodules=all")
           def verify_root(head):
               cur = head
-              if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
-                  left,cur = git(root,"show","-s","--format=%P",head).decode().split()
-                  need(left==P["base"])
-              for _ in range(3):
-                  parent, = git(root,"show","-s","--format=%P",cur).decode().split()
-                  if parent == P["base"]:
-                      break
-                  cur = parent
+              if os.environ["GITHUB_EVENT_NAME"]=="push":
+                  # AF only. The new tip and its tree come from the actual checked-out event.
+                  chain = (
+                      ("b7437a0c18a45f077bb8b92e090b80f1a370628a","6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"),
+                      ("ceab6b4c70bafdf97bfe182cf0345f7130bd6b48","0277080c7bf9d04d4dc2ff44669d6e65b280c518"),
+                      ("a06272054f17f67a9d973b42d84b5ced3a944bf6","41b93a98cb315849af215e100118fbc51f421fd7"),
+                      ("ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56","973f97346803f78aa280593a24e951cf0c690717")
+                  )
+                  need(head==identity(os.environ)==rev(root,"HEAD"))
+                  need(P["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke")
+                  need(chain[-1]==(P["base"],P["tree"]) and head not in dict(chain))
+                  event=json.loads(regular(Path(os.environ["GITHUB_EVENT_PATH"])))
+                  need(event["repository"]["id"]==1128911372 and event["repository"]["full_name"]=="AlexChenIC/cva6")
+                  need(event["ref"]==P["ref"] and event["after"]==head and event["before"]==chain[0][0])
+                  need(all(event[key] is False for key in ("created","deleted","forced")))
+                  tree=rev(root,"HEAD^{tree}")
+                  need(re.fullmatch("[0-9a-f]{40}",tree))
+                  for parent,parent_tree in chain:
+                      raw=git(root,"cat-file","commit",cur).split(b"\n\n",1)[0].splitlines()
+                      need(raw[0]==b"tree "+tree.encode() and sum(x.startswith(b"tree ") for x in raw)==1)
+                      need([x for x in raw if x.startswith(b"parent ")]==[b"parent "+parent.encode()])
+                      need(git(root,"rev-list","--parents","-1",cur).decode().split()==[cur,parent])
+                      need(rev(root,parent+"^{tree}")==parent_tree)
+                      cur,tree=parent,parent_tree
+              else:
+                  if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
+                      left,cur = git(root,"show","-s","--format=%P",head).decode().split()
+                      need(left==P["base"])
+                  for _ in range(3):
+                      parent, = git(root,"show","-s","--format=%P",cur).decode().split()
+                      if parent == P["base"]:
+                          break
+                      cur = parent
               need(parent == P["base"] and rev(root,parent+"^{tree}")==P["tree"])
               for f,h in P["roots"].items():
                   need(digest(regular(root/f)) == h)

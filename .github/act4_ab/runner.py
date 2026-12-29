@@ -22,8 +22,10 @@ import simulate
 from publish import project, reason
 
 
-PREVIOUS="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
-PREVIOUS_TREE="0277080c7bf9d04d4dc2ff44669d6e65b280c518"
+PREVIOUS="b7437a0c18a45f077bb8b92e090b80f1a370628a"
+PREVIOUS_TREE="6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"
+AD="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
+AD_TREE="0277080c7bf9d04d4dc2ff44669d6e65b280c518"
 ORIGINAL="a06272054f17f67a9d973b42d84b5ced3a944bf6"
 ORIGINAL_TREE="41b93a98cb315849af215e100118fbc51f421fd7"
 
@@ -125,7 +127,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263"
+        check(digest(read(CODE/"lock.json"))=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513"
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
               and os.environ["JOB_REF"]==t["identity"]["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke"
@@ -137,9 +139,16 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,ORIGINAL],[ORIGINAL,BASE]]
+        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AD],
+                                           [AD,ORIGINAL],[ORIGINAL,BASE]]
+              and self.git(root,"rev-parse",AD+"^{tree}").strip()==AD_TREE
               and self.git(root,"rev-parse",ORIGINAL+"^{tree}").strip()==ORIGINAL_TREE
               and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
+        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AD),
+                                  (AD,AD_TREE,ORIGINAL),(ORIGINAL,ORIGINAL_TREE,BASE)):
+            headers=self.git(root,"cat-file","commit",child).split("\n\n",1)[0].splitlines()
+            check([x for x in headers if x.startswith("parent ")]==["parent "+parent]
+                  and [x for x in headers if x.startswith("tree ")]==["tree "+want],"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={t["identity"]["workflow"],t["side_file"]}|{".github/act4_ab/"+n for n in
                ("supply.py","runner.py","publish.py","test_ab.py","lock.json")}
@@ -166,6 +175,7 @@ class Job:
         self.record["installed"]=digest(self.call("dpkg-query",["dpkg-query","-W"],25).encode())
         for name in ("python3","git","gcc","g++","autoconf","make","flex","bison","perl","dpkg-deb"):
             self.tool("host-"+name,Path("/usr/bin")/name,["--version"])
+        supply.host_evidence(self,self.lock["cmake"],"early")
         self.stage="sources"
         data,template=supply.act_inputs(self)
         self.stage="python"

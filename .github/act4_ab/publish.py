@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, digest,
                     read, check, parse, finish)
 from profile_emit import HEADER
+from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS
 
 HASH="[a-f0-9]{64}"
 OID="[a-f0-9]{40}"
@@ -28,7 +29,7 @@ TAGS={"raw_status":("PASS","FAIL","INCOMPLETE"),"diagnostic":("EXPECTED_CANARY_F
       "mutation":("begin_signature[0] xor 1",),"observed_cook_status":("pass","fail","UNKNOWN"),
       "cook_status":("pass","fail"),"step_status":("pass","fail"),"uart":("FAILED","PASSED"),
       "driver":("FAILED","SUCCESS"),"core":("cv32a6",)}
-DIRECT=("startup","cook-packages","deb-info","deb-extract","trace-preflight","dpkg-query",
+DIRECT=("host-files","startup","cook-packages","deb-info","deb-extract","trace-preflight","dpkg-query",
         "gcc-intermediate","attributes-intermediate","sail","gcc-selfcheck","attributes-selfcheck",
         "attributes-control","cook-patches","verilator-autoconf","verilator-configure","verilator-build",
         "spike-configure","spike-yaml-cpp-static","spike-yaml-cpp","spike-build","spike-install",
@@ -38,7 +39,7 @@ DIRECT=("startup","cook-packages","deb-info","deb-extract","trace-preflight","dp
         "cmake-symbol","cmake-before-spike","cmake-after-spike","cmake-prerequisites")
 TOOLS=("cmake","gcc","sail","as","ld","readelf","objdump","verilator","strace","dtc","host-python3","host-git",
        "host-gcc","host-g++","host-autoconf","host-make","host-flex","host-bison","host-perl","host-dpkg-deb")
-GIT=("rev-parse","rev-list","diff","ls-tree","init","fetch","checkout","status")
+GIT=("cat-file","rev-parse","rev-list","diff","ls-tree","init","fetch","checkout","status")
 PHASES=("intermediate","selfcheck")
 PROOF=("workflow","lock","environment","supply","tools","model","build_report","build_cmd","source",
        "header","profile","intermediate","selfcheck","signature","results","control","sail_log","commands",
@@ -62,7 +63,7 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "bad-input","deadline","checkout-sha","tracked-change","change-scope","job-identity",
          "cmake-host","cmake-deps","cmake-package","cmake-notice","cmake-binary","cmake-modules",
          "cmake-library","cmake-path","cmake-version","cmake-load","cmake-cache","cmake-archive",
-         "cmake-jobs","cmake-source","cmake-bind","lock-binding")
+         "cmake-jobs","cmake-source","cmake-bind","lock-binding","abi-internal","abi-order")+tuple("abi-"+r for r in HOST_REASONS)
 
 
 def reason(fault):
@@ -111,6 +112,7 @@ def project(job,status,failure):
                 repo="AlexChenIC/cva6",base=BASE,sha=job.sha,tree=job.tree,target=TARGET,
                 original=ID,control=NEG,mode="AXI non-tandem",march=MARCH,arch=ARCH,mabi="ilp32",
                 hashes=hashes,versions={k:v["version"] for k,v in job.lock["assets"].items()},
+                host_checks=d.get("host_checks",[]),
                 cmake=d.get("cmake"),tools=job.tools,elapsed_ms=int(1000*(time.monotonic()-job.start)),
                 elf={k:info.get(k) for k in ("begin","end","sigoff","tohost","fromhost","entry","flags")},
                 signature_words=ref.get("words"),module_count=len(d.get("git_tree",{})),
@@ -126,13 +128,41 @@ def fp(value,fmt=HASH):
     return type(value) is str and bool(re.fullmatch(fmt,value))
 
 
+def validate_host(d,ok):
+    rows=d["host_checks"]
+    check(type(rows) is list and len(rows)<=len(HOST_PHASES) and
+          (not ok or len(rows)==len(HOST_PHASES)),"proof-host-count")
+    for pos,row in enumerate(rows):
+        check(type(row) is dict and set(row)=={"phase","checks","versions","verified"}
+              and row["phase"]==HOST_PHASES[pos] and fp(row["versions"]),"proof-host-phase")
+        codes=row["checks"]
+        verified=row["verified"]
+        check(type(codes) is dict and set(codes)==set(HOST_KEYS)
+              and all(type(x) is str and x in ("ok",)+HOST_REASONS for x in codes.values()),
+              "proof-host-checks")
+        check(type(verified) is dict and set(verified)=={k for k in codes if codes[k]=="ok"}
+              and all(fp(v) for v in verified.values()),"proof-host-digest")
+        if pos:
+            check(row["versions"]==rows[0]["versions"]
+                  and all(rows[0]["verified"].get(k)==v for k,v in verified.items()),"proof-host-drift")
+        failed=[codes[k] for k in HOST_KEYS if codes[k]!="ok"]
+        if failed:
+            check(not ok and pos==len(rows)-1 and d["step"]=="host-files"
+                  and d["error"]=="rejected" and d["cause"]=="abi-"+failed[0],"proof-host-result")
+        elif pos==len(rows)-1:
+            check(not (d["step"]=="host-files" and d["cause"] in {"abi-"+r for r in HOST_REASONS}),
+                  "proof-host-claim")
+    if d["step"]=="host-files" and d["cause"] in {"abi-"+r for r in HOST_REASONS}:
+        check(bool(rows),"proof-host-missing")
+
+
 def validate(d,lock,sha,tree,run,ok):
     fixed={"schema":"AB04-1","attempt":1,"repo":"AlexChenIC/cva6","base":BASE,
            "sha":sha,"target":TARGET,"original":ID,"control":NEG,"mode":"AXI non-tandem",
            "march":MARCH,"arch":ARCH,"mabi":"ilp32","candidate_only":True,"full_udb_validation":False,
            "versions":{k:v["version"] for k,v in lock["assets"].items()}}
     check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","last_rc",
-          "last_log","hashes","cmake","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
+          "last_log","hashes","cmake","host_checks","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
     for k,v in fixed.items():
         check(type(d[k]) is type(v) and d[k]==v,"proof-fixed")
     check(fp(sha,OID) and fp(tree,OID) and number(d["run"],1,2**63-1) and str(d["run"])==run
@@ -153,6 +183,7 @@ def validate(d,lock,sha,tree,run,ok):
     check(type(d["tools"]) is dict and set(d["tools"])<=set(TOOLS),"proof-tool")
     for t in d["tools"].values():
         check(type(t) is dict and set(t)=={"file","version"} and all(fp(v) for v in t.values()),"proof-tool-pin")
+    validate_host(d,ok)
     cm=d["cmake"]
     spec=lock["cmake"]
     check(cm is not None or not ok,"proof-cmake")
@@ -165,7 +196,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -223,11 +254,11 @@ def emit():
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263"
+    check(digest(lock)=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513"
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "105d6d20d5618b88100d641c137cf167eeb6e9e9d8c9e78b791af42e624b0c31","proof-code")
+          "44e43bc53158db79fe1aea0201bd70c4a413ee6870d8c7dccd9fea670054d3fd","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"
