@@ -123,7 +123,7 @@ def project(job,status,failure):
                 repo="AlexChenIC/cva6",base=BASE,sha=job.sha,tree=job.tree,target=TARGET,
                 original=ID,control=NEG,mode="AXI non-tandem",march=MARCH,arch=ARCH,mabi="ilp32",
                 hashes=hashes,versions={k:v["version"] for k,v in job.lock["assets"].items()},
-                host_checks=d.get("host_checks",[]),bound=d.get("bound",[]),
+                host_checks=d.get("host_checks",[]),bound=d.get("bound",[]),ring=d.get("ring","NOT_OBSERVED"),
                 scope="ENGINEERING_ONLY",release_credit=False,native=native_status(d.get("host_checks",[])),
                 dut=("MATCH" if status=="MATCH" else "INCOMPLETE" if job.stage in ("dut","post") else "NOT_RUN"),
                 cmake=d.get("cmake"),tools=job.tools,elapsed_ms=int(1000*(time.monotonic()-job.start)),
@@ -226,7 +226,7 @@ def validate(d,lock,sha,tree,run,ok):
            "march":MARCH,"arch":ARCH,"mabi":"ilp32","candidate_only":True,"full_udb_validation":False,
            "versions":{k:v["version"] for k,v in lock["assets"].items()}}
     check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","last_rc",
-          "last_log","hashes","cmake","host_checks","bound","scope","release_credit","dut","native","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
+          "last_log","hashes","cmake","host_checks","bound","ring","scope","release_credit","dut","native","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
     for k,v in fixed.items():
         check(type(d[k]) is type(v) and d[k]==v,"proof-fixed")
     check(fp(sha,OID) and fp(tree,OID) and number(d["run"],1,2**63-1) and str(d["run"])==run
@@ -248,6 +248,10 @@ def validate(d,lock,sha,tree,run,ok):
     for t in d["tools"].values():
         check(type(t) is dict and set(t)=={"file","version"} and all(fp(v) for v in t.values()),"proof-tool-pin")
     validate_host(d,ok,lock)
+    ring=d["ring"]
+    check(ring in ("NOT_OBSERVED","HOST_VERIFIED","REJECTED_BOTH")
+          and (ring=="NOT_OBSERVED" or (d["host_checks"] and engineering.eligible(d["host_checks"][0])))
+          and (not d["bound"] or ring!="NOT_OBSERVED"),"proof-ring")
     check(d["release_credit"] is False and d["scope"]=="ENGINEERING_ONLY"
           and d["native"]==native_status(d["host_checks"])
           and d["dut"]==("MATCH" if ok else "INCOMPLETE" if d["stage"] in ("dut","post") else "NOT_RUN"),
@@ -267,7 +271,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -325,12 +329,12 @@ def emit():
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08"
+    check(digest(lock)=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b"
           and digest(read(Path(__file__).resolve().parent/"engineering.py"))==pins["engineering_source"]
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "6d1a8fde57c98723bc71f251c1d4862493ea0b7f112460d86437567bc7b81f58","proof-code")
+          "526f5f062837c735bfef5ab6200bc9fad0a5039806dc39d6c7c9cf6001564aab","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"

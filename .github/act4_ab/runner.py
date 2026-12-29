@@ -23,6 +23,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("a78b56d6f717c854b68bedfd5030d5bacc554e63","ed1acf6d842b59f9067b4b291bc1ec9d0263bcf0"),
     ("8298cf59b912a8ffd54b43f289905d532dcd90c4","c57ec871e96b1a3572cddfb2bfdfd0c5d180f95a"),
     ("41183005e3b69faecf3efa3c68e81a89d888ffa5","4058cbd2ca744678840890ae07f1df0b164c307c"),
     ("059c1fa3b7df232c955c50d183e1e96e356a82f7","8386080521aa44a8ca27733bc8a660aacb5cd667"),
@@ -132,7 +133,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08"
+        check(digest(read(CODE/"lock.json"))=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b"
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
@@ -160,6 +161,7 @@ class Job:
             ".github/act4_ab/lock.json",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
+            ".github/act4_ab/test_ab.py",
             ".github/workflows/bender-up-to-date.yml",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }

@@ -762,7 +762,7 @@ def engineering_tests():
     import engineering as e
     lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
     good=fixture(lock)
-    good.update(native="REJECTED")
+    good.update(native="REJECTED",ring="REJECTED_BOTH")
     for row in good["host_checks"]:
         for name in supply.CM_HOST:
             k="notice-"+name
@@ -778,7 +778,7 @@ def engineering_tests():
     validate(good)
     rejected=[]
     for k in ("native","scope","credit","empty","drift","bits","location","point",
-              "one","one-abi","coexist","license","authority","alias","count","dut"):
+              "one","one-abi","coexist","license","authority","alias","count","dut","ring-missing","ring-false","ring-leak"):
         d=copy.deepcopy(good)
         row=d["host_checks"][0]
         ev=d["bound"][0]
@@ -799,6 +799,9 @@ def engineering_tests():
         if k=="alias": ev["licenses"]["libgcc-s1"]="a"*64
         if k=="count": ev["archives"]=4
         if k=="dut": d["dut"]="NOT_RUN"
+        if k=="ring-missing": del d["ring"]
+        if k=="ring-false": d["ring"]="NOT_OBSERVED"
+        if k=="ring-leak": d["ring"]="/untrusted"
         try:
             validate(d)
         except c.Reject as ex:
