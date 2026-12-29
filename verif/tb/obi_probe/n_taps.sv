@@ -124,7 +124,8 @@ bind frontend_fetch_phys r_delivery i_r_delivery (
 
 module r_dispatch (
     input logic clk, rst_n, valid, ack, flush, kill, st_commit,
-    input logic [31:0] pc,
+    input logic [31:0] pc, original,
+    input logic compressed,
     input logic [1:0] tid, st_tid,
     input int unsigned width, depth
 );
@@ -132,6 +133,8 @@ module r_dispatch (
   always @(posedge clk) if (rst_n)
     $display("N1 %s R_ISSUE %h %h %h %h %h %h %h %h %h %h %h", token, tick,
              valid, ack, flush, kill, pc, tid, st_commit, st_tid, width, depth);
+  always @(posedge clk) if (rst_n)
+    $display("N1 %s R_SLOT %h %h %h %h %h", token, tick, pc, tid, original, compressed);
 endmodule
 bind cva6_pipeline r_dispatch i_r_dispatch (
     .clk(clk_i), .rst_n(rst_ni),
@@ -140,6 +143,8 @@ bind cva6_pipeline r_dispatch i_r_dispatch (
     .flush(flush_ctrl_id), .kill(flush_unissued_instr_ctrl_id),
     .pc(issue_stage_i.i_scoreboard.issue_instr_o[0].pc),
     .tid(issue_stage_i.i_scoreboard.issue_instr_o[0].trans_id),
+    .original(issue_stage_i.i_scoreboard.orig_instr_o[0]),
+    .compressed(issue_stage_i.i_scoreboard.issue_instr_o[0].is_compressed),
     .st_commit(lsu_commit_commit_ex), .st_tid(lsu_commit_trans_id),
     .width($bits(issue_stage_i.i_scoreboard.issue_instr_o[0].trans_id)),
     .depth(CVA6Cfg.NR_SB_ENTRIES)

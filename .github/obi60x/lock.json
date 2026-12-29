@@ -292,6 +292,47 @@
         "sha256": "67772ac8e421dc0bd85114094dc83aa81cc1d2bf481da984e72947e2dd289bf4"
       },
       "reference_dump_sha256": "fdc82843a34e9b2ca918a928c3e0441af4a7ec7320d9a6cf5d714756dc5c0996"
+    },
+    "C3b": {
+      "key": "rv32i-obi-fault-resident",
+      "source": "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S",
+      "defines": [],
+      "limit": 2000,
+      "terminal": {
+        "driver_rc": 2,
+        "cook_rc": 1,
+        "cook_status": "fail",
+        "done": 0,
+        "raw": 0,
+        "tb_errors": 1,
+        "tohost_stores": 0,
+        "finish": 0,
+        "cycles": 2000
+      },
+      "reference_text": {
+        "bytes": 68,
+        "sha256": "6f902637cf709b7b2e262473d8fd9a86473be91b8dcf756e6b0cacf31243fb3b"
+      },
+      "expected_preload_sha256": "68fcf88e7fc3430440332dc95c60b4de87a7fbc9a41a4daa099032112400c796",
+      "words": [
+        2148532919,
+        172803,
+        1049875,
+        5015,
+        4282614675,
+        10723363,
+        111,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        111
+      ]
     }
   },
   "software_sources": {
@@ -299,7 +340,8 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b",
     "config/target/cv32a60x/link.ld": "5e5d90812ead1a55a3635f7889e9f17a61b21b71fd596e076ff4a2a784dfe0ac",
     "flows/recipes/sw_compile.py": "0f1a243615e1ed0cb5032ae5424638902aa0676383680a9f507771af315b0710",
-    "flows/utils/config_loader.py": "723177815f960fdd561f6d8dc992c0d33d51268fc6f884f2b4a46750978cf7f6"
+    "flows/utils/config_loader.py": "723177815f960fdd561f6d8dc992c0d33d51268fc6f884f2b4a46750978cf7f6",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
   "patches": [
     [
@@ -797,12 +839,13 @@
     "verif/tb/obi_probe/cva6_obi_probe_port.sv": "cce848439c4aa4f51690a197c68d029b86b12299e40dfe4d4b35a0031200ab43",
     "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "32cbee00cc1d7ffd5f11d23aed820a7811f3e2dbad60c26faa479605e28ae512",
     "verif/tb/obi_probe/n_observe.svh": "f6d6c5fa8ef17d196979c532b3ee3122019a2131b595e58346231c6e150fa00d",
-    "verif/tb/obi_probe/n_taps.sv": "1aba9e3867746377c6322a318122f5b5116b6ae94fd64edbeec89a3c2d8dd56e",
+    "verif/tb/obi_probe/n_taps.sv": "6afd5cf5ed67af7c6c7ddd42f477a8bdc44ed765987186613d6321c20b28b267",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S": "3c30feaa15c12f90ba991b7bb28d161d26716986c9851d0bddb9f6d5f8328975",
-    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b"
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
-  "combined": "aa55a6726a460d7f71146c957ba4a5f6dfd9c59288ad03bcbba690ff6baccd08",
-  "workflow": "8a9554293f4c97bba6aed5e2208db892b2ffd1b135cc0d7679a1b1c33bad9269",
+  "combined": "83f110322ecebc87f6a46fadfa815d2ea225b77907059faad4de8147c915642c",
+  "workflow": "a0bc3006578de6ad16bab58df703140f6a552b22c9e31e3104dfc5d33eb751f8",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -1461,20 +1504,157 @@
           "--sim-timeout",
           "65"
         ]
+      },
+      "C3b": {
+        "cook": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32i",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "static",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "rv32i-obi-fault-resident",
+          "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S"
+        ],
+        "defines": [],
+        "driver": [
+          "/usr/lib/llvm-18/bin/clang",
+          "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S",
+          "-Tconfig/target/cv32a60x/link.ld",
+          "-nostdlib",
+          "-nostartfiles",
+          "-static",
+          "-fuse-ld=lld",
+          "-march=rv32i",
+          "-mabi=ilp32",
+          "-o",
+          "<ROOT>/build/cv32a60x/compile/rv32i-obi-fault-resident/rv32i-obi-fault-resident.elf",
+          "--target=riscv32-unknown-elf"
+        ],
+        "elf": "<ROOT>/build/cv32a60x/compile/rv32i-obi-fault-resident/rv32i-obi-fault-resident.elf",
+        "key": "rv32i-obi-fault-resident",
+        "limit": 2000,
+        "nm": [
+          "/usr/lib/llvm-18/bin/llvm-nm",
+          "<ROOT>/build/cv32a60x/compile/rv32i-obi-fault-resident/rv32i-obi-fault-resident.elf"
+        ],
+        "objdump": [
+          "/usr/lib/llvm-18/bin/llvm-objdump",
+          "-D",
+          "<ROOT>/build/cv32a60x/compile/rv32i-obi-fault-resident/rv32i-obi-fault-resident.elf"
+        ],
+        "query": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--target=riscv32-unknown-elf",
+          "-march=rv32i",
+          "-mabi=ilp32",
+          "--rtlib=compiler-rt",
+          "-print-libgcc-file-name"
+        ],
+        "run": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "verilator-obi-probe-run",
+          "-t",
+          "cv32a60x",
+          "-n",
+          "rv32i-obi-fault-resident",
+          "--max-cycles",
+          "2000",
+          "--sim-timeout",
+          "65"
+        ],
+        "size": [
+          "size",
+          "-A",
+          "<ROOT>/build/cv32a60x/compile/rv32i-obi-fault-resident/rv32i-obi-fault-resident.elf"
+        ],
+        "source": "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S",
+        "source_sha256": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c",
+        "terminal": {
+          "cook_rc": 1,
+          "cook_status": "fail",
+          "cycles": 2000,
+          "done": 0,
+          "driver_rc": 2,
+          "finish": 0,
+          "raw": 0,
+          "tb_errors": 1,
+          "tohost_stores": 0
+        },
+        "trace": [
+          "/usr/bin/strace",
+          "-ff",
+          "-ttt",
+          "-s",
+          "16384",
+          "-o",
+          "<PRIVATE>/compiler-C3b",
+          "-e",
+          "trace=execve,execveat,exit_group,clone,clone3,fork,vfork,wait4,write,writev,openat,chdir,fchdir",
+          "--",
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32i",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "static",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "rv32i-obi-fault-resident",
+          "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S"
+        ],
+        "version": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--version"
+        ]
       }
     }
   },
   "ci_sources": {
-    ".github/obi60x/evidence.py": "2b4e63d97527d09f8b05b32f5c9dccb8e657356bac14a50d403b47f12f45c038",
+    ".github/obi60x/evidence.py": "4484ef8657e3ad249d5fd603231375e96d3659b117eabfe25dd30bc34ac7235f",
     ".github/obi60x/test_evidence.py": "61c23037dfecc066eaf6b785327d208d623eb3cd091b04b6a309b4df1340f711",
-    ".github/obi60x/runner.py": "c61a8466cef56167a5e1748fff917da19cd49c76bdd6d887f8b6264f47eb2f24"
+    ".github/obi60x/runner.py": "9983da4f5b07a30419c963697c26198abd2aaf3e7bfb2a6bf7c9c3fce67bc66a"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "7c2cd29bc6be1cb366c36b6038278bbbc4cef14a4b730a656620c1d9c7103b00"
+    "after": "a011cbf452b462bc244c478c0d858a086580d6f5e7bf16d954eeffdae13d1d06"
   },
   "experimental": {
     "reference_image_only": true,
@@ -1486,7 +1666,7 @@
     "allow_unknown_files": false,
     "compiler_rt_archives": [],
     "approved_for_execution": false,
-    "scope": "Three diagnostic controls only. Explicit human review external to candidate."
+    "scope": "AK: C1, C2, C3b and separate rejected C3 regression. No production credit."
   },
   "module_files": {
     "B": "79e6fe8d017ebd7d2d621c8013b0741a20b2d479a219525d08522e80a34533c9",

@@ -47,14 +47,14 @@ CONFIG = """probe-llvm18:
 """
 LIMIT = 760
 
-IDS = ("C1", "C2", "C3")
-PREVIOUS = "ac36fe551ba37acd649d8ea2ce1b1cc059af26fa"
-PREVIOUS_TREE = "0f9e1a8d694f6ef211c7b44d9c55f3b38107d7cf"
+IDS = ("C1", "C2", "C3b", "C3")
+PREVIOUS = "aba89077cfdc211e6d8ba0421f0912694eb6b724"
+PREVIOUS_TREE = "5f45aa1b3ace69d7daf4a3b0a7e70870063c65b2"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
 EXPECTED = {"C1": (0, 0, "pass", 1, 0), "C2": (2, 1, "fail", 5, 2),
-            "C3": (2, 1, "fail", None, None)}
+            "C3": (2, 1, "fail", None, None), "C3b": (2, 1, "fail", None, None)}
 ISA = "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
 
 
@@ -108,7 +108,7 @@ def batch(doc):
 
 
 def finish_controls(doc):
-    need(batch(doc)==3 and doc["writers_stopped"] is True and not doc["first_error"] and
+    need(batch(doc)==4 and doc["writers_stopped"] is True and not doc["first_error"] and
          doc["actual_parent"]==PREVIOUS and doc["checkout_after"]==doc["source_sha"]
          and doc["checkout_tree_after"]==doc["tree"] and doc["build"]=="CHECKED"
          and exact(doc["build_rc"],0) and exact(doc["cook_dependencies_rc"],0) and
@@ -116,7 +116,7 @@ def finish_controls(doc):
     for row in doc["cases"]:
         key, obs = row["id"], row["observation"]
         got = (row["driver_rc"],row["cook_rc"],row["cook_status"],obs["raw_tohost"],obs["decoded"])
-        need(row["expectation_met"] is True and exact(row["sw_rc"],0) and
+        need(row["expectation_met"] is (key != "C3") and exact(row["sw_rc"],0) and
              all(exact(v,w) for v,w in zip(got, EXPECTED[key])) and
              row["raw_verdict"] == ("PASS" if key=="C1" else "FAIL") and
              row["compiler"]["all_zero"] is True and obs["useful_fetch"]>0 and
@@ -125,15 +125,28 @@ def finish_controls(doc):
              all(hex_digest(row[label+"_sha256"]) for label in
                  ("launch.json","driver.stderr","obi_probe.log","obi_bus.log","cook_report.yml",
                   "hex","readback","capture")), "control_gate")
-        if key == "C3":
+        if key in ("C3", "C3b"):
             need(obs["cycles"]==2000 and obs["error_address"]==ev.BAD and obs["cause"]==5
                  and obs["fault_pc"]==ev.BASE+4 and obs["requests"][2]==0 and
                  obs["load_fault_cycle"]>=obs["load_err_cycle"], "error_chain")
+            need(obs["requests"][1] == 1 and obs["fault_events"] == 1 and obs["err"] == 1
+                 and not obs["ordered_stores"] and obs["data_queues_empty"], "error_chain")
+            if key == "C3b":
+                need(row.get("resident_dump_words") == 17 and not obs["regression_only"]
+                     and not obs["vector_illegal_events"] and not obs["compressed_highs"]
+                     and obs["vector_returns"] >= obs["vector_issues"] >= obs["vector_commits"] >= 2
+                     and obs["load_fault_cycle"] < obs["first_vector"] < obs["last_vector"]
+                     and max(obs["max_resident_gap"], 1999 - obs["last_vector"]) < 32,
+                     "resident_path")
+            else:
+                need(row.get("legacy_rejection") == "trap" and row.get("regression_hit") is True
+                     and obs["regression_only"] and obs["vector_illegal_events"] > 0
+                     and obs["compressed_highs"] > 0 and not obs["vector_commits"], "legacy_missing")
     doc["status"]="THREE_EXPECTATIONS_MATCHED"
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '7c2cd29bc6be1cb366c36b6038278bbbc4cef14a4b730a656620c1d9c7103b00')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'a011cbf452b462bc244c478c0d858a086580d6f5e7bf16d954eeffdae13d1d06')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -143,6 +156,7 @@ PATHS = frozenset([
     "verif/tb/obi_probe/cva6_obi_probe_tb.sv", "verif/tb/obi_probe/n_observe.svh",
     "verif/tb/obi_probe/n_taps.sv", "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S",
 ])
 
 
@@ -150,7 +164,7 @@ def expected_delta(lock, lock_sha):
     # A lock never contains its own hash. The enclosing tree and the entire
     # table (including lock_sha) must also be compared by the outside reviewer.
     addition = {**lock["probe"], **lock["ci_sources"], WF: lock["workflow"], LOCK_PATH: lock_sha}
-    need(set(addition) == PATHS and len(PATHS) == 14 and len(lock["probe"]) == 9
+    need(set(addition) == PATHS and len(PATHS) == 15 and len(lock["probe"]) == 10
          and len(lock["ci_sources"]) == 3 and all(hex_digest(v) for v in addition.values()), "allowlist")
     rows = {k: ("A", "100644", None, v) for k, v in addition.items()}
     need(lock["bender_change"] is not None, "bender_contract")
@@ -162,8 +176,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    paths = (BENDER, WF, LOCK_PATH, ".github/obi60x/runner.py")
-    need(rows == ["M\t"+path for path in sorted(paths)], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/n_taps.sv', 'A\tverif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S'], "delta")
 
 
 def name_status(entries):
@@ -290,7 +303,7 @@ VERSIONS = {
 }
 # Stage ceilings are additionally subject to one monotonic 760-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
-              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3=145)
+              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3b=145, C3=145)
 
 
 def safe_atom(value):
@@ -1146,7 +1159,7 @@ def check_projection(root, base, lock, post):
         need(digest(raw(root, base/n)) == h, "patch")
     for k, h in {**lock["probe"], **lock["software_sources"]}.items():
         need(digest(raw(root, base/k)) == h, "source")
-    need(len(lock["probe"]) == 9, "probe_count")
+    need(len(lock["probe"]) == 10, "probe_count")
     if post:
         for n, h in lock["paths"].items():
             if h is None:
@@ -1186,7 +1199,7 @@ class ObjectCapture:
                 need(wd>=0 and not mask & 0xC000 and pos+size<=len(packet), "object_watch")
                 name = packet[pos:pos+size].split(b"\0",1)[0].decode("ascii")
                 pos += size
-                if not re.fullmatch(r"rv32i_(selfcheck|unsupported_access)-[a-zA-Z0-9_]+\.o", name):
+                if not re.fullmatch(r"rv32i_(selfcheck|unsupported_access|obi_fault_resident)-[a-zA-Z0-9_]+\.o", name):
                     continue
                 need(len(self.fds)<12, "object_watch")
                 path = self.root/name
@@ -1934,19 +1947,26 @@ def edge_summary(samples):
 
 
 def checked_observation(row, case, spec, mem, run, log, bus, stderr, cook, status, sim):
+    args = (case, spec, mem, run, log, bus, stderr, cook, status, sim)
     try:
-        return ev.judge(case, spec, mem, run, log, bus, stderr, cook, status, sim)
+        regular = ev.judge(*args)
     except ValueError as exc:
-        if case == "C3" and str(exc) == "accepted_issue":
+        if case == "C3" and str(exc) == "trap":
+            # Never grant credit to the old case. Its rejection must be
+            # independently explained by a complete second trace walk.
+            row["legacy_rejection"] = "trap"
+            legacy = ev.judge(*args, regression=True)
+            row["regression_hit"] = True
+            return legacy
+        if case in ("C3", "C3b"):
             try:
                 row["c3_failure"] = c3_summary(ev.frames(log, run, spec), spec, run, cook, status)
-            except Exception:
-                row["c3_failure"] = {"incomplete": 1}
-            try:
                 row["c3_transition"] = edge_summary(ev.frames(log, run, spec))
             except Exception:
-                row["c3_transition"] = {"complete": 0}
+                row["c3_failure"] = {"incomplete": 1}
         raise
+    need(case != "C3", "legacy_unexpected")
+    return regular
 
 
 def remaining_seconds(start, now):
@@ -2065,7 +2085,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=13" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=14" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2104,7 +2124,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "96348f12094b7c73371c927d37c4d91d9d486fb4", "bender_preimage")
+             "526b3b26120689b27927d78eb90580bfe8ca35d6", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2345,6 +2365,10 @@ class Candidate:
         elf_path = comp/(key+".elf")
         b = raw(self.root, elf_path)
         mem, image, segments = ev.inspect_elf(b, case, spec)
+        if case == "C3b":
+            dump = raw(self.root, comp/(key+".dump"), 4<<20)
+            need(digest(dump) == row["sw.dump_sha256"], "disassembly")
+            row["resident_dump_words"] = ev.resident_dump(dump, spec)
         hashes = [self.model, digest(b), digest(image)]
         ev.owner(self.root, self.binary.parent, COMP)
         need(digest(raw(self.root, self.binary, 512 << 20)) == self.model, "model_drift")
@@ -2371,6 +2395,8 @@ class Candidate:
         self.doc["dut_sha"] = self.doc["source_sha"]
         ev.readback(preload_mem, mem)
         row["readback_sha256"] = digest(preload_mem)
+        if case == "C3b":
+            need(row["readback_sha256"] == spec["expected_preload_sha256"], "resident_image")
         need(digest(raw(self.root, self.binary, 512 << 20)) == self.model
              and raw(self.root, elf_path) == b and raw(self.root, sim/"elf_image.hex") == image,
              "post_inputs")
@@ -2393,6 +2419,11 @@ class Candidate:
         self.assert_heads()
         check_projection(self.root, self.base, self.lock, True)
         batch(self.doc)
+        if case == "C3":
+            need(row.get("regression_hit") is True, "legacy_missing")
+            row.update(reason="original_rejected", expectation_met=False,
+                       evidence_status="LEGACY_REJECTION_CONFIRMED")
+            return
         row.update(reason="matched_control", expectation_met=True,
                    evidence_status="OBSERVED_MATCH_REVIEW_REQUIRED")
 
@@ -2462,6 +2493,10 @@ class Candidate:
 REVIEWED_CODES = frozenset("""
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
+slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
+disassembly resident_image vector_csr csr_continuity unexpected_write extra_load
+legacy_alias trap_flush resident_retirement resident_issue resident_delivery resident_path
+legacy_missing legacy_unexpected stale_fetch original_rejected
 accepted_issue alias_escape alias_loop alias_mode alias_owner allowlist
 archive archive_size backend backend_order base bender_contract
 bender_preimage bounds buffer build_command build_failure bus_header
@@ -2575,12 +2610,18 @@ def project(doc):
             "stop_diagnostic","compiler","observation","launch_pid_verified") or k.endswith("_sha256")}
         if "trace_failure" in row:
             view["trace_failure"] = trace_view(row["trace_failure"])
-        if row.get("id") == "C3" and "c3_failure" in row:
+        if row.get("id") == "C3b" and row.get("resident_dump_words") == 17:
+            view["resident_dump_words"] = 17
+        if row.get("id") == "C3":
+            view["regression_hit"] = row.get("regression_hit") is True
+            view["legacy_rejection"] = "trap" if row.get("legacy_rejection") == "trap" else None
+        if row.get("id") in ("C3","C3b") and "c3_failure" in row:
             view["c3_failure"] = c3_view(row["c3_failure"])
             if "c3_transition" in row:
                 view["c3_transition"] = edge_view(row["c3_transition"])
         result["cases"].append(view)
-    result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"])
+    result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"][:3])
+    result["legacy_regression_hit"] = doc["cases"][-1].get("regression_hit") is True
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
     return result
 
@@ -2589,7 +2630,7 @@ def publish(doc, out, summary):
     result=project(doc)
     payload=json.dumps(result,sort_keys=True,allow_nan=False,indent=2).encode()+b"\n"
     need(len(payload)<128<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
-    lines=["### cv32a60x · AB · "+doc["status"], "",
+    lines=["### cv32a60x · AK · "+doc["status"], "",
            "Commit \x60"+(doc["source_sha"] or "unconfirmed")+"\x60. Experimental controls only.",
            "", "| Control | Driver | Cook | Raw verdict | Expectation matched |",
            "|---|---:|---:|---|---|"]
@@ -2599,7 +2640,7 @@ def publish(doc, out, summary):
     if doc["first_error"]:
         a=doc["first_error"]
         lines.extend(["","Stopped in \x60"+a["stage"]+"\x60 at \x60"+a["code"]+"\x60."])
-    lines.extend(["","C2 and C3 must retain FAIL. Five original programs were not run.",
+    lines.extend(["","C2 and C3b retain FAIL. C3 stays rejected. Legacy regression confirmed = "+str(result["legacy_regression_hit"])+". Five original programs were not run.",
                   "Receipt SHA-256 \x60"+digest(payload)+"\x60.",""])
     with (out/"result.json").open("xb") as f:
         f.write(payload)

@@ -21,8 +21,8 @@ SIM = "verilator-obi-probe-run"
 PORTS = "FLSAPZ"
 WIDTH = dict.fromkeys(PORTS, 17)
 WIDTH.update(P_MEM=15, P_SRC=6, SIDE=12, FULL=5, COM=14, ISSUE=16, PIPE=10,
-             FRONT=11, LSU=10, P_BUF=18, P_OPERAND=10, R_FETCH=7, R_ISSUE=11)
-IDS = ("C1", "C2", "C3")
+             FRONT=11, LSU=10, P_BUF=18, P_OPERAND=10, R_FETCH=7, R_ISSUE=11, R_SLOT=5)
+IDS = ("C1", "C2", "C3b", "C3")
 
 
 def need(ok, label):
@@ -143,7 +143,7 @@ def inspect_elf(b, case, spec):
     need(syms == {b"_start": BASE, b"tohost": HOST} and mem[HOST] == mem[HOST+4] == 0, "symbols")
     text = b"".join(mem[BASE+i].to_bytes(4, "little") for i in range(0, spec["reference_text"]["bytes"], 4))
     need(digest(text) == spec["reference_text"]["sha256"], "control_program")
-    if case != "C3":
+    if case not in ("C3", "C3b"):
         need(mem[DATA] == 0xc0def00d and [mem[RW+i] for i in (0, 4, 8, 12)]
              == [0xdeadbeef, 0xdeadbeef, 0x11223344, 0], "control_data")
     lines, prev = [], -8
@@ -244,8 +244,8 @@ def check_terminal(case, spec, rc, cook, status, done, host, errors, cycles):
                 raw=host, tb_errors=errors)
     need(all(exact(v, e[k]) for k, v in real.items()), "raw_result")
     need(type(cycles) is int and 0 < cycles <= spec["limit"] and
-         (case != "C3" or cycles == spec["limit"] == 2000), "duration")
-    if case == "C3":
+         (case not in ("C3", "C3b") or cycles == spec["limit"] == 2000), "duration")
+    if case in ("C3", "C3b"):
         return "*** FAILED *** (obi-probe: no tohost write within 2000 cycles) after 2000 cycles"
     marker = "SUCCESS" if case == "C1" else "FAILED"
     return f"*** {marker} *** (tohost = {host >> 1}) after {cycles} cycles"
@@ -257,11 +257,88 @@ def control_path(case):
         return [*range(31), 33, 34, 35]
     if case == "C2":
         return [*range(22), 32, 33, 34, 35, 36]
-    need(case == "C3", "selection")
+    need(case in ("C3", "C3b"), "selection")
     return [0]
 
 
-def observe(case, spec, words, samples, bus, rc, cook, status):
+VECTOR = BASE + 64
+JUMP = 0x0000006f
+
+
+class Slots:
+    """One-use delivery tokens. Only the original C3 zero vector has two slots."""
+    def __init__(self):
+        self.words = defaultdict(deque)
+        self.epoch = self.highs = self.low_pairs = 0
+        self.high = None
+
+    def purge(self):
+        self.words.clear()
+        self.high = None
+        self.epoch += 1
+
+    def offer(self, tick, pc, word):
+        need(pc % 4 == 0 and 0 <= word < 2**32, "fetch_word")
+        self.words[pc].append((self.epoch, tick, word))
+
+    def issue(self, tick, pc, tid, tap, case, fault):
+        slot_pc, slot_tid, raw_ins, compressed = tap
+        need((slot_pc, slot_tid) == (pc, tid) and compressed in (0, 1)
+             and not pc & 1, "slot_identity")
+        if pc & 2:
+            need(self.high is not None, "high_without_low")
+            epoch, delivered, low, address, word = self.high
+            need(case == "C3" and fault is not None and address+2 == pc
+                 and epoch == self.epoch and fault < delivered < low < tick
+                 and compressed and word == 0 and raw_ins == word >> 16,
+                 "high_slot")
+            self.high = None
+            self.highs += 1
+            return epoch, delivered, word
+        need(self.high is None, "missing_high")
+        need(self.words[pc], "accepted_issue")
+        epoch, delivered, word = self.words[pc].popleft()
+        need(epoch == self.epoch and delivered < tick, "accepted_issue")
+        if word & 3 == 3:
+            need(not compressed and raw_ins == word, "instruction_word")
+        else:
+            need(case == "C3" and fault is not None and fault < delivered
+                 and VECTOR <= pc < HOST and word == 0 and compressed
+                 and raw_ins == (word & 65535), "low_slot")
+            self.high = (epoch, delivered, tick, pc, word)
+            self.low_pairs += 1
+        return epoch, delivered, word
+
+
+def resident_dump(payload, spec):
+    # Compare every disassembled word to the independently pinned RV32I image.
+    rows = {}
+    for line in payload.decode("ascii").splitlines():
+        m = re.fullmatch(r"\s*([0-9a-fA-F]+):\s+([0-9a-fA-F]{8}|(?:[0-9a-fA-F]{2}\s+){3}[0-9a-fA-F]{2})\s+(.+)", line)
+        if not m:
+            continue
+        pc = int(m[1], 16)
+        if BASE <= pc <= VECTOR:
+            need(pc not in rows and pc % 4 == 0, "disassembly")
+            rows[pc] = (int(m[2],16) if len(m[2]) == 8 else int.from_bytes(bytes.fromhex(m[2]),"little"))
+            if pc == VECTOR:
+                need(re.match(r"(?:j|jal)\s+", m[3].lstrip()), "disassembly")
+    need(list(rows) == list(range(BASE, VECTOR+4, 4)) and
+         list(rows.values()) == spec["words"] and rows[VECTOR] == JUMP, "disassembly")
+    return len(rows)
+
+
+def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=False):
+    need(not regression or case == "C3", "selection")
+    extra = vector_commits = vector_issues = vector_returns = 0
+    last_vector = first_vector = previous_trap = None
+    slots, dispatched = Slots(), {}
+    request_epochs = deque()
+    max_gap = 0
+    if case == "C3b":
+        need(words.get(VECTOR) == JUMP and [words.get(BASE+i*4) for i in range(17)] == spec["words"],
+             "resident_image")
+    previous_post = None
     mem = dict(words)
     q = {p: deque() for p in PORTS}
     waits, stalls, blocked, issued, buffers, values = {}, Counter(), Counter(), {}, {}, {}
@@ -273,7 +350,6 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
         compares[21] = [0x5a5ac3c3, 0x5a5ac3c2]
     else:
         compares = {}
-    delivered = defaultdict(deque)
     loads, stores, authorized, retired, accepted = [], [], deque(), [], Counter()
     useful = err_count = seen = raw_host = trap_count = flushes = dropped = 0
     trap = response = fault_pc = error_at = host_at = None
@@ -301,16 +377,48 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
         need(side[8:] == [0, HOST, seen] and all(x in (0, 1) for x in side[:8]), "side")
         flushes += int(any(side[:2]))
         pre_counts = [accepted[p] for p in "FLS"]+[sum(stalls.values()), sum(blocked.values())]
+        if case == "C3b" or regression:
+            need(post[2] == VECTOR and csr[2] == VECTOR, "vector_csr")
+            if previous_post is not None:
+                need(csr == previous_post, "csr_continuity")
+            if ex or trap_count:
+                need(not pipe[2] or (not ex and pipe[3] == 0), "unexpected_write")
+            if not ex:
+                need(post[:3] == csr, "csr_continuity")
+            previous_post = list(post[:3])
+            need(not (st or d["S"][0] or d["S"][7] or any(post[3:])), "unexpected_write")
+            if trap_count:
+                need(not d["L"][0] and not d["L"][7], "extra_load")
         if ack or ex:
             need(ptr in issued and issued[ptr][0] == pc and issued[ptr][1] < t, "commit_owner")
             addr, start = issued.pop(ptr)
+            generation, delivery, original = dispatched.pop((ptr, start))
+            need(delivery < start < t, "slot_time")
             need(not drop and not (ack and ex), "retire")
             if ex:
-                need(case == "C3" and response and (ptr, start) == response[:2]
-                     and t >= response[2] and pc == BASE+4 and cause == 5
-                     and post[:2] == [pc, 5] and not trap_count, "trap")
-                trap, trap_count = t, trap_count+1
+                if regression and trap_count:
+                    need(case == "C3" and previous_trap+1 < t and valid and flush and
+                         pc == VECTOR and cause == 2 and original == 0 and
+                         previous_trap < delivery and post[:2] == [VECTOR, 2], "legacy_alias")
+                    previous_trap = t
+                    extra += 1
+                else:
+                    need(case in ("C3", "C3b") and response and (ptr, start) == response[:2]
+                         and t >= response[2] and pc == BASE+4 and cause == 5
+                         and post[:2] == [pc, 5] and not trap_count, "trap")
+                    if regression or case == "C3b":
+                        need(retired == [0] and flush and valid and original == 0x0002a303, "trap_flush")
+                    trap, trap_count = t, trap_count+1
+                    previous_trap = t
             else:
+                if case == "C3b" and trap_count:
+                    need(pc == VECTOR and original == JUMP and rd == 0 and trap < delivery
+                         and not st, "resident_retirement")
+                    vector_commits += 1
+                    if first_vector is None:
+                        first_vector = t
+                    max_gap = max(max_gap, t - (last_vector if last_vector is not None else trap))
+                    last_vector = t
                 need(valid and pc in words, "retire")
                 word = words[pc]
                 offset = (pc-BASE)//4
@@ -331,11 +439,16 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
         if flush:
             need(not buffers and not values, "flush_load")
             issued.clear()
+            dispatched.clear()
         if kill or flush:
-            delivered.clear()
+            slots.purge()
         if ia and not (kill or flush):
-            need(dv and tid not in issued and ipc % 4 == 0 and delivered[ipc]
-                 and delivered[ipc].popleft() < t, "accepted_issue")
+            need(dv and tid not in issued, "accepted_issue")
+            token = slots.issue(t, ipc, tid, d["R_SLOT"], case, trap)
+            dispatched[tid, t] = token
+            if case == "C3b" and trap_count:
+                need(ipc == VECTOR and token[2] == JUMP and token[1] > trap, "resident_issue")
+                vector_issues += 1
             issued[tid] = (ipc, t)
             operands[tid, t] = d["P_OPERAND"][2:4]
 
@@ -370,7 +483,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
             acc = req & gnt
             bad = int(acc and not BASE <= addr < BAD)
             failed.append(bad)
-            need(not bad or case == "C3" and p == "L" and addr == BAD, "unexpected_error")
+            need(not bad or case in ("C3", "C3b") and p == "L" and addr == BAD, "unexpected_error")
             word = mem.get(addr & ~3, 0)
             if p in "LS":
                 exp_pm += [acc, acc-bad] + ([we] if p == "S" else []) + [
@@ -378,6 +491,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
                     word if acc and not bad and (we == (p == "S")) else 0]
             if acc:
                 need(we == int(p == "S"), "direction")
+                if p == "F":
+                    request_epochs.append(slots.epoch)
                 accepted[p] += 1
                 active.append(f"{t} {label} A {'w' if we else 'r'} 0x{addr:09x} be={be:04b}" +
                               (f" wdata=0x{wd:08x}" if we else ""))
@@ -414,13 +529,19 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
                                   ("" if p == "S" else f"rdata=0x{val:08x} ") + f"err={err}")
                     if p == "F":
                         seen_fetch = True
+                        grant_epoch = request_epochs.popleft()
                         fv, fr, fe, fpc, ins, bits = d["R_FETCH"]
                         pending, giveup, useful_rsp, replay, lost, valid_f, inflight, flushing, _, fr2 = front
                         need(valid_f and useful_rsp == 1-pending and bits == 32 and fr2 == fr, "front")
                         if fv and fr and not fe and not any((pending, giveup, replay, lost, flushing, *side[:2])):
                             need(inflight and fpc == old_addr and fpc % 4 == 0
                                  and ins == val == words.get(fpc, 0), "fetch_word")
-                            delivered[fpc].append(t)
+                            if not (kill or flush):
+                                need(grant_epoch == slots.epoch, "stale_fetch")
+                                slots.offer(t, fpc, ins)
+                                if case == "C3b" and trap_count and fpc == VECTOR:
+                                    need(ins == JUMP and before > trap, "resident_delivery")
+                                    vector_returns += 1
                             useful += 1
                         else:
                             dropped += 1
@@ -451,9 +572,18 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
     need(next(buslog, None) is None and useful and not q["S"] and not q["L"] and
          not authorized and not values and not buffers and all(p == "F" for p, _ in waits), "drain")
     path = control_path(case)
-    need(retired[:len(path)] == path and (len(retired) == len(path) or
-         case != "C3" and all(i == path[-1]+1 for i in retired[len(path):])), "control_flow")
-    if case == "C3":
+    if case == "C3b":
+        need(trap_count == 1 and not extra and retired == [0] + [16]*vector_commits
+             and vector_returns >= vector_issues >= vector_commits >= 2
+             and trap < first_vector <= last_vector and max(max_gap,t-last_vector) < 32
+             and not slots.highs, "resident_path")
+    else:
+        need(retired[:len(path)] == path and (len(retired) == len(path) or
+             case != "C3" and all(i == path[-1]+1 for i in retired[len(path):])), "control_flow")
+    if regression:
+        need(extra > 0 and slots.highs > 0 and slots.low_pairs >= slots.highs,
+             "legacy_missing")
+    if case in ("C3", "C3b"):
         need(loads == [(BAD, 0, 1)] and not stores and trap_count == 1 and trap >= response[2]
              and not seen, "error_chain")
     else:
@@ -466,7 +596,11 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
             and stores[2][3] == 16 and mem[RW+8] == 0x1122a544 and
             stores[3] == (HOST, 15, raw_host, path[-1]) and not trap_count, "self_check")
     marker = check_terminal(case, spec, rc, cook, status, *close, t+1)
-    return dict(err=err_count, cause=5 if trap_count else None, fault_pc=fault_pc,
+    return dict(max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
+                vector_commits=vector_commits, first_vector=first_vector, last_vector=last_vector,
+                compressed_highs=slots.highs, compressed_lows=slots.low_pairs, generations=slots.epoch,
+                fault_events=trap_count, vector_illegal_events=extra, regression_only=regression,
+                err=err_count, cause=5 if trap_count else None, fault_pc=fault_pc,
                 ordered_loads=loads, ordered_stores=stores, final_host_register=raw_host,
                 store_responses=accepted["S"]-len(q["S"]), data_queues_empty=not q["L"] and not q["S"],
                 failed_compare_pc=BASE+4*21 if case=="C2" else None,
@@ -479,14 +613,14 @@ def observe(case, spec, words, samples, bus, rc, cook, status):
                 load_fault_cycle=trap, load_err_cycle=response[2] if response else None)
 
 
-def judge(case, spec, mem, run, log, bus, stderr, cook, status, sim):
-    stats = observe(case, spec, mem, frames(log, run, spec), bus, run["rc"], cook, status)
+def judge(case, spec, mem, run, log, bus, stderr, cook, status, sim, *, regression=False):
+    stats = observe(case, spec, mem, frames(log, run, spec), bus, run["rc"], cook, status, regression=regression)
     marker = stats.pop("marker")
     lines = log.decode("ascii").splitlines()
     need(stderr == (marker+"\n").encode() and [l for l in lines if "***" in l] == [marker], "verdict")
     need(not any("%Error" in l or "%Fatal" in l for l in lines), "runtime_error")
     faults = [l for l in lines if "ERROR" in l]
-    need(not faults if case != "C3" else len(faults) == 1 and re.fullmatch(
+    need(not faults if case not in ("C3", "C3b") else len(faults) == 1 and re.fullmatch(
         rf"\[obi-probe\] ERROR cycle {stats['error_at']}: unsupported access or broken address phase "
         r"\(fetch 0 load 1 store 0 amo 0 ptw 0 zcmt 0\)", faults[0]), "error_message")
     f, l, s = stats["requests"]
@@ -495,7 +629,7 @@ def judge(case, spec, mem, run, log, bus, stderr, cook, status, sim):
                 f"word at base after preload: 0x{mem[BASE]:08x}", f"tohost address: 0x{HOST:09x}",
                 f"driver: {n+10} clock cycles (10 in reset), DUT cycles after reset {n}",
                 f"driver: OBI address phases fetch {f} load {l} store {s}, testbench errors {len(faults)}"]
-    if case != "C3":
+    if case not in ("C3", "C3b"):
         required += [f"cycle {stats['host_at']}: DUT store to tohost 0x{HOST:09x} on the OBI store bus, "
                      f"wdata 0x{stats['raw_tohost']:08x} be 1111",
                      f"cycle {n-1}: store responses drained, memory word at tohost 0x{stats['raw_tohost']:08x}"]

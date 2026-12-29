@@ -28,12 +28,12 @@ jobs:
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 13
+          fetch-depth: 14
           submodules: false
           persist-credentials: false
           clean: false
           lfs: false
-      - name: Build once and compare C1 C2 C3 with their original outcomes
+      - name: Build once and compare C1 C2 C3b and verify original C3 rejection
         shell: bash
         timeout-minutes: 14
         env:
