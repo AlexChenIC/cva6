@@ -77,6 +77,7 @@ def fixture(lock):
           "cases":[mock_case(i,sha,tree) for i in (0,1)],"git_tree":dict.fromkeys(range(12),"d"*40)}
     tools={k:{"file":fp(7),"version":fp(12)} for k in p.TOOLS}
     rec["host_checks"]=[dict(phase=phase,checks=dict.fromkeys(supply.HOST_KEYS,"ok"),
+                             modes={},packages={k:c.digest(k.encode()) for k in supply.CM_HOST},
                              versions=fp(12),verified=dict.fromkeys(supply.HOST_KEYS,fp(8)))
                         for phase in supply.HOST_PHASES]
     rec["workflow"]=lock["workflow_sha256"]
@@ -511,10 +512,10 @@ def host_tests():
             assert step=="cmake-compare"
             return ""
     original=supply._root_owned
-    def owned(st):
+    def owned(st,*where):
         # The local test directory is owned by this test process.
         assert st.st_uid==os.getuid()
-        original(SimpleNamespace(st_mode=st.st_mode,st_uid=0))
+        original(SimpleNamespace(st_mode=st.st_mode,st_uid=0),*where)
     with TemporaryDirectory() as tmp:
         base=Path(tmp).resolve()
         docs=base/"docs"
@@ -600,8 +601,164 @@ def host_tests():
                          "checks":len(supply.HOST_KEYS),"model_executed":False}))
 
 
+def mode_tests():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    import runner
+    lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
+    spec=lock["cmake"]
+    seq=[]
+    def reject(tag,fn,*args):
+        try:
+            fn(*args)
+        except c.Reject as ex:
+            seq.append([tag,str(ex)])
+            return str(ex)
+        raise AssertionError(tag)
+    class StopHere(Exception):
+        pass
+    class Guest:
+        def __init__(self):
+            self.record={}
+            self.lock=lock
+        def call(self,step,args,seconds):
+            if step=="cmake-host":
+                return "\n".join(f"{k}|amd64|1:2.3-4~test|installed" for k in supply.CM_HOST)
+            if step=="cmake-owners":
+                return "\n".join(str(abi/k) for k,(pkg,_) in supply.ABI.items() if pkg==args[-1])
+            assert step in ("dpkg-query","cmake-compare")
+            return ""
+        def verify(self):
+            pass
+        def tool(self,*args):
+            pass
+    with TemporaryDirectory() as tmp:
+        base=Path(tmp).resolve()
+        docs,abi=base/"docs",base/"abi"
+        abi.mkdir()
+        for k in supply.CM_HOST:
+            supply.write_once(docs/k/"copyright",b"license\n")
+        for k in supply.ABI:
+            supply.write_once(abi/k,b"library\n")
+        real=supply._root_owned
+        def scenario(label,level,point,affected,mask,owner=0):
+            guest=Guest()
+            calls=[]
+            def owned(st,where,when):
+                hit=where==level and when==point and st.st_ino in affected
+                calls.append((where,when,hit))
+                real(SimpleNamespace(st_mode=st.st_mode | (mask if hit else 0),
+                                     st_uid=owner if hit else 0),where,when)
+            with patch.object(supply,"DOCROOT",docs),patch.object(supply,"ABIROOT",abi),\
+                 patch.object(supply,"_root_owned",owned),\
+                 patch.object(supply,"act_inputs",side_effect=StopHere) as next_stage:
+                if label=="clean":
+                    try:
+                        runner.Job.execute(guest)
+                    except StopHere:
+                        assert guest.stage=="sources" and next_stage.call_count==1
+                    else:
+                        raise AssertionError(label)
+                    for phase in supply.HOST_PHASES[1:]:
+                        supply.host_evidence(guest,spec,phase)
+                    p.validate_host(dict(**guest.record,step=None,cause=None),True)
+                    assert all(not x["modes"] for x in guest.record["host_checks"])
+                    return
+                why=reject(label,runner.Job.execute,guest)
+                next_stage.assert_not_called()
+                assert why==("abi-owner" if owner else "abi-mode") and guest.stage=="host"
+                assert guest.step=="host-files" and "deb_licenses" not in guest.record
+                p.validate_host(dict(**guest.record,stage="host",cases=[],cmake=None,module_count=0,
+                                     signature_words=None,elf={},hashes=dict.fromkeys((
+                                         "source","intermediate","selfcheck","signature","results",
+                                         "control","model","build_cmd","build_report")),
+                                     cause=why,error="rejected",step="host-files"),False)
+                row,=guest.record["host_checks"]
+                if not owner:
+                    names=[b for a,b in supply.MODE_BITS if a & mask]
+                    assert row["modes"] and all(z==dict(level=level,point=point,bits=names)
+                                                for z in row["modes"].values())
+                else:
+                    assert not row["modes"]
+                assert all(k not in row["verified"] for k in row["modes"])
+                if level=="doc-root":
+                    assert not any(w=="package-dir" for w,_,_ in calls)
+                assert str(tmp) not in c.json.dumps(row) and "1:2.3-4~test" not in c.json.dumps(row)
+                return row
+        inode=lambda p:p.stat().st_ino
+        scenario("clean","", "",set(),0)
+        first=scenario("root","doc-root","opened",{inode(docs)},0o002)
+        ends=scenario("leaves","leaf","lookup",{inode(docs/k/"copyright") for k in supply.CM_HOST},0o002)
+        assert first["checks"]==ends["checks"] and first["modes"]!=ends["modes"]
+        assert list(first["checks"].values()).count("mode")==4 and len(first["verified"])==6
+        pkg={inode(docs/"procps")}
+        leaf={inode(docs/"procps/copyright")}
+        multi=scenario("package","package-dir","lookup",pkg,0o6022)
+        assert multi["modes"]["notice-procps"]["bits"]==["setuid","setgid","group-write","other-write"]
+        scenario("pkg-opened","package-dir","opened",pkg,0o020)
+        scenario("pkg-recheck","package-dir","recheck-opened",pkg,0o020)
+        scenario("opened","leaf","opened",leaf,0o4000)
+        scenario("leaf-again","leaf","recheck-lookup",leaf,0o2000)
+        scenario("owner-first","leaf","lookup",leaf,0o6022,42)
+        scenario("abi-root","abi-root","opened",{inode(abi)},0o020)
+        one=scenario("abi-leaf","leaf","lookup",{inode(abi/"libc.so.6")},0o002)
+        assert list(one["modes"])==["abi-c"] and len(one["verified"])==9
+        (docs/"procps").rename(docs/"destination")
+        (docs/"procps").symlink_to("destination")
+        scenario("link-dir","target-dir","lookup",pkg,0o020)
+        scenario("link-leaf","target-leaf","opened",leaf,0o020)
+        scenario("link-again","target-leaf","recheck-lookup",leaf,0o002)
+        # Simulate different directory and file identities between lstat and fd access.
+        original=supply._root_owned
+        def same_owner(st,*where):
+            original(SimpleNamespace(st_mode=st.st_mode,st_uid=0),*where)
+        with patch.object(supply,"DOCROOT",docs),patch.object(supply,"_root_owned",same_owner):
+            with patch.object(os.path,"samestat",return_value=False):
+                assert reject("directory-replaced",supply._host_data,docs,Path("libc6/copyright"))=="object"
+            orig=supply._stamp
+            def swap(st):
+                stamp=orig(st)
+                if stat.S_ISREG(st.st_mode):
+                    stamp=stamp[:1]+(stamp[1]+swap.i,)+stamp[2:]
+                    swap.i+=1
+                return stamp
+            swap.i=0
+            with patch.object(supply,"_stamp",swap):
+                assert reject("file-replaced",supply._host_data,docs,Path("libc6/copyright"))=="object"
+        for label in ("raw","mixed","repeat","out-of-order","empty","bad-level","bad-point","root-mismatch",
+                      "impossible","extra","missing","ok-with-mode","relabel","short","free","package","old"):
+            row=copy.deepcopy(first)
+            key="notice-libc6"
+            value=row["modes"][key]
+            if label=="raw":value["bits"]=0o002
+            if label=="mixed":value["bits"]=["other-write","unlisted"]
+            if label=="repeat":value["bits"]*=2
+            if label=="out-of-order":value["bits"]=["other-write","group-write"]
+            if label=="empty":value["bits"]=[]
+            if label=="bad-level":value["level"]="/path"
+            if label=="bad-point":value["point"]="str"
+            if label=="root-mismatch":value["level"]="abi-root"
+            if label=="impossible":value["point"]="lookup"
+            if label=="extra":value["text"]="unlisted"
+            if label=="missing":del row["modes"][key]
+            if label=="ok-with-mode":row["modes"]["abi-c"]=value
+            if label=="relabel":row["checks"][key]="empty"
+            if label=="short":row["packages"]["libc6"]="abcd"
+            if label=="free":row["packages"]["procps"]="1:2.3-4~test"
+            if label=="package":row["packages"]["new"]="0"*64
+            if label=="old":del row["modes"]
+            reject(label,p.validate_host,dict(host_checks=[row],cause="abi-mode",error="rejected",step="host-files"),False)
+        changed=fixture(lock)
+        changed["host_checks"][-1]["packages"]["procps"]="f"*64
+        reject("changed-package",p.validate_host,changed,True)
+        print(c.json.dumps(dict(mode="local-synthetic-AG",refused=seq,clean_to_sources=True,
+                                root=first["modes"],leaves=ends["modes"],multiple=multi["modes"],
+                                confirmed_no_download=True,model_executed=False)))
+
+
 if __name__=="__main__":
     test()
     copy_tests()
     cmake_tests()
     host_tests()
+    mode_tests()

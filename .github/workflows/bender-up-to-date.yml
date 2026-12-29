@@ -102,23 +102,27 @@ jobs:
               git(path,"checkout","-q","--detach",h)
               need(rev(path,"HEAD")==h)
               git(path,"diff-files","--quiet","--ignore-submodules=all")
-          def verify_root(head):
+          def verify_root(head, *, before_checkout=False):
               cur = head
               if os.environ["GITHUB_EVENT_NAME"]=="push":
-                  # AF only. The new tip and its tree come from the actual checked-out event.
+                  # AG only. The new tip and its tree come from the actual checked-out event.
                   chain = (
+                      ("059c1fa3b7df232c955c50d183e1e96e356a82f7","8386080521aa44a8ca27733bc8a660aacb5cd667"),
                       ("b7437a0c18a45f077bb8b92e090b80f1a370628a","6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"),
                       ("ceab6b4c70bafdf97bfe182cf0345f7130bd6b48","0277080c7bf9d04d4dc2ff44669d6e65b280c518"),
                       ("a06272054f17f67a9d973b42d84b5ced3a944bf6","41b93a98cb315849af215e100118fbc51f421fd7"),
                       ("ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56","973f97346803f78aa280593a24e951cf0c690717")
                   )
-                  need(head==identity(os.environ)==rev(root,"HEAD"))
+                  need(head==identity(os.environ))
                   need(P["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke")
                   need(chain[-1]==(P["base"],P["tree"]) and head not in dict(chain))
                   event=json.loads(regular(Path(os.environ["GITHUB_EVENT_PATH"])))
                   need(event["repository"]["id"]==1128911372 and event["repository"]["full_name"]=="AlexChenIC/cva6")
                   need(event["ref"]==P["ref"] and event["after"]==head and event["before"]==chain[0][0])
                   need(all(event[key] is False for key in ("created","deleted","forced")))
+                  if before_checkout:
+                      return 6
+                  need(head==rev(root,"HEAD"))
                   tree=rev(root,"HEAD^{tree}")
                   need(re.fullmatch("[0-9a-f]{40}",tree))
                   for parent,parent_tree in chain:
@@ -129,6 +133,8 @@ jobs:
                       need(rev(root,parent+"^{tree}")==parent_tree)
                       cur,tree=parent,parent_tree
               else:
+                  if before_checkout:
+                      return 5
                   if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
                       left,cur = git(root,"show","-s","--format=%P",head).decode().split()
                       need(left==P["base"])
@@ -299,7 +305,7 @@ jobs:
           def check():
               global phase
               phase="checkout"
-              checkout(root,"https://github.com/AlexChenIC/cva6.git",head,5)
+              checkout(root,"https://github.com/AlexChenIC/cva6.git",head,verify_root(head,before_checkout=True))
               verify_root(head)
               metrics.update(sha=head,tree=rev(root,"HEAD^{tree}"))
               phase="recursive"

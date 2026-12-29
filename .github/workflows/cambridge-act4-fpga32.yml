@@ -34,7 +34,7 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == b7437a0c18a45f077bb8b92e090b80f1a370628a ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == 059c1fa3b7df232c955c50d183e1e96e356a82f7 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA b7437a0c18a45f077bb8b92e090b80f1a370628a" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 6fb18cff3df7cdb918ccdc8e6466943115fb7ef2 ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 059c1fa3b7df232c955c50d183e1e96e356a82f7" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 8386080521aa44a8ca27733bc8a660aacb5cd667 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"

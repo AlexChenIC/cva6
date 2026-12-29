@@ -14,7 +14,7 @@
   },
   "workflow_name": "Cambridge AB ACT4 FPGA32 Candidate",
   "side_file": ".github/workflows/bender-up-to-date.yml",
-  "side": "3fccaaddf2c2ab3b78364b77d3cb3e962db9237572a9e9651966664ddc678068",
+  "side": "6c4be0d6ff8dc3510dee50f2d028c6ca4bf4cddaf44948ecd23c0f8217c46d56",
   "c3": {
     "cook.py": "930078483cf33699a7139020baf7717671819996d3d86249d6171bd5fc111cfc",
     "flows/recipes/git_dependencies.py": "f7c14fba49480b9d580bc73906bfc7d2f409d9e7e523797b71b64e3fea6ca811",
@@ -412,7 +412,7 @@
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
   "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-  "workflow_sha256": "accfc64174f09ed55319308d2bfc8030984530b9e36c7d3ab66a828cd32915b9",
+  "workflow_sha256": "bde093ad2b40e0763634ca2491b20f66c3628151c5d0c0e00939ce1e89539de7",
   "cmake": {
     "packages": {
       "cmake": {

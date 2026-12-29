@@ -395,14 +395,20 @@ def _stamp(st):
             st.st_nlink,st.st_mtime_ns,st.st_ctime_ns)
 
 
-def _root_owned(st):
+MODE_BITS=((0o4000,"setuid"),(0o2000,"setgid"),(0o020,"group-write"),(0o002,"other-write"))
+
+
+def _root_owned(st,level,point):
     check(st.st_uid==0,"owner")
-    if not stat.S_ISLNK(st.st_mode):
-        check(not st.st_mode & 0o6022,"mode")
+    if not stat.S_ISLNK(st.st_mode) and st.st_mode & 0o6022:
+        error=Reject("mode")
+        error.detail=dict(level=level,point=point,
+                          bits=[name for mask,name in MODE_BITS if st.st_mode & mask])
+        raise error
 
 
-def _leaf(st):
-    _root_owned(st)
+def _leaf(st,level="leaf",point="lookup"):
+    _root_owned(st,level,point)
     check(stat.S_ISREG(st.st_mode),"type")
     check(st.st_size>0,"empty")
     check(st.st_size<=64<<20,"oversize")
@@ -414,18 +420,19 @@ def _same(before,after):
 
 
 @contextlib.contextmanager
-def _at(root,relative):
+def _at(root,relative,*,recheck=False):
     # Walk from the trusted root with directory FDs. Never follow a kernel
     # symlink implicitly. A link may only name another member under this root.
     check(root in (DOCROOT,ABIROOT) and root.is_absolute() and root.resolve(strict=True)==root,"root")
     flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY
     with contextlib.ExitStack() as stack:
-        def folder(name,fd=None):
+        point="recheck-" if recheck else ""
+        def folder(name,level,fd=None):
             handle=os.open(name,flags,dir_fd=fd)
             stack.callback(os.close,handle)
-            _root_owned(os.fstat(handle))
+            _root_owned(os.fstat(handle),level,point+"opened")
             return handle
-        top=folder(root)
+        top=folder(root,"doc-root" if root==DOCROOT else "abi-root")
         parent=top
         route=[]
         done=[]
@@ -435,7 +442,11 @@ def _at(root,relative):
             name=todo.pop(0)
             check(name not in ("",".","..","/") and "/" not in name,"boundary")
             st=os.stat(name,dir_fd=parent,follow_symlinks=False)
-            _root_owned(st)
+            if todo:
+                level="target-dir" if route or root==ABIROOT else "package-dir"
+            else:
+                level="target-leaf" if route else "leaf"
+            _root_owned(st,level,point+"lookup")
             if stat.S_ISLNK(st.st_mode):
                 links+=1
                 check(links<=8,"link")
@@ -452,11 +463,11 @@ def _at(root,relative):
                 parent=top
             elif todo:
                 check(stat.S_ISDIR(st.st_mode),"directory")
-                parent=folder(name,parent)
+                parent=folder(name,level,parent)
                 check(os.path.samestat(st,os.fstat(parent)),"object")
                 done.append(name)
             else:
-                _leaf(st)
+                _leaf(st,level,point+"lookup")
                 actual=root.joinpath(*done,name)
                 check(actual.is_relative_to(root) and (root!=ABIROOT or actual.parent==root),"boundary")
                 yield parent,name,actual,_stamp(st),tuple(route)
@@ -469,14 +480,14 @@ def _host_data(root,relative):
         flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
         with os.fdopen(os.open(key,flags,dir_fd=parent),"rb") as f:
             start=os.fstat(f.fileno())
-            _leaf(start)
+            _leaf(start,"target-leaf" if route else "leaf","opened")
             _same(before,_stamp(start))
             content=f.read(start.st_size+1)
             check(len(content)==start.st_size,"short")
             fp=digest(content)
             _same(before,_stamp(os.fstat(f.fileno())))
             _same(before,_stamp(os.stat(key,dir_fd=parent,follow_symlinks=False)))
-            with _at(root,relative) as (_,_,again,after,aliases):
+            with _at(root,relative,recheck=True) as (_,_,again,after,aliases):
                 check(again==path and aliases==route,"link")
                 _same(before,after)
             return path,fp,before,route
@@ -498,7 +509,7 @@ def _installed(ctx):
     return host
 
 
-def _observe(root,relative,previous,owners):
+def _observe(root,relative,previous,owners,*,key=None,modes=None):
     try:
         item=_host_data(root,relative)
         if owners is not None:
@@ -512,6 +523,9 @@ def _observe(root,relative,previous,owners):
         raise
     except Reject as err:
         check(str(err) in HOST_REASONS,"abi-internal")
+        if str(err)=="mode" and modes is not None:
+            check(key in HOST_KEYS and key not in modes and hasattr(err,"detail"),"abi-internal")
+            modes[key]=err.detail
         return str(err),None
     except FileNotFoundError:
         return "missing",None
@@ -545,14 +559,20 @@ def host_evidence(ctx,spec,phase):
     ctx.step="host-files"
     checks={}
     snapshots={}
+    modes={}
     prev={} if phase=="early" else ctx.host_snapshot
     for name in CM_HOST:
         key="notice-"+name
-        checks[key],snapshots[key]=_observe(DOCROOT,Path(name)/"copyright",prev.get(key),None)
+        checks[key],snapshots[key]=_observe(DOCROOT,Path(name)/"copyright",prev.get(key),None,
+                                              key=key,modes=modes)
     for soname,(pkg,label) in ABI.items():
         key="abi-"+label
-        checks[key],snapshots[key]=_observe(ABIROOT,Path(soname),prev.get(key),owned[pkg])
-    event=dict(phase=phase,checks=checks,
+        checks[key],snapshots[key]=_observe(ABIROOT,Path(soname),prev.get(key),owned[pkg],
+                                              key=key,modes=modes)
+    # Bind the original binary package name and complete version without publishing either version or path.
+    packages={k:digest(json.dumps(["ubuntu","24.04","amd64",k,versions[k]],
+                                  separators=(",",":")).encode()) for k in CM_HOST}
+    event=dict(phase=phase,checks=checks,modes=modes,packages=packages,
                versions=digest(json.dumps(versions,sort_keys=True).encode()),
                verified={k:s[1] for k,s in snapshots.items() if s is not None})
     history.append(event)

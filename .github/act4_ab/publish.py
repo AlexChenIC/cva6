@@ -11,7 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, digest,
                     read, check, parse, finish)
 from profile_emit import HEADER
-from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS
+from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS, CM_HOST, MODE_BITS
 
 HASH="[a-f0-9]{64}"
 OID="[a-f0-9]{40}"
@@ -128,18 +128,46 @@ def fp(value,fmt=HASH):
     return type(value) is str and bool(re.fullmatch(fmt,value))
 
 
+def validate_modes(codes,modes):
+    check(type(modes) is dict and set(modes)=={k for k in codes if codes[k]=="mode"},"proof-mode-set")
+    for key,detail in modes.items():
+        doc=key.startswith("notice-")
+        root="doc-root" if doc else "abi-root"
+        levels=(root,"leaf","target-dir","target-leaf")+(("package-dir",) if doc else ())
+        check(type(detail) is dict and set(detail)=={"level","point","bits"},"proof-mode-fields")
+        level,point,bits=detail["level"],detail["point"],detail["bits"]
+        check(type(level) is str and level in levels and type(point) is str and
+              point in ("lookup","opened","recheck-lookup","recheck-opened") and
+              (level!=root or point in ("opened","recheck-opened")) and
+              (level not in ("leaf","target-leaf") or point!="recheck-opened"),"proof-mode-location")
+        check(type(bits) is list and 1<=len(bits)<=4 and
+              bits==[name for _,name in MODE_BITS if name in bits],"proof-mode-bits")
+
+
 def validate_host(d,ok):
     rows=d["host_checks"]
     check(type(rows) is list and len(rows)<=len(HOST_PHASES) and
           (not ok or len(rows)==len(HOST_PHASES)),"proof-host-count")
     for pos,row in enumerate(rows):
-        check(type(row) is dict and set(row)=={"phase","checks","versions","verified"}
+        check(type(row) is dict and set(row)=={"phase","checks","versions","verified","modes","packages"}
               and row["phase"]==HOST_PHASES[pos] and fp(row["versions"]),"proof-host-phase")
         codes=row["checks"]
         verified=row["verified"]
+        packages=row["packages"]
+        check(type(packages) is dict and set(packages)==set(CM_HOST) and
+              all(fp(v) for v in packages.values()) and len(set(packages.values()))==len(CM_HOST)
+              and packages==rows[0]["packages"],"proof-host-packages")
         check(type(codes) is dict and set(codes)==set(HOST_KEYS)
               and all(type(x) is str and x in ("ok",)+HOST_REASONS for x in codes.values()),
               "proof-host-checks")
+        validate_modes(codes,row["modes"])
+        if row["modes"]:
+            check(d["stage"]==("host" if pos==0 else "tools") and d["cases"]==[] and
+                  (pos!=0 or (d["cmake"] is None and d["module_count"]==0 and
+                              d["signature_words"] is None and all(x is None for x in d["elf"].values())
+                              and all(d["hashes"][k] is None for k in ("source","intermediate","selfcheck",
+                                      "signature","results","control","model","build_cmd","build_report")))),
+                  "proof-host-order")
         check(type(verified) is dict and set(verified)=={k for k in codes if codes[k]=="ok"}
               and all(fp(v) for v in verified.values()),"proof-host-digest")
         if pos:
@@ -196,7 +224,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="fc5d864f0c65c84b8ceafe661ebcac55aa26e618242bec4f29aa1ca2e193034a",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -254,11 +282,11 @@ def emit():
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513"
+    check(digest(lock)=="fc5d864f0c65c84b8ceafe661ebcac55aa26e618242bec4f29aa1ca2e193034a"
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "44e43bc53158db79fe1aea0201bd70c4a413ee6870d8c7dccd9fea670054d3fd","proof-code")
+          "bdec524150492732554ab09edfb2049a3dc1d3517ca952fd955706698c3182be","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"

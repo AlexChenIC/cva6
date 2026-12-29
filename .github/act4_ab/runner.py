@@ -22,8 +22,10 @@ import simulate
 from publish import project, reason
 
 
-PREVIOUS="b7437a0c18a45f077bb8b92e090b80f1a370628a"
-PREVIOUS_TREE="6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"
+PREVIOUS="059c1fa3b7df232c955c50d183e1e96e356a82f7"
+PREVIOUS_TREE="8386080521aa44a8ca27733bc8a660aacb5cd667"
+AE="b7437a0c18a45f077bb8b92e090b80f1a370628a"
+AE_TREE="6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"
 AD="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
 AD_TREE="0277080c7bf9d04d4dc2ff44669d6e65b280c518"
 ORIGINAL="a06272054f17f67a9d973b42d84b5ced3a944bf6"
@@ -127,7 +129,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="9462a96c2b19a3cb69de8d709a0ac5e70b915edccfb37a6515b472710aac0513"
+        check(digest(read(CODE/"lock.json"))=="fc5d864f0c65c84b8ceafe661ebcac55aa26e618242bec4f29aa1ca2e193034a"
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
               and os.environ["JOB_REF"]==t["identity"]["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke"
@@ -139,12 +141,14 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AD],
+        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AE],[AE,AD],
                                            [AD,ORIGINAL],[ORIGINAL,BASE]]
               and self.git(root,"rev-parse",AD+"^{tree}").strip()==AD_TREE
               and self.git(root,"rev-parse",ORIGINAL+"^{tree}").strip()==ORIGINAL_TREE
+              and self.git(root,"rev-parse",AE+"^{tree}").strip()==AE_TREE
               and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
-        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AD),
+        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AE),
+                                  (AE,AE_TREE,AD),
                                   (AD,AD_TREE,ORIGINAL),(ORIGINAL,ORIGINAL_TREE,BASE)):
             headers=self.git(root,"cat-file","commit",child).split("\n\n",1)[0].splitlines()
             check([x for x in headers if x.startswith("parent ")]==["parent "+parent]
