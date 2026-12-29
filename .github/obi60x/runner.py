@@ -48,9 +48,9 @@ CONFIG = """probe-llvm18:
 LIMIT = 2080
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = PARENT
-PREVIOUS_TREE = TREE
-IS_FIRST = True
+PREVIOUS = "2977e62ac8ec7bb3aeb2859b43f4a4bef7d09308"
+PREVIOUS_TREE = "6dbc9466a542d2fc76f4dd7d79c10134c626ac3c"
+IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
 EXPECTED = {"C1": (0, 0, "pass", 1, 0), "C2": (2, 1, "fail", 5, 2),
@@ -534,6 +534,63 @@ def children():
     ids = Path("/proc/self/task/"+str(os.getpid())+"/children").read_text().split()
     need(all(k.isdecimal() and int(k)>1 for k in ids), "private_owner")
     return [int(k) for k in ids]
+
+
+VL_MAKE = ["/usr/bin/make", "-C", "src", "-j2", "opt", "VL_NOOPT=1"]
+
+
+def check_wait(step, tool_make):
+    if not tool_make:
+        need(not children(), "process_leak")
+        return
+    # The direct make status comes first. Never credit a failed invocation
+    # even if all of its adopted children have already exited.
+    if type(step["rc"]) is not int or step["rc"] != 0:
+        try:
+            step["adopted"] = len(children())
+        except Exception:
+            step["adopted"] = None
+        raise ValueError("verilator_make")
+    pending = children()
+    step["adopted"] = len(pending)
+    need(len(set(pending)) == len(pending) <= 64, "process_leak")
+    for pid in pending:
+        handle = os.pidfd_open(pid)
+        try:
+            need(pid in children(), "private_owner")
+            got, status = os.waitpid(pid, os.WNOHANG)
+            need(got == pid and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0,
+                 "process_leak")
+        finally:
+            os.close(handle)
+    need(not children(), "process_leak")
+    step["reaped_zero"] = len(pending)
+
+
+def make_failure(candidate, step, log):
+    # Failure path only. Never copy unfinished or free-form messages.
+    if step.get("writers_stopped") is not True:
+        return
+    verify_owner(candidate.root, candidate.owner, candidate.doc)
+    need(not children(), "process_leak")
+    blob = bounded_log(candidate.root, log, 32 << 20)
+    step["output"] = digest(blob)
+    annotate(step, blob)
+    for token, label in ((b"File size limit exceeded", "FILE_LIMIT"),
+                         (b"File too large", "FILE_SIZE"),
+                         (b"No space left on device", "SPACE"),
+                         (b"Killed", "KILLED"),
+                         (b"Permission denied", "PERMISSION"),
+                         (b"Operation not permitted", "NOT_PERMITTED"),
+                         (b"No such file or directory", "MISSING"),
+                         (b"undefined reference", "LINK")):
+        if token in blob:
+            step["make_hint"] = label
+            break
+    for target in (b"V3PchAstMT.h.gch", b"V3PchAstNoMT.h.gch", b"verilator_bin"):
+        if any(b"***" in line and target in line for line in blob.splitlines()):
+            step["make_target"] = target.decode("ascii")
+            break
 
 
 def finish_owned():
@@ -1253,6 +1310,9 @@ class Candidate:
         cap = self.root/f"capture-{idx}"
         start = time.monotonic()
         seconds = min(timeout, self.remaining())
+        tool_make = (cmd == VL_MAKE and cwd == self.root/"verilator" and
+                     self.doc["stages"][-1]["name"] == "verilator" and
+                     checked is True and watcher is None and not capture)
         step = dict(rc=None, argv=digest(json.dumps(cmd).encode()), output=None)
         self.doc["steps"].append(step)
         with log.open("xb") as err, cap.open("xb") as result:
@@ -1261,7 +1321,7 @@ class Candidate:
                                  start_new_session=True, env={**self.env, **(env or {})})
             try:
                 step["rc"] = p.wait(timeout=seconds) if watcher is None else watcher.wait(p, seconds)
-                need(not children(), "process_leak")
+                check_wait(step, tool_make)
             except BaseException as exc:
                 # The identity-checked job owns all of these direct/adopted children.
                 # Preserve the first error. No result or private cleanup on uncertainty.
@@ -1270,6 +1330,11 @@ class Candidate:
                     step["writers_stopped"] = True
                 except Exception:
                     step["writers_stopped"] = False
+                if tool_make:
+                    try:
+                        make_failure(self, step, log)
+                    except Exception:
+                        step["failure_recorded"] = False
                 if isinstance(exc, subprocess.TimeoutExpired):
                     raise ValueError("timeout") from None
                 raise
@@ -1300,7 +1365,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=2" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=3" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1457,8 +1522,17 @@ class Candidate:
 
     def verilator(self, d):
         self.call(["/usr/bin/autoconf"], 45, cwd=d)
-        self.call(["/bin/sh", "./configure", "--prefix="+str(self.root/"local")], 90, cwd=d)
-        self.call(["/usr/bin/make", "-C", "src", "-j2", "opt"], 670, cwd=d)
+        # Use the locked LLVM driver for this private C++ configuration.
+        # VL_NOOPT controls compilation of the tool alone, not the DUT.
+        verify_host(self.lock, True)
+        cxx = LLVM+"clang --driver-mode=g++"
+        self.call(["/bin/sh", "./configure", "--prefix="+str(self.root/"local")], 90,
+                  cwd=d, env={"CXX": cxx})
+        mk = raw(self.root, d/"src/Makefile_obj")
+        need(("CXX = "+cxx).encode() in mk.splitlines() and
+             b"CFG_CXXFLAGS_PCH_I = -include-pch" in mk.splitlines(), "verilator")
+        self.doc["tools"]["host_cxx"] = "clang18-cxx-pch"
+        self.call(VL_MAKE, 670, cwd=d)
         self.env.update(PATH=str(d/"bin")+":/usr/bin:/bin", VERILATOR_ROOT=str(d))
         exe = d/"bin/verilator"
         v = self.call([str(exe), "--version"], capture=True)[0]
@@ -1698,7 +1772,7 @@ source_pin source_root stop store_commit store_id store_owner
 strings subprocess summary symbol_duplicate symbol_section symbols
 target_isa timeout tohost tool tool_contract tool_version
 trailing trap truncated undeclared undefined unexpected_error
-unlocked_tool unmapped unsupported_exec verdict verilator violations
+unlocked_tool unmapped unsupported_exec verdict verilator verilator_make violations
 wheel wheel_link witness
 """.split())
 
@@ -1739,13 +1813,14 @@ def stop(doc, exc):
 
 
 def project(doc):
-    tool_keys = ("versions","control","verilator","source","launcher","backend","image",
+    tool_keys = ("versions","control","verilator","source","launcher","backend","host_cxx","image",
                  "image_drift","image_os","abi","host","lock_sha256","inherited_seccomp",
                  "rtlib_absent_path_sha256","difference","materials","capability")
     result = {k:v for k,v in doc.items() if k not in ("tools","steps","cases")}
     result["steps"] = [{k:v for k,v in step.items() if k in
         ("rc","argv","output","captured","seconds","writers_stopped","diagnostic",
-         "diagnostic_sha256","probe_source","line")} for step in doc["steps"]]
+         "diagnostic_sha256","probe_source","line","adopted","reaped_zero",
+         "make_hint","make_target","failure_recorded")} for step in doc["steps"]]
     result["tools"]={k:doc["tools"][k] for k in tool_keys if k in doc["tools"]}
     files=doc["tools"].get("measured",{})
     result["tools"]["host_files"]={Path(k).name:h for k,h in files.items() if hex_digest(h)}

@@ -802,7 +802,7 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b"
   },
   "combined": "5e04a142495ab8be0dd5a8fc567c18136321ed6a99aff151eeb691580b3b3e20",
-  "workflow": "8ffd03636150b20067a03c55e67e14b7e9e2d1dad2d9a89a17a3ba48fe85503a",
+  "workflow": "0751edd5e9e46b4c5bae06de934ee1d8e604b1eec1f69bf034d3a359bc1d631a",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -1467,7 +1467,7 @@
   "ci_sources": {
     ".github/obi60x/evidence.py": "2b4e63d97527d09f8b05b32f5c9dccb8e657356bac14a50d403b47f12f45c038",
     ".github/obi60x/test_evidence.py": "61c23037dfecc066eaf6b785327d208d623eb3cd091b04b6a309b4df1340f711",
-    ".github/obi60x/runner.py": "e150dd2ef6c514a8cc4a9462eb9dec57021c62e7c4d03866e61f704f34d1c002"
+    ".github/obi60x/runner.py": "ad367e770f44eccac3c83a54289a1d16a0e294b36e23d7b114e62f49c7e3b3d6"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
