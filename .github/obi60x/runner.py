@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 2080
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "2977e62ac8ec7bb3aeb2859b43f4a4bef7d09308"
-PREVIOUS_TREE = "6dbc9466a542d2fc76f4dd7d79c10134c626ac3c"
+PREVIOUS = "4d0e6f832732f78c9d859f39b954d87da461f798"
+PREVIOUS_TREE = "1473cf1f75a484069ae4b24dcaaa4d7cc0736e9c"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -760,6 +760,171 @@ def unpack(dst, name, data, exe=False):
         (dst/p).chmod(0o700)
 
 
+# AD uses only the pinned Ubuntu files in a private, non-installed prefix.
+FLEX_PIN = "5a531245b548c483f38d5f6021a7010774655cb0ddcc966c4abafd6313a38696"
+FLEX_EXE = "/usr/bin/flex"
+FLEX_CXX = (LLVM+"clang", "--driver-mode=g++")
+FLEX_HEADER = "usr/include/FlexLexer.h"
+FLEX_INPUT = b"%option c++ noyywrap\n%%\n.   { return 1; }\n\\n  { return 2; }\n%%\n"
+
+
+def flex_contract(spec):
+    payload = (json.dumps(spec, ensure_ascii=False, sort_keys=True, indent=2,
+                          allow_nan=False)+"\n").encode()
+    need(digest(payload) == FLEX_PIN, "flex_contract")
+    return spec
+
+
+def flex_decoder(spec):
+    # This additional host dependency is separate from the original 36 files.
+    desc = flex_contract(spec)["decoder"]
+    pkg = desc["package"]
+    info = packages(package_file(Path("/var/lib/dpkg/status")))
+    need(info.get(pkg) == [desc["version"], "amd64"], "flex_decoder")
+    candidates = [Path("/var/lib/dpkg/info")/(pkg+s+".list") for s in ("", ":amd64")]
+    listing, = [f for f in candidates if f.is_file()]
+    path = desc["path"]
+    need(path in package_file(listing).splitlines(), "flex_decoder")
+    locked(path, desc["sha256"], False)
+    lib = ctypes.CDLL(path)
+    locked(path, desc["sha256"], False)
+    call = lib.ZSTD_decompress
+    call.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t)
+    call.restype = ctypes.c_size_t
+
+    def decode(blob, size):
+        need(type(size) is int and 0 < size <= 65536, "flex_tar")
+        buf = ctypes.create_string_buffer(size)
+        need(call(buf, size, blob, len(blob)) == size, "flex_tar")
+        return buf.raw
+
+    return decode
+
+
+def flex_members(key, blob, spec, decode):
+    p = flex_contract(spec)["packages"][key]
+    need(len(blob) == p["size"] and digest(blob) == p["sha256"]
+         and blob[:8] == b"!<arch>\n", "flex_archive")
+    pos = 8
+    selected = {}
+    for part in ("debian-binary", "control.tar.zst", "data.tar.zst"):
+        head = blob[pos:pos+60]
+        need(len(head) == 60 and head[:16].rstrip(b" /") == part.encode()
+             and head[58:] == b"\x60\n", "flex_archive")
+        size = int(head[48:58])
+        pos += 60
+        need(0 < size <= len(blob)-pos, "flex_archive")
+        body = blob[pos:pos+size]
+        pos += size
+        if size % 2:
+            need(blob[pos:pos+1] == b"\n", "flex_archive")
+            pos += 1
+        if part == "debian-binary":
+            need(body == b"2.0\n", "flex_archive")
+            continue
+        control = part.startswith("control.")
+        length, expected = p["tar"]["control" if control else "data"]
+        stream = decode(body, length)
+        need(len(stream) == length and digest(stream) == expected, "flex_tar")
+        want = {"./control": p["control_sha256"]} if control else p["files"]
+        # The complete tar is pinned. No extractall, links, triggers or helpers.
+        with tarfile.open(fileobj=io.BytesIO(stream), mode="r:") as tar:
+            for name, pin in want.items():
+                entry, = [f for f in tar if f.name == name]
+                need(entry.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not entry.linkname
+                     and 0 < entry.size <= 32768, "flex_member")
+                payload = tar.extractfile(entry).read()
+                need(len(payload) == entry.size and digest(payload) == pin, "flex_member")
+                if control:
+                    for field in ("Package: "+key, "Source: flex", "Architecture: amd64",
+                                  "Version: "+p["version"], "Depends: "+p["depends"]):
+                        need(field.encode() in payload.splitlines(), "flex_identity")
+                else:
+                    selected[name[2:]] = payload
+    need(pos == len(blob), "flex_archive")
+    return selected
+
+
+def flex_header(root, prefix, spec):
+    need(prefix == root/"flex-input", "flex_prefix")
+    path = prefix/FLEX_HEADER
+    pin = flex_contract(spec)["packages"]["libfl-dev"]["files"]["./"+FLEX_HEADER]
+    header = raw(root, path, 8192)
+    need(len(header) == 6893 and digest(header) == pin and b"class FlexLexer" in header,
+         "flex_header")
+    return path
+
+
+def flex_dependencies(body, header):
+    tokens = body.replace(b"\\\n", b" ").split()
+    hits = [v for v in tokens if v.rsplit(b"/", 1)[-1] == b"FlexLexer.h"]
+    need(hits == [os.fsencode(header)], "flex_include")
+    return digest(body)
+
+
+def flex_make_config(mk, include):
+    lines = [b.strip() for b in mk.splitlines()]
+    for line in ("CXX = "+" ".join(FLEX_CXX), "LEX = "+FLEX_EXE,
+                 "CPPFLAGS += "+include, "CFG_CXXFLAGS_PCH_I = -include-pch",
+                 "CPPFLAGS += -MMD"):
+        need(lines.count(line.encode()) == 1, "flex_makefile")
+
+
+def flex_probe(job, prefix, spec, record):
+    where = job.root/"flex-check"
+    plain(job.root, where, fresh=True).mkdir(mode=0o700)
+    header = flex_header(job.root, prefix, spec)
+    need(re.fullmatch(r"/[a-zA-Z0-9._/-]+", str(header)), "flex_prefix")
+    include = "-I"+str(header.parent)
+    for exe in (FLEX_EXE, FLEX_CXX[0]):
+        locked(exe, job.lock["host"][exe], True)
+    source = where/"check.l"
+    with source.open("xb") as f:
+        f.write(FLEX_INPUT)
+    need(raw(job.root, source) == FLEX_INPUT, "flex_source")
+    record.update(phase="generate", input_sha256=digest(FLEX_INPUT),
+                  include_sha256=digest(include.encode()))
+    rc, _ = job.call([FLEX_EXE, "-ocheck.cpp", "check.l"], 12, cwd=where, checked=False)
+    record["flex_rc"] = rc
+    need(exact(rc, 0), "flex_generate")
+    cpp = raw(job.root, where/"check.cpp", 1 << 20)
+    need(b"#include <FlexLexer.h>" in cpp, "flex_source")
+    record.update(phase="compile", generated_sha256=digest(cpp))
+    need(flex_header(job.root, prefix, spec) == header, "flex_header")
+    args = [*FLEX_CXX, include, "-MD", "-MF", "check.d", "-c", "check.cpp", "-o", "check.o"]
+    rc, _ = job.call(args, 25, cwd=where, checked=False)
+    record["cxx_rc"] = rc
+    need(exact(rc, 0), "flex_compile")
+    obj = raw(job.root, where/"check.o", 2 << 20)
+    need(obj[:6] == b"\x7fELF\x02\x01" and obj[16:20] == b"\x01\x00\x3e\x00", "flex_object")
+    record.update(phase="dependency", object_sha256=digest(obj))
+    dep = flex_dependencies(raw(job.root, where/"check.d", 2 << 20), header)
+    need(flex_header(job.root, prefix, spec) == header, "flex_header")
+    record.update(phase="probe_checked", probe_dep_sha256=dep)
+    return include
+
+
+def flex_setup(job, blobs):
+    spec = flex_contract(job.lock["flex_inputs"])
+    record = dict(phase="packages", spec_sha256=FLEX_PIN, verified={})
+    job.doc["tools"]["flex"] = record
+    need(set(blobs) == set(spec["packages"]), "flex_archive")
+    decode = flex_decoder(spec)
+    record["decoder_sha256"] = spec["decoder"]["sha256"]
+    prefix = job.root/"flex-input"
+    plain(job.root, prefix, fresh=True).mkdir(mode=0o700)
+    for key in ("libfl2", "libfl-dev"):
+        files = flex_members(key, blobs[key], spec, decode)
+        for name, b in files.items():
+            unpack(prefix, name, b)
+            need(raw(job.root, prefix/name, 32768) == b, "flex_member")
+        record["verified"][key] = digest(blobs[key])
+    header = flex_header(job.root, prefix, spec)
+    record["header_sha256"] = digest(raw(job.root, header))
+    include = flex_probe(job, prefix, spec, record)
+    return include, record
+
+
 def materials(root, lock, deadline):
     site = root/"py"
     site.mkdir()
@@ -1365,7 +1530,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=3" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=4" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1520,19 +1685,30 @@ class Candidate:
             need(actual == expected, "dependency_delta")
         self.doc.update(projection=lock["combined"], dependency_report=digest(log.read_bytes()))
 
-    def verilator(self, d):
+    def verilator(self, d, blobs):
+        include, record = flex_setup(self, blobs)
         self.call(["/usr/bin/autoconf"], 45, cwd=d)
         # Use the locked LLVM driver for this private C++ configuration.
         # VL_NOOPT controls compilation of the tool alone, not the DUT.
         verify_host(self.lock, True)
-        cxx = LLVM+"clang --driver-mode=g++"
+        cxx = " ".join(FLEX_CXX)
         self.call(["/bin/sh", "./configure", "--prefix="+str(self.root/"local")], 90,
-                  cwd=d, env={"CXX": cxx})
+                  cwd=d, env={"CXX": cxx, "LEX": FLEX_EXE, "CPPFLAGS": include})
         mk = raw(self.root, d/"src/Makefile_obj")
         need(("CXX = "+cxx).encode() in mk.splitlines() and
              b"CFG_CXXFLAGS_PCH_I = -include-pch" in mk.splitlines(), "verilator")
         self.doc["tools"]["host_cxx"] = "clang18-cxx-pch"
+        flex_make_config(mk, include)
+        header = flex_header(self.root, self.root/"flex-input", self.lock["flex_inputs"])
+        need(include == "-I"+str(header.parent), "flex_include")
+        for exe in (FLEX_EXE, FLEX_CXX[0]):
+            locked(exe, self.lock["host"][exe], True)
+        record.update(phase="building", makefile_sha256=digest(mk))
         self.call(VL_MAKE, 670, cwd=d)
+        need(flex_header(self.root, self.root/"flex-input", self.lock["flex_inputs"]) == header,
+             "flex_header")
+        dep = flex_dependencies(raw(self.root, d/"src/obj_opt/V3ParseLex.d", 2 << 20), header)
+        record.update(phase="build_checked", actual_dep_sha256=dep)
         self.env.update(PATH=str(d/"bin")+":/usr/bin:/bin", VERILATOR_ROOT=str(d))
         exe = d/"bin/verilator"
         v = self.call([str(exe), "--version"], capture=True)[0]
@@ -1687,6 +1863,9 @@ class Candidate:
         self.ok()
         self.stage("fixed_materials")
         site, vsrc = materials(self.root, lock, self.stop_at)
+        flex = flex_contract(lock["flex_inputs"])
+        blobs = {k: download(v, "archive.ubuntu.com", self.stop_at)
+                 for k, v in flex["packages"].items()}
         sys.path.insert(0, str(site))
         self.env["PYTHONPATH"] = str(site)
         self.remaining()
@@ -1703,7 +1882,8 @@ class Candidate:
         self.inputs()
         self.ok()
         self.stage("verilator")
-        self.verilator(vsrc)
+        self.verilator(vsrc, blobs)
+        need(self.doc["tools"]["flex"]["phase"] == "build_checked", "flex_include")
         self.ok()
         self.stage("build")
         self.build()
@@ -1732,6 +1912,8 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
+flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
+flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 accepted_issue alias_escape alias_loop alias_mode alias_owner allowlist
 archive archive_size backend backend_order base bender_contract
 bender_preimage bounds buffer build_command build_failure bus_header
@@ -1813,7 +1995,7 @@ def stop(doc, exc):
 
 
 def project(doc):
-    tool_keys = ("versions","control","verilator","source","launcher","backend","host_cxx","image",
+    tool_keys = ("versions","control","verilator","source","launcher","backend","host_cxx","flex","image",
                  "image_drift","image_os","abi","host","lock_sha256","inherited_seccomp",
                  "rtlib_absent_path_sha256","difference","materials","capability")
     result = {k:v for k,v in doc.items() if k not in ("tools","steps","cases")}

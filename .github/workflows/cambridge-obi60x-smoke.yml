@@ -28,7 +28,7 @@ jobs:
         timeout-minutes: 3
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           submodules: false
           persist-credentials: false
           clean: false

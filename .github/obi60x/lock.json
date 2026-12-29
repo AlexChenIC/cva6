@@ -802,7 +802,7 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b"
   },
   "combined": "5e04a142495ab8be0dd5a8fc567c18136321ed6a99aff151eeb691580b3b3e20",
-  "workflow": "0751edd5e9e46b4c5bae06de934ee1d8e604b1eec1f69bf034d3a359bc1d631a",
+  "workflow": "7b93932bc78d2d0a3947b07b00e13bd8ab27fee83e9ba8aeb959d4b6bbf1dbbd",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -1467,7 +1467,7 @@
   "ci_sources": {
     ".github/obi60x/evidence.py": "2b4e63d97527d09f8b05b32f5c9dccb8e657356bac14a50d403b47f12f45c038",
     ".github/obi60x/test_evidence.py": "61c23037dfecc066eaf6b785327d208d623eb3cd091b04b6a309b4df1340f711",
-    ".github/obi60x/runner.py": "ad367e770f44eccac3c83a54289a1d16a0e294b36e23d7b114e62f49c7e3b3d6"
+    ".github/obi60x/runner.py": "c0e5a0d0b147d072fa7b71fb987284288648c5d79a9a178fd48746e9bef22714"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
@@ -1491,5 +1491,64 @@
   "module_files": {
     "B": "79e6fe8d017ebd7d2d621c8013b0741a20b2d479a219525d08522e80a34533c9",
     "core/cvfpu": "44023c8f6aada5588d9be42a8f65e11cb8e61e9e2dd21460c060c49fb0808481"
+  },
+  "flex_inputs": {
+    "decoder": {
+      "license_digest": "35e85e8e9bbb71492c5f5dddf39ed65b68775a02ad8d710c25d097b497f06c49",
+      "package": "libzstd1",
+      "path": "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5",
+      "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb",
+      "version": "1.5.5+dfsg2-2build1.1"
+    },
+    "index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+    "packages": {
+      "libfl-dev": {
+        "control_sha256": "9f3815bed89eb183ebe697c6eecc708067c8fe9e20a7a8330bc517cd83e632f8",
+        "depends": "flex (= 2.6.4-8.2build1), libfl2 (= 2.6.4-8.2build1)",
+        "files": {
+          "./usr/include/FlexLexer.h": "ee9859d6b3027ed565f98f42744e438ab31b2cd2e9f797ddf870029ca2021686",
+          "./usr/share/doc/libfl-dev/copyright": "908e7be25f1d5848fc378b76bdbaed59f3d1e19ae61fdeb9d1ad12640bf0e078"
+        },
+        "license": "usr/share/doc/libfl-dev/copyright",
+        "sha256": "5d3438b7a8bd82c8e5859dbf2fefd7523a204eff8ed5f5736fe732047e938be0",
+        "size": 6250,
+        "tar": {
+          "control": [
+            10240,
+            "70b2569a42e5d900a464efb906eff492099f9604dacd4a6367097c59f149f64e"
+          ],
+          "data": [
+            51200,
+            "4821f3a764e08d0c2556d31b567b4ce12812e5c430716d75a69c4354f517850c"
+          ]
+        },
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/f/flex/libfl-dev_2.6.4-8.2build1_amd64.deb",
+        "version": "2.6.4-8.2build1"
+      },
+      "libfl2": {
+        "control_sha256": "8250342ce825fbc95fed808b0f66729a23d636f1da445f259e4b952558d4654c",
+        "depends": "libc6 (>= 2.2.5)",
+        "files": {
+          "./usr/lib/x86_64-linux-gnu/libfl.so.2.0.0": "812df699874145b9c7db71f33e870bb70183c01433018970031b57593ef731d5",
+          "./usr/share/doc/libfl2/copyright": "908e7be25f1d5848fc378b76bdbaed59f3d1e19ae61fdeb9d1ad12640bf0e078"
+        },
+        "license": "usr/share/doc/libfl2/copyright",
+        "sha256": "098db71e672ded6e8194eec7132a2ca31dee49022848c7b0f77ce912d99cb445",
+        "size": 9768,
+        "tar": {
+          "control": [
+            10240,
+            "97e23d2dc6ebff6d3b3144350366e486094a10ae528d51bd4110f85f3e81d903"
+          ],
+          "data": [
+            61440,
+            "f48031713db63c3fa6eff249174a8f034e56c446c59b9d474defa61cd9ca3052"
+          ]
+        },
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/f/flex/libfl2_2.6.4-8.2build1_amd64.deb",
+        "version": "2.6.4-8.2build1"
+      }
+    },
+    "release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0"
   }
 }
