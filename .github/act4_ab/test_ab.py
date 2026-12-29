@@ -188,5 +188,153 @@ def test():
     print(c.json.dumps({"mode":"local-synthetic-only","rejected":len(rejected),"cases":rejected}))
 
 
+def copy_tests():
+    import tarfile
+    import tempfile
+    from unittest.mock import patch
+    import runner
+
+    failed=[]
+    passed=[]
+
+    def denied(name,expected,fn,*args):
+        try:
+            fn(*args)
+        except c.Reject as fault:
+            assert str(fault)==expected,(name,str(fault))
+            assert p.reason(fault)==expected
+            failed.append(name)
+            return
+        raise AssertionError(name)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp).resolve()
+        folder=root/"pkg-gcc"
+        folder.mkdir()
+        src=folder/"src"
+        src.write_bytes(b"test")
+
+        def copy(key="copy",link="src",used=4):
+            info=tarfile.TarInfo(key)
+            info.type=tarfile.LNKTYPE
+            info.linkname=link
+            return supply._copy_tool(folder,info,{"src","dir","soft","many",key},used)
+
+        for length in (1<<24,(1<<24)+1,21018992,20991312):
+            data=b"X"*(length-1)+b"!"
+            src.write_bytes(data)
+            src.chmod(0o755)
+            dest=folder/("bin/tool-"+str(length))
+            assert copy(dest.relative_to(folder).as_posix(),used=length)==2*length
+            assert c.read(dest,length)==data and c.digest(data)==c.digest(dest.read_bytes())
+            assert dest.stat().st_nlink==src.stat().st_nlink==1 and not dest.samefile(src)
+            assert dest.stat().st_mode & 0o777==0o755
+            passed.append(length)
+            generic=root/("normal-"+str(length))
+            if length==1<<24:
+                supply.write_once(generic,data)
+            else:
+                denied("ordinary-"+str(length),"unsafe-file",supply.write_once,generic,data)
+
+        src.write_bytes(b"")
+        denied("empty","tool-copy-source",copy)
+        with src.open("wb") as f:
+            f.truncate((300<<20)+1)  # sparse, rejected before the payload is read
+        denied("over-300","tool-copy-source",copy)
+        src.write_bytes(b"data")
+        denied("quota","archive-link-size",copy,"copy","src",6500000000-4)
+        assert not (folder/"copy").exists()
+        assert copy("edge","src",6500000000-5)==6499999999
+        denied("exists","tool-copy-write",copy,"edge")
+        assert (folder/"edge").read_bytes()==b"data"
+        (folder/"dir").mkdir()
+        denied("directory","tool-copy-source",copy,"copy","dir")
+        (folder/"soft").symlink_to(src)
+        denied("symlink-source","tool-copy-source",copy,"copy","soft")
+        os.link(src,folder/"many")
+        denied("multi-link","tool-copy-source",copy,"copy","many")
+        (folder/"many").unlink()
+        denied("outside-dest","archive-path",copy,"../out")
+        denied("outside-source","archive-path",copy,"copy","../outside")
+        denied("unlisted","tool-link",copy,"copy","other")
+        (folder/"jump").symlink_to(root,target_is_directory=True)
+        try:
+            copy("jump/out")
+        except (tarfile.FilterError,c.Reject):
+            failed.append("indirect-parent")
+        else:
+            raise AssertionError("indirect-parent")
+        assert not (root/"out").exists()
+        for key,bad in (("badbytes",b"Data"),("short",b"dat"),("long",b"data!")):
+            def drift(path,limit):
+                value=c.read(path,limit)
+                return value if path==src else bad
+            with patch.object(supply,"read",drift):
+                denied(key,"tool-copy-readback",copy,key)
+
+        ctx=SimpleNamespace(temp=root,tools={},call=lambda *a:"version")
+        runner.Job.tool(ctx,"gcc",src,["--version"])
+        assert ctx.tools["gcc"]["file"]==c.digest(b"data")
+        def changed(*args):
+            src.write_bytes(b"Data")
+            return "version"
+        ctx.call=changed
+        denied("tool-drift","tool-drift",runner.Job.tool,ctx,"gcc",src,["--version"])
+        assert ctx.step=="version-post-gcc"
+        src.write_bytes(b"")
+        denied("tool-pre","unsafe-file",runner.Job.tool,ctx,"gcc",src,["--version"])
+        assert ctx.step=="version-pre-gcc"
+
+        # Both ingress and extraction are local fixtures. Use the actual streamed
+        # tar handler with a synthetic regular member and a GNU hardlink.
+        ctx.temp=root/"second"
+        ctx.temp.mkdir()
+        ctx.lock={"assets":{"gcc":{},"sail":{},"verilator":{}}}
+        streams={}
+        for name,fmt in (("gcc","xz"),("sail","gz"),("verilator","gz")):
+            tar=root/(name+".tar."+fmt)
+            with tarfile.open(tar,"w:"+fmt) as f:
+                obj=tarfile.TarInfo("bin/real")
+                obj.size=len(data)
+                f.addfile(obj,io.BytesIO(data))
+                link=tarfile.TarInfo("bin/copy")
+                link.type=tarfile.LNKTYPE
+                link.linkname=obj.name
+                f.addfile(link)
+            with patch.object(supply,"fetch",return_value=tar) as fetch:
+                expanded=supply.unpack(ctx,name,fmt)
+                fetch.assert_called_once_with(ctx,name,ctx.lock["assets"][name])
+                assert c.read(expanded/"bin/copy",len(data))==data
+                streams[name]=fmt
+        with patch.object(supply,"fetch") as fetch:
+            denied("not-tool","tool-archive",supply.unpack,ctx,"arch","gz")
+            denied("wrong-format","tool-archive",supply.unpack,ctx,"verilator","xz")
+            fetch.assert_not_called()
+        lib=root/"markers"
+        lib.mkdir()
+        with patch.object(supply,"wheel_data",return_value=[("demo/py.typed",b"")]):
+            supply.materialize_wheel(None,"demo",{},lib)
+        assert c.read(lib/"demo/py.typed",empty=True)==b""
+        denied("ordinary-empty","unsafe-file",c.read,lib/"demo/py.typed")
+
+    lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
+    fail={**fixture(lock),"status":"INCOMPLETE","cases":[],"stage":"cross","error":"rejected","tools":{}}
+    for code in ("tool-copy-source","tool-copy-write","tool-copy-readback","archive-link-size",
+                 "tool-link","unsafe-file","tool-drift"):
+        for step in ("input-gcc","version-pre-gcc","version-gcc","version-post-gcc"):
+            p.validate({**fail,"cause":code,"step":step},lock,"a"*40,"b"*40,"345",False)
+    for k in ("step","cause"):
+        try:
+            p.validate({**fail,"step":"input-gcc","cause":"tool-copy-source",k:"untrusted /path"},
+                       lock,"a"*40,"b"*40,"345",False)
+        except c.Reject:
+            failed.append("not-public-"+k)
+        else:
+            raise AssertionError(k)
+    print(c.json.dumps({"mode":"local-synthetic-AD","copies":passed,"refused":failed,
+                        "streams":streams,"streamed_tar":len(data),"marker":True,"failure_receipts":28}))
+
+
 if __name__=="__main__":
     test()
+    copy_tests()

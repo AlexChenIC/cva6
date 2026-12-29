@@ -20,6 +20,8 @@ jobs:
           HOST_KIND: ${{ runner.environment }}
           REF_KIND: ${{ github.ref_type }}
           AFTER: ${{ github.event.after }}
+          BEFORE: ${{ github.event.before }}
+          CREATED: ${{ github.event.created }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           FORCED: ${{ github.event.forced }}
@@ -27,13 +29,14 @@ jobs:
           PUBLIC_FORK: ${{ github.event.repository.fork && !github.event.repository.private }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == AlexChenIC/cva6 && "$GITHUB_REPOSITORY_ID" == 1128911372 ]]
-          [[ "$GITHUB_EVENT_NAME" == push && "$REF_KIND" == branch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]]
-          [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]]
-          [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]]
-          [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]]
-          [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == AlexChenIC/cva6 && "$GITHUB_REPOSITORY_ID" == 1128911372 ]] || exit 1
+          [[ "$GITHUB_EVENT_NAME" == push && "$REF_KIND" == branch && "$GITHUB_RUN_ATTEMPT" == 1 ]] || exit 1
+          [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
+          [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
+          [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == a06272054f17f67a9d973b42d84b5ced3a944bf6 ]] || exit 1
+          [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
+          [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -49,7 +52,9 @@ jobs:
         timeout-minutes: 36
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA a06272054f17f67a9d973b42d84b5ced3a944bf6" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 41b93a98cb315849af215e100118fbc51f421fd7 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"

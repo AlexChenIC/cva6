@@ -22,6 +22,10 @@ import simulate
 from publish import project, reason
 
 
+PREVIOUS="a06272054f17f67a9d973b42d84b5ced3a944bf6"
+PREVIOUS_TREE="41b93a98cb315849af215e100118fbc51f421fd7"
+
+
 def system_binary(path):
     # Ubuntu can ship multiple hard links for one root-managed executable.
     # This is separate from the single-link checks for inputs, logs and outputs.
@@ -96,14 +100,18 @@ class Job:
                 "-c","protocol.ext.allow=never","-C",path,*args],125)
 
     def tool(self,key,path,version_args):
+        self.step="version-pre-"+key
         real=path.resolve(strict=True)
         host=key.startswith("host-")
         check((host and path==Path("/usr/bin")/key[5:]) or
               (not host and real.is_relative_to(self.temp)),"tool-path")
         measure=lambda:system_binary(real) if host else digest(read(real,512<<20))
+        before=real.stat()
         initial=measure()
         version=self.call("version-"+key,[path,*version_args],20)
-        check(version.strip() and path.resolve(strict=True)==real and initial==measure(),"tool-drift")
+        self.step="version-post-"+key
+        check(version.strip() and path.resolve(strict=True)==real and
+              os.path.samestat(before,real.stat()) and initial==measure(),"tool-drift")
         self.tools[key]={"file":initial,"version":digest(version.encode())}
         return version
 
@@ -125,8 +133,12 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check(1<=len(steps)<=3 and all(len(x.split())==2 for x in steps)
-              and steps[-1].split()[1]==BASE and steps[0].split()[0]==self.sha,"linear-chain")
+        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,BASE]]
+              and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
+        direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
+        scope={t["identity"]["workflow"]}|{".github/act4_ab/"+n for n in
+               ("supply.py","runner.py","publish.py","test_ab.py")}
+        check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}
         permitted.update(".github/act4_ab/"+n for n in

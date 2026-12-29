@@ -53,6 +53,8 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "uart-unique","driver-banner","driver-exit","exec-identity","exec-argv","exec-count",
          "rvfi-order","rvfi-record","unique-raw-tohost","terminal-elf-pc","retired-add-set",
          "cook-binding","cook-steps","cook-summary","canary-diagnosis","case-incomplete","pair-binding",
+         "tool-copy-source","tool-copy-write","tool-copy-readback","archive-link-size",
+         "archive-path","tool-link","tool-path","linear-chain","tree",
          "unsafe-file","empty-output","deb-license","deb-version","tool-archive","binary-link",
          "bad-input","deadline","checkout-sha","tracked-change","change-scope","job-identity")
 
@@ -130,7 +132,8 @@ def validate(d,lock,sha,tree,run,ok):
     check(fp(sha,OID) and fp(tree,OID) and number(d["run"],1,2**63-1) and str(d["run"])==run
           and (d["tree"]==tree or (not ok and d["tree"] is None)), "proof-run")
     inputs=set(lock["wheels"]) | set(lock["assets"]) | set(lock["packages"])
-    steps=set(DIRECT)|{"input-"+k for k in inputs}|{"version-"+k for k in TOOLS}|{"git-"+k for k in GIT}
+    versions={prefix+k for prefix in ("version-pre-","version-","version-post-") for k in TOOLS}
+    steps=set(DIRECT)|{"input-"+k for k in inputs}|versions|{"git-"+k for k in GIT}
     check(d["stage"] in STAGES and d["step"] in steps and d["status"]==("MATCH" if ok else "INCOMPLETE")
           and (d["stage"]=="complete")==ok, "proof-stage")
     check(d["cause"] in (("none",) if ok else REASONS[1:]),"proof-cause")

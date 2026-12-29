@@ -15,7 +15,7 @@ import tarfile
 import urllib.parse
 import zipfile
 from pathlib import Path
-from checks import check, digest, read, unique, ID, SRC
+from checks import check, digest, read, unique, ID, SRC, Reject
 from build_add import write_once
 
 
@@ -199,7 +199,48 @@ def system_libraries(ctx):
     ctx.call("trace-preflight",[ctx.strace,"-f","-e","trace=execve,exit_group","/usr/bin/true"],15)
 
 
+def _copy_tool(folder, member, names, used):
+    # Only for a verified tool tar's hardlink to an earlier regular file.
+    # No extra allowance for build_add.write_once, ELF or wheel members.
+    k=member.name.removeprefix("./")
+    link=member.linkname.removeprefix("./")
+    path_ok(k)
+    path_ok(link)
+    check(member.islnk() and k in names and link in names and link!=k and
+          folder.resolve(strict=True)==folder and folder.is_dir() and
+          tarfile.data_filter(member,folder) is not None, "tool-link")
+    ancestor=folder/link
+    dest=folder/k
+    check(dest.parent.resolve()==dest.parent and dest.parent.is_relative_to(folder), "tool-link")
+    phase="tool-copy-source"
+    try:
+        # read rejects empty, nonregular, indirect and multi-link sources.
+        value=read(ancestor,300<<20)
+        mode=ancestor.stat().st_mode & 0o755
+        size=len(value)
+        fingerprint=digest(value)
+        check(0<size<=300<<20,phase)
+        check(0<=used<6500000000-size,"archive-link-size")
+        phase="tool-copy-write"
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        check(dest.parent.resolve(strict=True)==dest.parent,phase)
+        with dest.open("xb") as f:
+            check(f.write(value)==size,phase)
+        phase="tool-copy-readback"
+        copy=read(dest,size)
+        check(len(copy)==size and copy==value and digest(copy)==fingerprint,phase)
+        dest.chmod(mode)
+        return used+size
+    except TimeoutError:
+        raise
+    except (Reject,OSError,RuntimeError) as fault:
+        if isinstance(fault,Reject) and str(fault)=="archive-link-size":
+            raise
+        raise Reject(phase) from None
+
+
 def unpack(ctx,name,fmt):
+    check((name,fmt) in (("gcc","xz"),("sail","gz"),("verilator","gz")),"tool-archive")
     pin=ctx.lock["assets"][name]
     arc=fetch(ctx,name,pin)
     folder=ctx.temp/("pkg-"+name)
@@ -222,17 +263,7 @@ def unpack(ctx,name,fmt):
             if member.islnk():
                 # GNU toolchains sometimes hardlink the binutils names. Materialise a copy
                 # of the preceding, already confined plain member in the isolated guest.
-                link=member.linkname.removeprefix("./")
-                path_ok(link)
-                safe=tarfile.data_filter(member,folder)
-                ancestor=folder/link
-                check(link in names and link!=k and ancestor.resolve(strict=True)==ancestor and
-                      ancestor.is_file() and (folder/k).parent.resolve().is_relative_to(folder),"tool-link")
-                value=read(ancestor,300<<20)
-                used+=len(value)
-                check(used<6500000000 and safe is not None,"archive-link-size")
-                write_once(folder/k,value)
-                (folder/k).chmod(ancestor.stat().st_mode & 0o755)
+                used=_copy_tool(folder,member,names,used)
             else:
                 f.extract(member,folder,filter="data")
     return folder
