@@ -22,8 +22,10 @@ import simulate
 from publish import project, reason
 
 
-PREVIOUS="a06272054f17f67a9d973b42d84b5ced3a944bf6"
-PREVIOUS_TREE="41b93a98cb315849af215e100118fbc51f421fd7"
+PREVIOUS="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
+PREVIOUS_TREE="0277080c7bf9d04d4dc2ff44669d6e65b280c518"
+ORIGINAL="a06272054f17f67a9d973b42d84b5ced3a944bf6"
+ORIGINAL_TREE="41b93a98cb315849af215e100118fbc51f421fd7"
 
 
 def system_binary(path):
@@ -123,6 +125,8 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
+        check(digest(read(CODE/"lock.json"))=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263"
+              and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
               and os.environ["JOB_REF"]==t["identity"]["ref"]=="refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke"
               and os.environ["RUN_ATTEMPT"]=="1" and re.fullmatch("[1-9][0-9]+",os.environ["RUN_ID"])
@@ -133,11 +137,12 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,BASE]]
+        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,ORIGINAL],[ORIGINAL,BASE]]
+              and self.git(root,"rev-parse",ORIGINAL+"^{tree}").strip()==ORIGINAL_TREE
               and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
-        scope={t["identity"]["workflow"]}|{".github/act4_ab/"+n for n in
-               ("supply.py","runner.py","publish.py","test_ab.py")}
+        scope={t["identity"]["workflow"],t["side_file"]}|{".github/act4_ab/"+n for n in
+               ("supply.py","runner.py","publish.py","test_ab.py","lock.json")}
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}

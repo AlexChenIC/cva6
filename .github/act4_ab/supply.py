@@ -2,6 +2,8 @@
 """Fixed AB04 inputs only. No package manager, user cache, or automatic redirects."""
 import base64
 import configparser
+import contextlib
+import json
 import csv
 from email.parser import BytesHeaderParser
 import hashlib
@@ -337,7 +339,290 @@ def modules(ctx):
     check(ctx.git(ctx.repo,"diff","--name-only","--ignore-submodules=all").strip()=="","checkout-drift")
 
 
+CM_LIB="usr/lib/x86_64-linux-gnu"
+CM_HOST=("libc6","libgcc-s1","libstdc++6","procps")
+CM_VERSION="3.28.3-1build7"
+
+
+def _pkg_identity(key,pin,metadata):
+    path_ok(pin["license"])
+    check(pin["url"].startswith("https://archive.ubuntu.com/ubuntu/pool/main/") and
+          pin["arch"] in ("amd64","all") and pin["license"]=="usr/share/doc/"+key+"/copyright"
+          and metadata.strip()=="|".join((key,pin["version"],pin["arch"],pin["depends"])),
+          "cmake-package")
+
+
+def _version_edges(spec,host):
+    pkgs=spec["packages"]
+    check(set(host)==set(CM_HOST) and len(pkgs)==41 and not set(pkgs)&set(host)
+          and pkgs["cmake"]["version"]==pkgs["cmake-data"]["version"]==CM_VERSION,"cmake-package")
+    versions={**host,**{k:p["version"] for k,p in pkgs.items()}}
+    reached=set()
+    todo=["cmake"]
+    while todo:
+        key=todo.pop()
+        if key in reached:
+            continue
+        reached.add(key)
+        if key in host:
+            continue
+        deps=pkgs[key]["depends"]
+        for atom in deps.split(", ") if deps else ():
+            match=re.fullmatch(r"([a-z0-9+.-]+)(?: \((>=|=) ([0-9A-Za-z:+.~_-]+)\))?",atom)
+            check(match,"cmake-deps")
+            name,op,version=match.groups()
+            name=spec["aliases"].get(name,name)
+            check(name in versions,"cmake-deps")
+            todo.append(name)
+            if op:
+                yield versions[name],("ge" if op==">=" else "eq"),version
+    check(reached==set(versions),"cmake-deps")
+
+
+def _host_data(path):
+    # Only for root-managed platform ABI files and their notices, not guest inputs.
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
+        st=os.fstat(f.fileno())
+        check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o6022
+              and 0<st.st_size<=64<<20 and path.resolve(strict=True)==path,"cmake-host")
+        fp=hashlib.file_digest(f,"sha256").hexdigest()
+        check(os.path.samestat(st,path.stat(follow_symlinks=False)),"cmake-host")
+        return fp
+
+
+def _cmake_packages(ctx,root,spec):
+    root.mkdir()
+    installed=ctx.call("cmake-host",["/usr/bin/dpkg-query","-W",
+        "-f="+chr(36)+"{Package}|"+chr(36)+"{Architecture}|"+chr(36)+"{Version}|"+
+        chr(36)+"{db:Status-Status}\\n",*CM_HOST],10)
+    host={}
+    for line in installed.splitlines():
+        key,arch,version,status=line.split("|")
+        check(key in CM_HOST and key not in host and arch=="amd64" and status=="installed"
+              and re.fullmatch(r"[a-zA-Z0-9:+.~_-]+",version),"cmake-host")
+        host[key]=version
+    for v,op,w in sorted(set(_version_edges(spec,host))):
+        ctx.call("cmake-compare",["/usr/bin/dpkg","--compare-versions",v,op,w],5)
+    fmt="--showformat="+"|".join(chr(36)+"{"+field+"}" for field in
+                                  ("Package","Version","Architecture","Depends"))
+    for name,pin in spec["packages"].items():
+        file=fetch(ctx,name,pin)
+        info=ctx.call("cmake-info",["/usr/bin/dpkg-deb","--show",fmt,file],15)
+        _pkg_identity(name,pin,info)
+        ctx.call("cmake-extract",["/usr/bin/dpkg-deb","--extract",file,root],25)
+    ctx.step="cmake-notices"
+    for name,pin in spec["packages"].items():
+        fp=digest(read(root/pin["license"]))
+        check(fp==pin["notice"],"cmake-notice")
+        ctx.record["deb_licenses"][name]=fp
+    # The Ubuntu runtime ABI belongs to the hosted image. Bind, do not replace it.
+    ctx.cm_system={}
+    for name in CM_HOST:
+        notice=(Path("/usr/share/doc")/name/"copyright").resolve(strict=True)
+        check(notice.is_relative_to(Path("/usr/share/doc")) and notice.stat().st_uid==0,"cmake-host")
+        ctx.record["deb_licenses"]["host-"+name]=_host_data(notice)
+        if name=="procps":
+            continue
+        listed=ctx.call("cmake-owners",["/usr/bin/dpkg-query","-L",name],10)
+        owners={Path(p).resolve() for p in listed.splitlines()
+                if p.startswith(("/usr/lib/","/lib/","/lib64/")) and ".so" in p}
+        for soname,package in spec["platform"].items():
+            if package!=name:
+                continue
+            path=(Path("/")/CM_LIB/soname).resolve(strict=True)
+            st=path.stat()
+            check(path.parent==Path("/")/CM_LIB and path in owners and st.st_uid==0
+                  and not st.st_mode & 0o6022,"cmake-host")
+            ctx.cm_system[soname]=(path,_host_data(path),host[name])
+    check(set(ctx.cm_system)==set(spec["platform"]),"cmake-host")
+
+
+def _private_bytes(root,pin,code):
+    path_ok(pin["path"])
+    file=root/pin["path"]
+    check(file.resolve()==file and file.is_file(),code)
+    data=read(file,64<<20)
+    check(len(data)==pin["bytes"] and digest(data)==pin["sha256"],code)
+    return file
+
+
+def _module_check(root,spec):
+    modules=root/"usr/share/cmake-3.28/Modules"
+    check(modules.resolve()==modules and modules.is_dir(),"cmake-modules")
+    tree={}
+    for path in modules.rglob("*"):
+        if not path.is_dir():
+            tree[path.relative_to(root).as_posix()]=digest(read(path,empty=True))
+    fp=digest((json.dumps(tree,sort_keys=True,indent=2,ensure_ascii=False)+"\n").encode())
+    check(len(tree)==spec["module_count"]==1208 and fp==spec["module_tree"]
+          and all(tree.get(k)==v for k,v in spec["modules"].items()),"cmake-modules")
+    return fp
+
+
+def _cmake_paths(ctx,root,spec):
+    import shutil
+    exe=_private_bytes(root,spec["executable"],"cmake-binary")
+    check(os.access(exe,os.X_OK) and shutil.which("cmake",path=ctx.env["PATH"])==str(exe)
+          and ctx.env["PATH"].split(":")[0]==str(exe.parent)
+          and ctx.env["LD_LIBRARY_PATH"].split(":")[0]==str(root/CM_LIB)
+          and ctx.env["CXX"]=="/usr/bin/g++" and ctx.env["CC"]=="/usr/bin/gcc"
+          and shutil.which("make",path=ctx.env["PATH"])=="/usr/bin/make","cmake-path")
+    expected={exe:spec["executable"]["sha256"]}
+    pending=list(spec["executable"]["needed"])
+    seen=set()
+    while pending:
+        name=pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name in spec["platform"]:
+            path,fp,version=ctx.cm_system[name]
+            check(_host_data(path)==fp,"cmake-host")
+        else:
+            check(name in spec["libraries"],"cmake-library")
+            pin=spec["libraries"][name]
+            path=_private_bytes(root,pin,"cmake-library")
+            check((root/CM_LIB/name).resolve()==path,"cmake-library")
+            fp=pin["sha256"]
+            pending+=pin["needed"]
+        check(path not in expected,"cmake-library")
+        expected[path]=fp
+    check(seen==set(spec["libraries"])|set(spec["platform"]) and len(expected)==47,"cmake-library")
+    return exe,expected
+
+
+def _observed(maps,expected):
+    # Read /proc/self/maps from inside the configuring cmake, including non-code ICU data.
+    observed=set()
+    for line in maps.splitlines():
+        fields=line.split(maxsplit=5)
+        check(len(fields)>=5,"cmake-load")
+        if len(fields)!=6 or not fields[5].startswith("/"):
+            continue
+        path=Path(fields[5])
+        if "x" not in fields[1] and ".so" not in path.name and path not in expected:
+            continue
+        check(path in expected,"cmake-load")
+        st=path.stat()
+        check(int(fields[4])==st.st_ino and [int(x,16) for x in fields[3].split(":")]==
+              [os.major(st.st_dev),os.minor(st.st_dev)],"cmake-load")
+        observed.add(path)
+    check(observed==set(expected),"cmake-load")
+
+
+def _cache(build,root):
+    lines=read(build/"CMakeCache.txt").decode().splitlines()
+    def field(key):
+        matches=[line.split("=",1)[1] for line in lines if line.startswith(key+":")]
+        check(len(matches)==1,"cmake-cache")
+        return matches[0]
+    cxx=Path(field("CMAKE_CXX_COMPILER"))
+    check(field("CMAKE_COMMAND")==str(root/"usr/bin/cmake")
+          and field("CMAKE_ROOT")==str(root/"usr/share/cmake-3.28")
+          and field("CMAKE_GENERATOR")=="Unix Makefiles"
+          and cxx.is_absolute() and cxx.samefile("/usr/bin/g++")
+          and Path(field("CMAKE_MAKE_PROGRAM")).samefile("/usr/bin/make"),"cmake-cache")
+
+
+def _makefile(text):
+    jobs=[line for line in text.splitlines() if "NUM_JOBS" in line]
+    check(jobs==["\tmake -C $(YAMLDIR)/build -j $(NUM_JOBS)",
+                 "\tmake -C $(YAMLDIR)/build install -j $(NUM_JOBS)"]*2,"cmake-jobs")
+
+
+def _spike_make(target):
+    check(target in ("yaml-cpp-static","yaml-cpp","","install"),"cmake-jobs")
+    return ["make","-j3","NUM_JOBS=3"]+([target] if target else [])
+
+
+@contextlib.contextmanager
+def _cmake_environment(ctx,root):
+    saved=ctx.env.copy()
+    check(saved["PATH"].endswith(":/usr/bin:/bin") and all(x.startswith(str(ctx.temp)+"/")
+          for x in saved["PATH"].split(":")[:-2]) and
+          saved["LD_LIBRARY_PATH"]==str(ctx.temp/"deb"/CM_LIB),"cmake-path")
+    try:
+        ctx.env.update(PATH=str(root/"usr/bin")+":"+saved["PATH"],
+            LD_LIBRARY_PATH=str(root/CM_LIB)+":"+saved["LD_LIBRARY_PATH"],
+            CC="/usr/bin/gcc",CXX="/usr/bin/g++",CMAKE_BUILD_PARALLEL_LEVEL="3",NUM_JOBS="3")
+        yield
+    finally:
+        ctx.env.clear()
+        ctx.env.update(saved)
+
+
+def _cmake_probe(ctx,root,spec):
+    ctx.step="cmake-files"
+    modules=_module_check(root,spec)
+    exe,expected=_cmake_paths(ctx,root,spec)
+    version=ctx.tool("cmake",exe,["--version"])
+    check(version.splitlines()[0]=="cmake version 3.28.3","cmake-version")
+    source=ctx.temp/"cmake-test"
+    build=source/"build"
+    # Same generator, minimum level and C++ mode as the pinned yaml-cpp.
+    write_once(source/"CMakeLists.txt",br"""cmake_minimum_required(VERSION 3.4)
+project(ae_probe LANGUAGES CXX)
+file(STRINGS "/proc/self/maps" lines NO_HEX_CONVERSION)
+file(WRITE "${CMAKE_BINARY_DIR}/loaded" "")
+foreach(line IN LISTS lines)
+  file(APPEND "${CMAKE_BINARY_DIR}/loaded" "${line}\n")
+endforeach()
+add_library(ae_probe STATIC probe.cpp)
+set_target_properties(ae_probe PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
+""")
+    write_once(source/"probe.cpp",b'extern "C" int ae_probe(int n) { return n+1; }\n')
+    ctx.call("cmake-configure",["cmake","-S",source,"-B",build],45,cwd=source)
+    ctx.step="cmake-bind"
+    _cache(build,root)
+    _observed(read(build/"loaded",1<<20).decode(),expected)
+    ctx.call("cmake-compile",["make","-C",build,"-j","3"],45,cwd=source)
+    lib=build/"libae_probe.a"
+    code=read(lib,1<<20)
+    check(code.startswith(b"!<arch>\n"),"cmake-archive")
+    members=ctx.call("cmake-archive",["/usr/bin/ar","t",lib],10)
+    check(members.splitlines()==["probe.cpp.o"],"cmake-archive")
+    names=ctx.call("cmake-symbol",["/usr/bin/nm","--defined-only",lib],10)
+    check(len(re.findall(r"^[0-9a-fA-F]+ T ae_probe$",names,re.M))==1,"cmake-archive")
+    check(_cmake_paths(ctx,root,spec)==(exe,expected) and _module_check(root,spec)==modules,"cmake-bind")
+    ctx.record["cmake"]={"version":CM_VERSION,"modules":modules,"archive":digest(code),
+         "private":len(spec["libraries"]),"host":len(ctx.cm_system),
+         "mapped":digest(json.dumps(sorted(expected.values())).encode()),
+         "platform":digest(json.dumps(sorted((k,h,v) for k,(p,h,v) in ctx.cm_system.items())).encode()),
+         "jobs":3}
+
+
+def _spike(ctx,root,spec,vendor,prefix):
+    ctx.step="cmake-before-spike"
+    _cmake_paths(ctx,root,spec)
+    _module_check(root,spec)
+    work=vendor/"build"
+    work.mkdir()
+    ctx.call("spike-configure",["../configure","--prefix="+str(prefix),
+             "--with-boost="+ctx.env["BOOST_INSTALL_DIR"],"--with-boost-libdir="+ctx.env["BOOST_LIBDIR"]],
+             120,cwd=work)
+    _makefile(read(work/"Makefile").decode())
+    for target in ("yaml-cpp-static","yaml-cpp","","install"):
+        ctx.call("spike-"+(target or "build"),_spike_make(target),
+                 360 if target.startswith("yaml-cpp") else 840,cwd=work)
+        if target.startswith("yaml-cpp"):
+            _cache(vendor/"yaml-cpp/build",root)
+    ctx.step="cmake-after-spike"
+    _cmake_paths(ctx,root,spec)
+    _module_check(root,spec)
+
+
 def native_tools(ctx):
+    root=ctx.temp/"cmake-root"
+    spec=ctx.lock["cmake"]
+    vendor=ctx.repo/"verif/core-v-verif/vendor/riscv/riscv-isa-sim"
+    ctx.step="cmake-prerequisites"
+    check(digest(read(vendor/"Makefile.in"))==spec["spike"]
+          and digest(read(vendor/"yaml-cpp/CMakeLists.txt"))==spec["yaml"],"cmake-source")
+    _makefile(read(vendor/"Makefile.in").decode())
+    _cmake_packages(ctx,root,spec)
+    with _cmake_environment(ctx,root):
+        _cmake_probe(ctx,root,spec)
+
     source=unpack(ctx,"verilator","gz")
     d=source/("verilator-"+ctx.lock["assets"]["verilator"]["commit"])
     for k,fp in ctx.lock["assets"]["verilator"]["license_files"].items():
@@ -350,17 +635,11 @@ def native_tools(ctx):
     check(re.match(r"^Verilator 5\.050\b",version),"verilator-version")
     ctx.inputs["verilator_bin"]=digest(read(d/"bin/verilator_bin",512<<20))
     # Build the pinned vendored Spike, including the native yaml-cpp submodule.
-    vendor=ctx.repo/"verif/core-v-verif/vendor/riscv/riscv-isa-sim"
     prefix=ctx.repo/"tools/spike"
     check(not prefix.exists() and not (vendor/"build").exists(),"prebuilt-spike")
-    work=vendor/"build"
-    work.mkdir()
     ctx.env["SPIKE_INSTALL_DIR"]=str(prefix)
-    ctx.call("spike-configure",["../configure","--prefix="+str(prefix),
-             "--with-boost="+ctx.env["BOOST_INSTALL_DIR"],"--with-boost-libdir="+ctx.env["BOOST_LIBDIR"]],
-             120,cwd=work)
-    for target in ("yaml-cpp-static","yaml-cpp","","install"):
-        ctx.call("spike-"+(target or "build"),["make","-j3"]+([target] if target else []),840,cwd=work)
+    with _cmake_environment(ctx,root):
+        _spike(ctx,root,spec,vendor,prefix)
     for lib in ("fesvr","riscv","disasm","yaml-cpp"):
         files=[x for ext in (".a",".so") if (x:=prefix/"lib"/("lib"+lib+ext)).is_file()]
         check(files,"spike-lib")

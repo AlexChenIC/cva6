@@ -76,6 +76,11 @@ def fixture(lock):
           "sail_reference":{"signature":c.SIG,"results":c.RESULTS,"output":fp(28),"words":15408},
           "cases":[mock_case(i,sha,tree) for i in (0,1)],"git_tree":dict.fromkeys(range(12),"d"*40)}
     tools={k:{"file":fp(7),"version":fp(12)} for k in p.TOOLS}
+    rec["workflow"]=lock["workflow_sha256"]
+    rec["lock"]=c.digest(c.read(Path(__file__).resolve().parent/"lock.json"))
+    rec["cmake"]={"version":supply.CM_VERSION,"modules":lock["cmake"]["module_tree"],"archive":fp(50),
+                  "private":40,"host":6,"mapped":fp(51),"platform":fp(52),"jobs":3}
+    tools["cmake"]["file"]=lock["cmake"]["executable"]["sha256"]
     job=SimpleNamespace(record=rec,sha=sha,tree=tree,lock=lock,start=time.monotonic(),
                stage="complete",step="git-rev-parse",calls=[dict(log=fp(21),rc=0)],tools=tools,inputs={})
     os.environ["RUN_ID"]="345"
@@ -335,6 +340,128 @@ def copy_tests():
                         "streams":streams,"streamed_tar":len(data),"marker":True,"failure_receipts":28}))
 
 
+def cmake_tests():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    import runner
+    lock=c.parse(c.read(Path(__file__).resolve().parent/"lock.json"))
+    spec=lock["cmake"]
+    failed=[]
+    def denied(name,reason,fn,*args):
+        try:
+            fn(*args)
+        except c.Reject as ex:
+            assert str(ex)==reason,(name,str(ex))
+            failed.append(name)
+        else:
+            raise AssertionError(name)
+
+    pkg=spec["packages"]["cmake"]
+    ident="|".join(("cmake",pkg["version"],"amd64",pkg["depends"]))
+    supply._pkg_identity("cmake",pkg,ident)
+    for k in ("amd64",pkg["version"],"libcurl4t64","cmake|"):
+        denied("bad-"+k,"cmake-package",supply._pkg_identity,"cmake",pkg,ident.replace(k,"bad",1))
+    host=dict.fromkeys(supply.CM_HOST,"1")
+    edges=list(supply._version_edges(spec,host))
+    assert len(edges)>70
+    for key in ("cmake","cmake-data"):
+        changed=copy.deepcopy(spec)
+        changed["packages"][key]["version"]="0"
+        denied("pin-"+key,"cmake-package",list,supply._version_edges(changed,host))
+    denied("unknown-dep","cmake-deps",list,supply._version_edges({**spec,"aliases":{}},host))
+    template="\tmake -C $(YAMLDIR)/build -j $(NUM_JOBS)\n\tmake -C $(YAMLDIR)/build install -j $(NUM_JOBS)\n"*2
+    supply._makefile(template)
+    for j in ("","0","4"):
+        denied("unbounded-"+j,"cmake-jobs",supply._makefile,template.replace("$(NUM_JOBS)",j))
+    for target in ("yaml-cpp-static","yaml-cpp","","install"):
+        assert supply._spike_make(target)==["make","-j3","NUM_JOBS=3"]+([target] if target else [])
+    denied("other-target","cmake-jobs",supply._spike_make,"all")
+    with TemporaryDirectory() as tmp:
+        base=Path(tmp).resolve()
+        root=base/"cmake-root"
+        root.mkdir()
+        ctx=SimpleNamespace(temp=base,repo=base,calls=[],start=time.monotonic(),
+               env=dict(PATH=str(base/"deb/usr/bin")+":/usr/bin:/bin",
+                        LD_LIBRARY_PATH=str(base/"deb"/supply.CM_LIB)))
+        orig=ctx.env.copy()
+        sample=b"not an executable\n"
+        binary=root/"usr/bin/cmake"
+        supply.write_once(binary,sample)
+        binary.chmod(0o700)
+        fake=copy.deepcopy(spec)
+        for pin in [fake["executable"],*fake["libraries"].values()]:
+            pin.update(bytes=len(sample),sha256=c.digest(sample))
+        ctx.cm_system={}
+        for name in fake["platform"]:
+            path=base/name
+            supply.write_once(path,sample)
+            ctx.cm_system[name]=(path,c.digest(sample),"version")
+        for name,entry in fake["libraries"].items():
+            file=root/entry["path"]
+            supply.write_once(file,sample)
+            if name!=file.name:
+                (file.parent/name).symlink_to(file.name)
+        denied("empty-data","cmake-modules",supply._module_check,root,spec)
+        supply.write_once(root/"usr/share/cmake-3.28/Modules/CMake.cmake",b"modified")
+        denied("missing-modules","cmake-modules",supply._module_check,root,spec)
+        denied("bad-exe","cmake-binary",supply._private_bytes,root,spec["executable"],"cmake-binary")
+        with supply._cmake_environment(ctx,root),patch.object(supply,"_host_data",return_value=c.digest(sample)):
+            cmd,files=supply._cmake_paths(ctx,root,fake)
+            assert cmd==binary and len(files)==47 and ctx.env["NUM_JOBS"]=="3"
+            for key in ("PATH","LD_LIBRARY_PATH","CXX","CC"):
+                with patch.dict(ctx.env,{key:"/unapproved"}):
+                    denied("wrong-"+key,"cmake-path",supply._cmake_paths,ctx,root,fake)
+            def line(path):
+                st=path.stat()
+                return "0-1 r-xp 0 %x:%x %d %s\n"%(os.major(st.st_dev),os.minor(st.st_dev),st.st_ino,path)
+            memory="".join(map(line,files))
+            supply._observed(memory,files)
+            denied("no-load","cmake-load",supply._observed,"",files)
+            denied("missing-load","cmake-load",supply._observed,memory.split("\n",1)[1],files)
+            denied("system-fallback","cmake-load",supply._observed,memory.replace(str(binary),"/bin/cmake"),files)
+            denied("wrong-inode","cmake-load",supply._observed,memory.replace(str(binary.stat().st_ino)+" ", "0 ",1),files)
+            item=root/fake["libraries"]["libcurl.so.4"]["path"]
+            item.unlink()
+            denied("missing-lib","cmake-library",supply._cmake_paths,ctx,root,fake)
+            supply.write_once(item,b"altered")
+            denied("bad-lib","cmake-library",supply._cmake_paths,ctx,root,fake)
+        assert orig==ctx.env
+        for key in ("PATH","LD_LIBRARY_PATH"):
+            with patch.dict(ctx.env,{key:"/usr/local/bin:"+ctx.env[key]}):
+                denied("unapproved-"+key,"cmake-path",supply._cmake_environment(ctx,root).__enter__)
+        with patch.object(runner.subprocess,"Popen") as process:
+            process.return_value.wait.return_value=2
+            denied("nonzero","nonzero-exit",runner.Job.call,ctx,"cmake-compile",["false"],15)
+            assert ctx.calls[-1]["rc"]==2
+        class Body:
+            def __init__(self):
+                self.b=io.BytesIO(sample)
+            def read(self,n):
+                return self.b.read(n)
+        for i,key in enumerate(("size","sha256")):
+            mod={**pkg,"size":len(sample),"sha256":c.digest(sample)}
+            mod[key]=1 if key=="size" else "0"*64
+            with patch.object(supply.http.client,"HTTPSConnection") as factory:
+                response=factory.return_value.getresponse.return_value
+                response.status=200
+                response.getheader.return_value="identity"
+                response.read.side_effect=Body().read
+                denied("invalid-"+key,("asset-length" if key=="size" else "asset-digest"),
+                       supply.fetch,ctx,"synthetic"+str(i),mod)
+    good=fixture(lock)
+    for k,v in (("host",0),("private",True),("archive","wrong"),("modules","a"*64),
+                ("version","3.27"),("jobs",4),("path","extra")):
+        bad={**good,"cmake":{**good["cmake"],k:v}}
+        denied("receipt-"+k,"proof-cmake",p.validate,bad,lock,"a"*40,"b"*40,"345",True)
+    denied("missing-result","proof-cmake",p.validate,{**good,"cmake":None},lock,"a"*40,"b"*40,"345",True)
+    bad=copy.deepcopy(good)
+    bad["tools"]["cmake"]["file"]="0"*64
+    denied("receipt-exe","proof-cmake-binding",p.validate,bad,lock,"a"*40,"b"*40,"345",True)
+    print(c.json.dumps({"mode":"local-synthetic-AE","refused":failed,"edges":len(edges),
+                       "fake_maps":47,"restored":True,"executed":False}))
+
+
 if __name__=="__main__":
     test()
     copy_tests()
+    cmake_tests()

@@ -157,38 +157,60 @@ jobs:
                       need(f[10:] not in tags)
                       tags[f[10:]]=h
               need(tags and tags=={t:pair[0] for t,pair in dep["tags"].items()})
-          def prepare(item):
+          def prepare(item, trace):
               name,d = item
               h = d["oid"]
               for url,dbc,ck in d["layout"]:
                   db = root/dbc
                   out = root/ck
+                  trace[0] = "database"
                   db.mkdir(parents=True)
                   git(db,"init","--bare","--template=")
                   git(db,"remote","add","origin",url)
+                  trace[0] = "unknown"
                   src = d["transport"]
                   if name == "fpnew":
                       alias = h[:7]
-                      need(not git(db,"ls-remote","--heads","--tags",src,"refs/heads/"+alias,"refs/tags/"+alias))
+                      trace[0] = "short-refs"
+                      refs = git(db,"ls-remote","--heads","--tags",src,"refs/heads/"+alias,"refs/tags/"+alias)
+                      trace[0] = "short-conflict"
+                      need(not refs)
+                      trace[0] = "short-request"
                       info = fetch("https://api.github.com/repositories/149990255/commits/"+alias,4500000)
-                      need(json.loads(info)["sha"]==h)
+                      trace[0] = "short-response"
+                      resolved = json.loads(info)["sha"]
+                      trace[0] = "exact-object"
+                      need(resolved==h)
                       specs = [h+":refs/ab/pinned"]
                   else:
                       tag_set(git(db,"ls-remote","--tags","--refs",src),d)
                       specs = [pair[0]+":refs/tags/"+tag for tag,pair in d["tags"].items()]
+                  trace[0] = "transfer"
                   git(db,"fetch","--no-recurse-submodules","--no-tags",src,*specs)
+                  trace[0] = "unknown"
                   for tag,(oid,commit) in d["tags"].items():
                       ref = "refs/tags/"+tag
                       need(rev(db,ref)==oid and rev(db,ref+"^{commit}")==commit)
+                  trace[0] = "fetch-stamp"
                   need((db/"FETCH_HEAD").stat().st_mtime_ns > (root/"Bender.yml").stat().st_mtime_ns)
                   if name=="fpnew":
-                      need([s for s in git(db,"rev-list","--all").decode().splitlines() if s.startswith(alias)]==[h])
+                      trace[0] = "object-list"
+                      candidates = git(db,"rev-list","--all").decode().splitlines()
+                      trace[0] = "unique-prefix"
+                      need([s for s in candidates if s.startswith(alias)]==[h])
+                      trace[0] = "checkout-copy"
                       shutil.copytree(root/"core/cvfpu",out,symlinks=True)
                   else:
                       need(not children_at(db,h))
                       out.parent.mkdir(parents=True,exist_ok=True)
                       git(db,"worktree","add","--quiet","--detach",str(out),h)
-                  need(rev(out,"HEAD")==h and digest(regular(out/"Bender.yml"))==d["manifest"])
+                  trace[0] = "checkout-head"
+                  need(rev(out,"HEAD")==h)
+                  trace[0] = "manifest-read"
+                  manifest = regular(out/"Bender.yml")
+                  trace[0] = "manifest-digest"
+                  need(digest(manifest)==d["manifest"])
+                  trace[0] = "unknown"
           def children_at(db,h):
               return any(s.startswith(b"160000 ") for s in git(db,"ls-tree","-rz",h).split(b"\0"))
           WRAPPER = r"""
@@ -269,10 +291,17 @@ jobs:
               tool()
               phase="sources"
               def one(name):
+                  # Per invocation, never a shared phase across source workers.
+                  trace = ["unknown"]
                   try:
-                      prepare((name,P["deps"][name]))
+                      prepare((name,P["deps"][name]),trace)
                   except Exception:
                       metrics["failed_"+name]=1
+                      if name=="fpnew":
+                          allowed = ("database","short-refs","short-conflict","short-request","short-response",
+                                     "exact-object","transfer","fetch-stamp","object-list","unique-prefix",
+                                     "checkout-copy","checkout-head","manifest-read","manifest-digest")
+                          metrics["fpnew_step"]=trace[0] if trace[0] in allowed else "unknown"
                       raise
               parallel(one,P["deps"])
               need(not os.path.lexists(root/"Bender.lock"))
@@ -314,3 +343,5 @@ jobs:
                   with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
                       print("AB Bender · "+phase+" · "+json.dumps(metrics,sort_keys=True),file=out)
                   print("AB Bender stage",phase)
+                  if metrics.get("failed_fpnew")==1:
+                      print("AB fpnew step",metrics.get("fpnew_step","unknown"))

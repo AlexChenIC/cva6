@@ -14,7 +14,7 @@
   },
   "workflow_name": "Cambridge AB ACT4 FPGA32 Candidate",
   "side_file": ".github/workflows/bender-up-to-date.yml",
-  "side": "1c48e44bd4e2b8dafa9be1135c791a588ce81c91f7eade7564af3002aacdcb2b",
+  "side": "84873628dfcf47e34b010bed3500b2d021a65143cd6410097ff15eedff1139b2",
   "c3": {
     "cook.py": "930078483cf33699a7139020baf7717671819996d3d86249d6171bd5fc111cfc",
     "flows/recipes/git_dependencies.py": "f7c14fba49480b9d580bc73906bfc7d2f409d9e7e523797b71b64e3fea6ca811",
@@ -411,5 +411,898 @@
     "results": "c06023f04897a6da6a26cd927fe071bd021016f84c6261a3d5e719be7112be73"
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
-  "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451"
+  "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+  "workflow_sha256": "edebbe9c919932a27abb499766deb8e84124f72bc37556988eeb23d6d30c8c96",
+  "cmake": {
+    "packages": {
+      "cmake": {
+        "version": "3.28.3-1build7",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cmake/cmake_3.28.3-1build7_amd64.deb",
+        "size": 11190006,
+        "sha256": "4b0a7f8c0daf27b26b46997d994ae5d1ee7a3d11dfcda9f7627bb1462c162295",
+        "depends": "libarchive13t64 (>= 3.3.3), libc6 (>= 2.38), libcurl4t64 (>= 7.16.2), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libjsoncpp25 (>= 1.9.5), librhash0 (>= 1.2.6), libstdc++6 (>= 13.1), libuv1t64 (>= 1.38.0), zlib1g (>= 1:1.1.4), cmake-data (= 3.28.3-1build7), procps",
+        "license": "usr/share/doc/cmake/copyright",
+        "arch": "amd64",
+        "notice": "ed2e72f679bea8d5e0897f785c3b90a7a105adfbf5e3757e9f278d5cdc22b0e5"
+      },
+      "cmake-data": {
+        "version": "3.28.3-1build7",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cmake/cmake-data_3.28.3-1build7_all.deb",
+        "size": 2154936,
+        "sha256": "20a3b644211ce82f35c24f1f5052199adeb0ac159978a8740fd6c0959611557f",
+        "depends": "",
+        "license": "usr/share/doc/cmake-data/copyright",
+        "arch": "all",
+        "notice": "ed2e72f679bea8d5e0897f785c3b90a7a105adfbf5e3757e9f278d5cdc22b0e5"
+      },
+      "libarchive13t64": {
+        "version": "3.7.2-2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/liba/libarchive/libarchive13t64_3.7.2-2_amd64.deb",
+        "size": 381452,
+        "sha256": "90f7f4692ac6b2ce1755c0f2e67f9655e288d764ef9d70dba7c3f7ae8b8a5b4b",
+        "depends": "libacl1 (>= 2.2.23), libbz2-1.0, libc6 (>= 2.38), liblz4-1 (>= 0.0~r130), liblzma5 (>= 5.2.2), libnettle8t64, libxml2 (>= 2.7.4), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+        "license": "usr/share/doc/libarchive13t64/copyright",
+        "arch": "amd64",
+        "notice": "21e7f99bb2808ddf4ac9cb7126a9af6e130d4342f2bcafdbe84fe9e4344cf4c0"
+      },
+      "libcurl4t64": {
+        "version": "8.5.0-2ubuntu10",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/curl/libcurl4t64_8.5.0-2ubuntu10_amd64.deb",
+        "size": 340458,
+        "sha256": "1c597ce8778ced5ff37fcb767968ffc9fb75944d96b9e6c06e63cc611846878e",
+        "depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 2.0.0), libldap2 (>= 2.6.2), libnghttp2-14 (>= 1.50.0), libpsl5t64 (>= 0.16.0), librtmp1 (>= 2.3), libssh-4 (>= 0.9.0), libssl3t64 (>= 3.0.0), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+        "license": "usr/share/doc/libcurl4t64/copyright",
+        "arch": "amd64",
+        "notice": "a7c131b21e6e73b3b085a7d9f1637b68f5f92b832cc6f462e0c978fbe7841ccb"
+      },
+      "libexpat1": {
+        "version": "2.6.1-2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/e/expat/libexpat1_2.6.1-2build1_amd64.deb",
+        "size": 86992,
+        "sha256": "730b29497212289cda8a3139e693a3538af0cb57846c24f807d1bb293a591c5e",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libexpat1/copyright",
+        "arch": "amd64",
+        "notice": "60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292"
+      },
+      "libjsoncpp25": {
+        "version": "1.9.5-6build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libj/libjsoncpp/libjsoncpp25_1.9.5-6build1_amd64.deb",
+        "size": 82754,
+        "sha256": "8efea5b75952f3ad1c40e6b5b31de687c297ea29f87f8b63efebb55e13467211",
+        "depends": "libc6 (>= 2.14), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1)",
+        "license": "usr/share/doc/libjsoncpp25/copyright",
+        "arch": "amd64",
+        "notice": "9304db2aec23318d436229b9268268db96829dc4117ac6cd10d2a59ecd95a6cf"
+      },
+      "librhash0": {
+        "version": "1.4.3-3build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rhash/librhash0_1.4.3-3build1_amd64.deb",
+        "size": 128748,
+        "sha256": "e9ee69963ff1a56378b9c5ffdd21ea0feaec9647c522349b7612b25103490528",
+        "depends": "libc6 (>= 2.34)",
+        "license": "usr/share/doc/librhash0/copyright",
+        "arch": "amd64",
+        "notice": "f0aaef8266168387d80f2b2ca8f69be2f0ea6a8c5161192abcd439f7672dd218"
+      },
+      "libuv1t64": {
+        "version": "1.48.0-1.1build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libu/libuv1/libuv1t64_1.48.0-1.1build1_amd64.deb",
+        "size": 97288,
+        "sha256": "72a1856b30af1e533494ab90742a2446f4491b15ddebcade6661a6e8d61b4359",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libuv1t64/copyright",
+        "arch": "amd64",
+        "notice": "27795634f1af1f3db5e8ebb51dc449fa8218f26bbf269eb7bea88997f74c6299"
+      },
+      "zlib1g": {
+        "version": "1:1.3.dfsg-3.1ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2_amd64.deb",
+        "size": 62784,
+        "sha256": "0b93d16d7498f092fa3070fbbad28cdbc6b3d640f1a7681b96fc37f20d1219f1",
+        "depends": "libc6 (>= 2.14)",
+        "license": "usr/share/doc/zlib1g/copyright",
+        "arch": "amd64",
+        "notice": "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6"
+      },
+      "libacl1": {
+        "version": "2.3.2-1build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/a/acl/libacl1_2.3.2-1build1_amd64.deb",
+        "size": 16794,
+        "sha256": "892dd9edaded972367e19713e5b0a3144409d9ef6613da5b7734a56f8e8f582b",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libacl1/copyright",
+        "arch": "amd64",
+        "notice": "9a2dfb4a5abc7e84be2cc41f1089be665519c9409549296f6c19de57ab1d37c2"
+      },
+      "libbrotli1": {
+        "version": "1.1.0-2build2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/brotli/libbrotli1_1.1.0-2build2_amd64.deb",
+        "size": 330730,
+        "sha256": "74492419b8fda803774b8c9acef6afc5d2f9ff31782635aae212906adae7b277",
+        "depends": "libc6 (>= 2.29)",
+        "license": "usr/share/doc/libbrotli1/copyright",
+        "arch": "amd64",
+        "notice": "24a64e5bb83d0960d1835696a1e23c0896ad6055b0ca47c66ab0eb9a766324b1"
+      },
+      "libbz2-1.0": {
+        "version": "1.0.8-5.1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/bzip2/libbz2-1.0_1.0.8-5.1_amd64.deb",
+        "size": 34260,
+        "sha256": "695132af8a40fe417f7d4e5ea742d64521c04e069442a4719c2bd0f10ab93d94",
+        "depends": "libc6 (>= 2.4)",
+        "license": "usr/share/doc/libbz2-1.0/copyright",
+        "arch": "amd64",
+        "notice": "832ed535ff3c3d025a8d2348eb1b697b89addcf2eaadbc17650262040b9145e2"
+      },
+      "libgssapi-krb5-2": {
+        "version": "1.20.1-6ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2_amd64.deb",
+        "size": 142366,
+        "sha256": "0e22fb29a907ef6deeb56543bcbf9f736500cb37da2e3a6257c1bedf7c0783db",
+        "depends": "libkrb5-3 (= 1.20.1-6ubuntu2), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5support0 (= 1.20.1-6ubuntu2)",
+        "license": "usr/share/doc/libgssapi-krb5-2/copyright",
+        "arch": "amd64",
+        "notice": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816"
+      },
+      "libidn2-0": {
+        "version": "2.3.7-2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libi/libidn2/libidn2-0_2.3.7-2build1_amd64.deb",
+        "size": 66158,
+        "sha256": "f1be32391a2fabf06c27618a2000ae8f9a26c30fad1b482a007049ae8156d19c",
+        "depends": "libc6 (>= 2.14), libunistring5 (>= 1.1)",
+        "license": "usr/share/doc/libidn2-0/copyright",
+        "arch": "amd64",
+        "notice": "41702469f28e8ff406345e3d1dd0c741f11bdfca319264f67036efd6aaa79e4b"
+      },
+      "libldap2": {
+        "version": "2.6.7+dfsg-1~exp1ubuntu8",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openldap/libldap2_2.6.7+dfsg-1~exp1ubuntu8_amd64.deb",
+        "size": 195254,
+        "sha256": "35294f2750d3601b3f134eb90500e4b542b0f60c7f411e0b024bd00018c80c24",
+        "depends": "libc6 (>= 2.38), libgnutls30t64 (>= 3.8.2), libsasl2-2 (>= 2.1.28+dfsg1)",
+        "license": "usr/share/doc/libldap2/copyright",
+        "arch": "amd64",
+        "notice": "b4081907f0d9a4110736fa6540dc8ca9d7d60a20878b5d78f84916cc04907bdc"
+      },
+      "liblz4-1": {
+        "version": "1.9.4-1build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/l/lz4/liblz4-1_1.9.4-1build1_amd64.deb",
+        "size": 62950,
+        "sha256": "b9b69dedb126755f063396a6d3a3361066f9661f1c21cf5635cdd5ff6605796a",
+        "depends": "libc6 (>= 2.14)",
+        "license": "usr/share/doc/liblz4-1/copyright",
+        "arch": "amd64",
+        "notice": "d3be0f43fe14da244f97c451bbae789c0acf868612598a69f5f22a289abeca40"
+      },
+      "liblzma5": {
+        "version": "5.6.1+really5.4.5-1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1_amd64.deb",
+        "size": 126916,
+        "sha256": "28851b3997e4ba74bb3197bd58796bd3041c204c21df85fe0ddafdcaced647f0",
+        "depends": "libc6 (>= 2.34)",
+        "license": "usr/share/doc/liblzma5/copyright",
+        "arch": "amd64",
+        "notice": "a2dc8fac0f496e1c58aff67018cf0c6b88336316afa5642f9335b71642e28aa8"
+      },
+      "libnettle8t64": {
+        "version": "3.9.1-2.2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/nettle/libnettle8t64_3.9.1-2.2build1_amd64.deb",
+        "size": 181546,
+        "sha256": "4cac2064e2984c4bc5a31659d4f00c7efe0c4b691559d536dd726c05d3632a57",
+        "depends": "libc6 (>= 2.17)",
+        "license": "usr/share/doc/libnettle8t64/copyright",
+        "arch": "amd64",
+        "notice": "2cecdc7ac1913beb31299a41a8092fc936d9e6a1d00872fc3bf6e2263aecf842"
+      },
+      "libnghttp2-14": {
+        "version": "1.59.0-1build4",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/nghttp2/libnghttp2-14_1.59.0-1build4_amd64.deb",
+        "size": 73936,
+        "sha256": "4273c0501841461ab24a5a09017e084c558e5fadc6dc68aee91b6c8fbcb4092f",
+        "depends": "libc6 (>= 2.17)",
+        "license": "usr/share/doc/libnghttp2-14/copyright",
+        "arch": "amd64",
+        "notice": "a34ae32a5eba61e535835a8de7c398f47e420247d339bc400a3b9c618ba29a3d"
+      },
+      "libpsl5t64": {
+        "version": "0.21.2-1.1build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1build1_amd64.deb",
+        "size": 57072,
+        "sha256": "a6c85d1303ae90b6a3209d73c4f047f82c27cdc963c48adfd95dd7abca64f039",
+        "depends": "libidn2-0 (>= 0.16), libc6 (>= 2.33), libunistring5 (>= 1.1)",
+        "license": "usr/share/doc/libpsl5t64/copyright",
+        "arch": "amd64",
+        "notice": "bbafb0cf52d34465fc69f5ffd22d724224f6a2f28402c88b045c69d88af06aaf"
+      },
+      "librtmp1": {
+        "version": "2.4+20151223.gitfa8646d.1-2build7",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2build7_amd64.deb",
+        "size": 56342,
+        "sha256": "967a39dbc14236d1580ede01d80fd78444668572e716734e1ac66c175052594e",
+        "depends": "libc6 (>= 2.34), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30 (>= 3.8.1), libhogweed6, libnettle8, zlib1g (>= 1:1.1.4)",
+        "license": "usr/share/doc/librtmp1/copyright",
+        "arch": "amd64",
+        "notice": "4302abcc1ea1b6cbe8d19c79b892acf78878030220210707c19006828866207c"
+      },
+      "libssh-4": {
+        "version": "0.10.6-2build2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libs/libssh/libssh-4_0.10.6-2build2_amd64.deb",
+        "size": 187694,
+        "sha256": "c0867b203887064777d677e18d4006f9b068a9ff98d361189cb941ab409326dd",
+        "depends": "libc6 (>= 2.33), libgssapi-krb5-2 (>= 1.17), libssl3 (>= 3.0.0), zlib1g (>= 1:1.1.4)",
+        "license": "usr/share/doc/libssh-4/copyright",
+        "arch": "amd64",
+        "notice": "1b33ec0b1d0d521afb21d8e6b98fa4abf52b1ffb69a8461a045db9d586ce141f"
+      },
+      "libssl3t64": {
+        "version": "3.0.13-0ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3t64_3.0.13-0ubuntu3_amd64.deb",
+        "size": 1936306,
+        "sha256": "6cde53feabd28f26586a4db2ffb9fc84e7b0598aee15b33bee907b6392a92d24",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libssl3t64/copyright",
+        "arch": "amd64",
+        "notice": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35"
+      },
+      "libxml2": {
+        "version": "2.9.14+dfsg-1.3ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_amd64.deb",
+        "size": 762198,
+        "sha256": "8c4efd7abe155df3cf0f9b64d659f2d866215785f8e8c44234fbb341d58cc967",
+        "depends": "libc6 (>= 2.38), libicu74 (>= 74.1-1~), liblzma5 (>= 5.1.1alpha+20120614), zlib1g (>= 1:1.2.3.3)",
+        "license": "usr/share/doc/libxml2/copyright",
+        "arch": "amd64",
+        "notice": "ee746b96cfa5be73c3ea3e4cfb1285e9b315d4c9267f99b2ee9c5d911d9fe3f4"
+      },
+      "libzstd1": {
+        "version": "1.5.5+dfsg2-2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libz/libzstd/libzstd1_1.5.5+dfsg2-2build1_amd64.deb",
+        "size": 299490,
+        "sha256": "4dcc3ba9606a5837a55248d08162a5b426dd621f75c0eb24d86409e0d0e71d52",
+        "depends": "libc6 (>= 2.34)",
+        "license": "usr/share/doc/libzstd1/copyright",
+        "arch": "amd64",
+        "notice": "35e85e8e9bbb71492c5f5dddf39ed65b68775a02ad8d710c25d097b497f06c49"
+      },
+      "libcom-err2": {
+        "version": "1.47.0-2.4~exp1ubuntu4",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/e/e2fsprogs/libcom-err2_1.47.0-2.4~exp1ubuntu4_amd64.deb",
+        "size": 22808,
+        "sha256": "c95d59cad331f88ddffa3a85f1119bac98dd956916af642c60dd66a485ee97df",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libcom-err2/copyright",
+        "arch": "amd64",
+        "notice": "1ca415a294c0e56958c4f795b3f1f69ea3479bca53d7811f5cdd020a258949db"
+      },
+      "libgmp10": {
+        "version": "2:6.3.0+dfsg-2ubuntu6",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gmp/libgmp10_6.3.0+dfsg-2ubuntu6_amd64.deb",
+        "size": 253448,
+        "sha256": "649a5ee5f74f0aa1e1b9c4f169eabbae56a79aa5aac51ef733eb9e18700bd8fc",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libgmp10/copyright",
+        "arch": "amd64",
+        "notice": "7d366aef5ba325150246de1d7820c4c9926cd27ca61a69948492b26cd3b61601"
+      },
+      "libgnutls30t64": {
+        "version": "3.8.3-1.1ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnutls28/libgnutls30t64_3.8.3-1.1ubuntu3_amd64.deb",
+        "size": 998156,
+        "sha256": "fdaa2c2fd34d7ac4ebd7d62e5b5d94c3cf9322b1fa1760d70b8e86425e9f6c36",
+        "depends": "libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libhogweed6t64 (>= 3.6), libidn2-0 (>= 2.0.0), libnettle8t64 (>= 3.9~), libp11-kit0 (>= 0.25.1), libtasn1-6 (>= 4.14), libunistring5 (>= 1.1)",
+        "license": "usr/share/doc/libgnutls30t64/copyright",
+        "arch": "amd64",
+        "notice": "51da5214308b87d6a0a2fbcaea1f7dbd15510be733e5921d9548ff6b88d84dd8"
+      },
+      "libhogweed6t64": {
+        "version": "3.9.1-2.2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/nettle/libhogweed6t64_3.9.1-2.2build1_amd64.deb",
+        "size": 198540,
+        "sha256": "594a82d7b70ecff393753ee0ab6611b0b18226c4f922d27ccb3f66caeae3d5d1",
+        "depends": "libc6 (>= 2.14), libgmp10 (>= 2:6.3.0+dfsg), libnettle8t64",
+        "license": "usr/share/doc/libhogweed6t64/copyright",
+        "arch": "amd64",
+        "notice": "2cecdc7ac1913beb31299a41a8092fc936d9e6a1d00872fc3bf6e2263aecf842"
+      },
+      "libicu74": {
+        "version": "74.2-1ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu74_74.2-1ubuntu3_amd64.deb",
+        "size": 10860410,
+        "sha256": "d29c97a21a3e3254731cfac186e4d4e611e5e67d2c9a0430f6acfbd9acaefa2e",
+        "depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1)",
+        "license": "usr/share/doc/libicu74/copyright",
+        "arch": "amd64",
+        "notice": "5bbff5f646ce750ac0a347e7f91793279b7422a1119820b5f75d98879c201c68"
+      },
+      "libk5crypto3": {
+        "version": "1.20.1-6ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2_amd64.deb",
+        "size": 81730,
+        "sha256": "212318ab9c98e151cfd331b9310827d43316dcf33e1e0e8d3d9fc2b3fbd88cfb",
+        "depends": "libc6 (>= 2.38), libkrb5support0 (= 1.20.1-6ubuntu2)",
+        "license": "usr/share/doc/libk5crypto3/copyright",
+        "arch": "amd64",
+        "notice": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816"
+      },
+      "libkrb5-3": {
+        "version": "1.20.1-6ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2_amd64.deb",
+        "size": 347324,
+        "sha256": "10ab284396a94349aa319c7c0a59cc747c5d75ba8b81e0ffcbdae96d8d8a2a78",
+        "depends": "libkrb5support0 (= 1.20.1-6ubuntu2), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libssl3t64 (>= 3.0.0)",
+        "license": "usr/share/doc/libkrb5-3/copyright",
+        "arch": "amd64",
+        "notice": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816"
+      },
+      "libkrb5support0": {
+        "version": "1.20.1-6ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2_amd64.deb",
+        "size": 33476,
+        "sha256": "5a6aa4d7f11ccad8f4bdfbce5e718827875d9440b1fb3d40c82dff0d9edb6e9b",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libkrb5support0/copyright",
+        "arch": "amd64",
+        "notice": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816"
+      },
+      "libsasl2-2": {
+        "version": "2.1.28+dfsg1-5ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-5ubuntu3_amd64.deb",
+        "size": 53194,
+        "sha256": "9a5b0cf88b19de419e585b91b3837c4d7621df229f78a0a58935761866ca1f4d",
+        "depends": "libsasl2-modules-db (>= 2.1.28+dfsg1-5ubuntu3), libc6 (>= 2.38), libssl3t64 (>= 3.0.0)",
+        "license": "usr/share/doc/libsasl2-2/copyright",
+        "arch": "amd64",
+        "notice": "ddb128a81d3a140ef5b3574ae000a1a50d0cb9a2ec59917121a155f91b670166"
+      },
+      "libunistring5": {
+        "version": "1.1-2build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libu/libunistring/libunistring5_1.1-2build1_amd64.deb",
+        "size": 535478,
+        "sha256": "78acc4c141a499e0c1e4cc47ca8e9082996f3972662c4d92337669ecc9b0a519",
+        "depends": "libc6 (>= 2.34)",
+        "license": "usr/share/doc/libunistring5/copyright",
+        "arch": "amd64",
+        "notice": "dbbfee567c5eb53ad1c75ce666779e596b5f794b52be7f5834685ddd633185ea"
+      },
+      "libkeyutils1": {
+        "version": "1.6.3-3build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/keyutils/libkeyutils1_1.6.3-3build1_amd64.deb",
+        "size": 9490,
+        "sha256": "0679f198b0128179e46cdf956fb2022c23c758664c00bc8efa0382d509683a8a",
+        "depends": "libc6 (>= 2.7)",
+        "license": "usr/share/doc/libkeyutils1/copyright",
+        "arch": "amd64",
+        "notice": "c62fe37d22203046611112bc10a9e03a39a7f73bec1b061e7c615326166d9ff5"
+      },
+      "libp11-kit0": {
+        "version": "0.25.3-4ubuntu2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/p11-kit/libp11-kit0_0.25.3-4ubuntu2_amd64.deb",
+        "size": 299468,
+        "sha256": "2496ec055ee1660b8733e267fa0aa27068869548bc7a898773607024f2df50c3",
+        "depends": "libc6 (>= 2.38), libffi8 (>= 3.4)",
+        "license": "usr/share/doc/libp11-kit0/copyright",
+        "arch": "amd64",
+        "notice": "d33af1e069981d1c1b576cb22e4bc260a134ffa2fce6ddd3cbbbb5b181113f0c"
+      },
+      "libsasl2-modules-db": {
+        "version": "2.1.28+dfsg1-5ubuntu3",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-5ubuntu3_amd64.deb",
+        "size": 20254,
+        "sha256": "490d4c86d1212021ed3ff3ce0146cfb902ac4c98db9907c0da7c8a9b4bf3a93c",
+        "depends": "libc6 (>= 2.14), libdb5.3t64",
+        "license": "usr/share/doc/libsasl2-modules-db/copyright",
+        "arch": "amd64",
+        "notice": "ddb128a81d3a140ef5b3574ae000a1a50d0cb9a2ec59917121a155f91b670166"
+      },
+      "libtasn1-6": {
+        "version": "4.19.0-3build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-3build1_amd64.deb",
+        "size": 43870,
+        "sha256": "e30d8b4b7769966185b5acb40ac81205467022c96d7b1688bf06a3eaded2b98c",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libtasn1-6/copyright",
+        "arch": "amd64",
+        "notice": "572ad60ad184d8f52c6dc66d83a61a68f137db560b3452ce00588c9ecf128a65"
+      },
+      "libdb5.3t64": {
+        "version": "5.3.28+dfsg2-7",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/d/db5.3/libdb5.3t64_5.3.28+dfsg2-7_amd64.deb",
+        "size": 734100,
+        "sha256": "a78a25c8fad8fdd0b7bc6b297da5d5685579be1e57732aa47870830e4a13161e",
+        "depends": "libc6 (>= 2.38)",
+        "license": "usr/share/doc/libdb5.3t64/copyright",
+        "arch": "amd64",
+        "notice": "8b53da37d73289d9df7317b3a2dbe16491f1fa9fec8b77b86d69704b40ce2c26"
+      },
+      "libffi8": {
+        "version": "3.4.6-1build1",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/libf/libffi/libffi8_3.4.6-1build1_amd64.deb",
+        "size": 24718,
+        "sha256": "637e6a7744de08cd331a41f4efd0d24e6ea9064843dea9d1c6ca87bdb5f038a2",
+        "depends": "libc6 (>= 2.34)",
+        "license": "usr/share/doc/libffi8/copyright",
+        "arch": "amd64",
+        "notice": "737ff68f0eb104d3b0d96b291c3a8f40a775a3ec2b53f9b2e4bcfe3188bde118"
+      }
+    },
+    "aliases": {
+      "libgnutls30": "libgnutls30t64",
+      "libhogweed6": "libhogweed6t64",
+      "libnettle8": "libnettle8t64",
+      "libssl3": "libssl3t64"
+    },
+    "executable": {
+      "path": "usr/bin/cmake",
+      "sha256": "1c5227af4edd22d8d689def545e18ee458260c0fd579eba2187967f38817e638",
+      "bytes": 11796472,
+      "needed": [
+        "libcurl.so.4",
+        "libarchive.so.13",
+        "librhash.so.0",
+        "libuv.so.1",
+        "libz.so.1",
+        "libjsoncpp.so.25",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "soname": null,
+      "rpath": [],
+      "interpreter": "/lib64/ld-linux-x86-64.so.2"
+    },
+    "libraries": {
+      "libcurl.so.4": {
+        "path": "usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0",
+        "sha256": "b916c654a86002b2e303e576b9b8f08a7c6eeb7efe63b6fa22afd37ecf3bad25",
+        "bytes": 786336,
+        "needed": [
+          "libnghttp2.so.14",
+          "libidn2.so.0",
+          "librtmp.so.1",
+          "libssh.so.4",
+          "libpsl.so.5",
+          "libssl.so.3",
+          "libcrypto.so.3",
+          "libgssapi_krb5.so.2",
+          "libldap.so.2",
+          "liblber.so.2",
+          "libzstd.so.1",
+          "libbrotlidec.so.1",
+          "libz.so.1",
+          "libc.so.6"
+        ],
+        "package": "libcurl4t64"
+      },
+      "libarchive.so.13": {
+        "path": "usr/lib/x86_64-linux-gnu/libarchive.so.13.7.2",
+        "sha256": "c2caec3c91f76fb73500dd38026840ba1acad2d305840861ed906594051dbe4b",
+        "bytes": 854168,
+        "needed": [
+          "libnettle.so.8",
+          "libacl.so.1",
+          "liblzma.so.5",
+          "libzstd.so.1",
+          "liblz4.so.1",
+          "libbz2.so.1.0",
+          "libz.so.1",
+          "libxml2.so.2",
+          "libc.so.6"
+        ],
+        "package": "libarchive13t64"
+      },
+      "librhash.so.0": {
+        "path": "usr/lib/x86_64-linux-gnu/librhash.so.0",
+        "sha256": "a02aee7fd2f933294f8b7af54c7cc1f35952a966f449cf1a39c670c7beb294c4",
+        "bytes": 218496,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "librhash0"
+      },
+      "libuv.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libuv.so.1.0.0",
+        "sha256": "11933a4a53d7cc817afb01610242b59a0e2e1b2bd64589a2203c1f84bbf7083f",
+        "bytes": 211032,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libuv1t64"
+      },
+      "libz.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libz.so.1.3",
+        "sha256": "a92dc59c5ec5fe044c08d2eb2336d8892896beed904d4e36e65078d19db2c475",
+        "bytes": 113000,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "zlib1g"
+      },
+      "libjsoncpp.so.25": {
+        "path": "usr/lib/x86_64-linux-gnu/libjsoncpp.so.1.9.5",
+        "sha256": "72527df2ef55a4af661f691e8be0eeece16a8e9bfc9a2a21971d41738e84b67b",
+        "bytes": 219304,
+        "needed": [
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6"
+        ],
+        "package": "libjsoncpp25"
+      },
+      "libnghttp2.so.14": {
+        "path": "usr/lib/x86_64-linux-gnu/libnghttp2.so.14.26.0",
+        "sha256": "aef925b35d3b90616ede1dc737f35aab0b45f285ad54d7173c7fd71859f37a5c",
+        "bytes": 170352,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libnghttp2-14"
+      },
+      "libidn2.so.0": {
+        "path": "usr/lib/x86_64-linux-gnu/libidn2.so.0.4.0",
+        "sha256": "6b78fa7efd369ef3fa8d4354dbedd02cd78be426e558acd986d54a2909155c3c",
+        "bytes": 133192,
+        "needed": [
+          "libunistring.so.5",
+          "libc.so.6"
+        ],
+        "package": "libidn2-0"
+      },
+      "librtmp.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/librtmp.so.1",
+        "sha256": "15a2a75e8c437b9c99971b5ee10278ab110beef1a56d1d9e5d6759ea140e98ac",
+        "bytes": 121848,
+        "needed": [
+          "libgnutls.so.30",
+          "libhogweed.so.6",
+          "libnettle.so.8",
+          "libgmp.so.10",
+          "libz.so.1",
+          "libc.so.6"
+        ],
+        "package": "librtmp1"
+      },
+      "libssh.so.4": {
+        "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.9.6",
+        "sha256": "f4dc988db99ee1d35ce1d89f90f0899a6c6aa4717a27127f0956f9ba430c0e2f",
+        "bytes": 458264,
+        "needed": [
+          "libcrypto.so.3",
+          "libz.so.1",
+          "libgssapi_krb5.so.2",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "package": "libssh-4"
+      },
+      "libpsl.so.5": {
+        "path": "usr/lib/x86_64-linux-gnu/libpsl.so.5.3.4",
+        "sha256": "ae6c5a9aecc249fc66e03c16ec6c4385d09d7e12e0ea7694bb831ab4fee8133c",
+        "bytes": 75768,
+        "needed": [
+          "libunistring.so.5",
+          "libidn2.so.0",
+          "libc.so.6"
+        ],
+        "package": "libpsl5t64"
+      },
+      "libssl.so.3": {
+        "path": "usr/lib/x86_64-linux-gnu/libssl.so.3",
+        "sha256": "6dd83ffeca4363c038c1ea94c567bd10e0089f3125fed5b99413f7689395c517",
+        "bytes": 696512,
+        "needed": [
+          "libcrypto.so.3",
+          "libc.so.6"
+        ],
+        "package": "libssl3t64"
+      },
+      "libcrypto.so.3": {
+        "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+        "sha256": "fd24b7719b3ba32a747604634f05eb672b44fbb1975ff8c5dc139c6834ffcab2",
+        "bytes": 5305304,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libssl3t64"
+      },
+      "libgssapi_krb5.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2.2",
+        "sha256": "5e89113688d53fc5c979b65f4082841f10aa491b5b362c7b563c2a7a43161438",
+        "bytes": 338696,
+        "needed": [
+          "libkrb5.so.3",
+          "libk5crypto.so.3",
+          "libcom_err.so.2",
+          "libkrb5support.so.0",
+          "libc.so.6"
+        ],
+        "package": "libgssapi-krb5-2"
+      },
+      "libldap.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/libldap.so.2.0.200",
+        "sha256": "0925d4bda0ca60d211b5156222c5fa2ed524416be8783cfeed207754307e5661",
+        "bytes": 368320,
+        "needed": [
+          "liblber.so.2",
+          "libsasl2.so.2",
+          "libgnutls.so.30",
+          "libc.so.6"
+        ],
+        "package": "libldap2"
+      },
+      "liblber.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/liblber.so.2.0.200",
+        "sha256": "a6d1ab7099b62132daae2bb43e6411e2c2d742f29879c001e2b7d8f8521bd4d8",
+        "bytes": 59888,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libldap2"
+      },
+      "libzstd.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5",
+        "sha256": "3c8a5cd1ce4008afa91da80db302b6987b2a75bb053f3a80e203068c11f7ca49",
+        "bytes": 755864,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libzstd1"
+      },
+      "libbrotlidec.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libbrotlidec.so.1.1.0",
+        "sha256": "64d8a5019d4c294b89fde1193343ea324bbd8603652554e5545f0a01595fa2c5",
+        "bytes": 51512,
+        "needed": [
+          "libbrotlicommon.so.1",
+          "libc.so.6"
+        ],
+        "package": "libbrotli1"
+      },
+      "libnettle.so.8": {
+        "path": "usr/lib/x86_64-linux-gnu/libnettle.so.8.8",
+        "sha256": "16b19eb0698939bc98157005224417924b5c1faa170f72442c29e469a2a0c32d",
+        "bytes": 342280,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libnettle8t64"
+      },
+      "libacl.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libacl.so.1.1.2302",
+        "sha256": "ba442836b16175d51fd1497753e4dafb42d29d2e7d47f0ec6fe7ce97a68ad647",
+        "bytes": 38984,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libacl1"
+      },
+      "liblzma.so.5": {
+        "path": "usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5",
+        "sha256": "e28ef6e18444b6b89933e7544d8de7c86fd3cffcf3f4683b523cc42279f6b47c",
+        "bytes": 202904,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "liblzma5"
+      },
+      "liblz4.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/liblz4.so.1.9.4",
+        "sha256": "e4d660ffa6e308363269725545739455c8a197cb0a3e187de6beb249b34b8337",
+        "bytes": 137440,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "liblz4-1"
+      },
+      "libbz2.so.1.0": {
+        "path": "usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4",
+        "sha256": "1714137440dd160b3c1ea07a9d989b6f75ca5625142af5fbc1f6a676c318e7f2",
+        "bytes": 78944,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libbz2-1.0"
+      },
+      "libxml2.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14",
+        "sha256": "394267c8c86e2cb632e87a350e3a86496c44cee2a240f930d8d81646cf6242f6",
+        "bytes": 1967424,
+        "needed": [
+          "libicuuc.so.74",
+          "libz.so.1",
+          "liblzma.so.5",
+          "libm.so.6",
+          "libc.so.6"
+        ],
+        "package": "libxml2"
+      },
+      "libunistring.so.5": {
+        "path": "usr/lib/x86_64-linux-gnu/libunistring.so.5.0.0",
+        "sha256": "e08e4cf4c4d57cbdccea128d1b9de58cfa24be54c091e5c70b02ba44076c6585",
+        "bytes": 1755312,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libunistring5"
+      },
+      "libgnutls.so.30": {
+        "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.37.1",
+        "sha256": "fda4f3345fda8ff5ef19cfa75a7e810271dedf51795b17a68e733e9a4abf6b42",
+        "bytes": 2053536,
+        "needed": [
+          "libp11-kit.so.0",
+          "libidn2.so.0",
+          "libunistring.so.5",
+          "libtasn1.so.6",
+          "libnettle.so.8",
+          "libhogweed.so.6",
+          "libgmp.so.10",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "package": "libgnutls30t64"
+      },
+      "libhogweed.so.6": {
+        "path": "usr/lib/x86_64-linux-gnu/libhogweed.so.6.8",
+        "sha256": "d97b28da4c29be56205a586a3403eaf31dc46d2d0c77da74b375de6cdde0fb42",
+        "bytes": 288920,
+        "needed": [
+          "libnettle.so.8",
+          "libgmp.so.10",
+          "libc.so.6"
+        ],
+        "package": "libhogweed6t64"
+      },
+      "libgmp.so.10": {
+        "path": "usr/lib/x86_64-linux-gnu/libgmp.so.10.5.0",
+        "sha256": "9961d507fe570fd8abf58f58a79b4944bf4e64ff44c3b2dea6db4a7f39533c67",
+        "bytes": 534896,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libgmp10"
+      },
+      "libkrb5.so.3": {
+        "path": "usr/lib/x86_64-linux-gnu/libkrb5.so.3.3",
+        "sha256": "497f28a7c21dfd81c8aa4aaabb4f71bdee72d2a8243cae7efb1af62cfd849224",
+        "bytes": 823488,
+        "needed": [
+          "libk5crypto.so.3",
+          "libcom_err.so.2",
+          "libkrb5support.so.0",
+          "libkeyutils.so.1",
+          "libresolv.so.2",
+          "libc.so.6"
+        ],
+        "package": "libkrb5-3"
+      },
+      "libk5crypto.so.3": {
+        "path": "usr/lib/x86_64-linux-gnu/libk5crypto.so.3.1",
+        "sha256": "03b9bd88bd7cb02aa8488eab7d7cc84bd209d454a8a8601500194c64f3604648",
+        "bytes": 178648,
+        "needed": [
+          "libkrb5support.so.0",
+          "libc.so.6"
+        ],
+        "package": "libk5crypto3"
+      },
+      "libcom_err.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/libcom_err.so.2.1",
+        "sha256": "2050c788f499942cb57639b4e5d18ead4d1916724615df7b064e55df1cd41212",
+        "bytes": 18504,
+        "needed": [
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "package": "libcom-err2"
+      },
+      "libkrb5support.so.0": {
+        "path": "usr/lib/x86_64-linux-gnu/libkrb5support.so.0.1",
+        "sha256": "0bba99c86bc58207a396c07304675504694d48083e4453b1764845b713b069fd",
+        "bytes": 47904,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libkrb5support0"
+      },
+      "libsasl2.so.2": {
+        "path": "usr/lib/x86_64-linux-gnu/libsasl2.so.2.0.25",
+        "sha256": "20afc90a9f2b02f25b056ddd75ca0e076687006c87a7f128ead203c39a19c734",
+        "bytes": 101200,
+        "needed": [
+          "libcrypto.so.3",
+          "libc.so.6"
+        ],
+        "package": "libsasl2-2"
+      },
+      "libbrotlicommon.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libbrotlicommon.so.1.1.0",
+        "sha256": "a91ead095d2c80520c55a89057bbe10b031a075340442e63f44b310f93883a1b",
+        "bytes": 141640,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libbrotli1"
+      },
+      "libicuuc.so.74": {
+        "path": "usr/lib/x86_64-linux-gnu/libicuuc.so.74.2",
+        "sha256": "509f576358335bad72535298a1d8491c9d0fc8ad4c19e4d0f2328e9482f33ab3",
+        "bytes": 2140336,
+        "needed": [
+          "libicudata.so.74",
+          "libstdc++.so.6",
+          "libm.so.6",
+          "libgcc_s.so.1",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "package": "libicu74"
+      },
+      "libp11-kit.so.0": {
+        "path": "usr/lib/x86_64-linux-gnu/libp11-kit.so.0.3.1",
+        "sha256": "a83934cc0d3c519226edc01af112e23fac72789b269b2a86e032e6b523ac32ee",
+        "bytes": 1714008,
+        "needed": [
+          "libffi.so.8",
+          "libc.so.6",
+          "ld-linux-x86-64.so.2"
+        ],
+        "package": "libp11-kit0"
+      },
+      "libtasn1.so.6": {
+        "path": "usr/lib/x86_64-linux-gnu/libtasn1.so.6.6.3",
+        "sha256": "7e99d32d8509554a0a91f84f498d03a84ab2869bb6caf111cf25320b5b116eea",
+        "bytes": 88216,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libtasn1-6"
+      },
+      "libkeyutils.so.1": {
+        "path": "usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10",
+        "sha256": "f48214417757f18793ed6e180cc14ee1d6f04252a518fc7270e8ca1d0b4260fe",
+        "bytes": 22600,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libkeyutils1"
+      },
+      "libicudata.so.74": {
+        "path": "usr/lib/x86_64-linux-gnu/libicudata.so.74.2",
+        "sha256": "20f08eed207f66b8a582a46c78a11cc3847849afdef5cfbed8fec81a3bd5d46b",
+        "bytes": 30795392,
+        "needed": [],
+        "package": "libicu74"
+      },
+      "libffi.so.8": {
+        "path": "usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+        "sha256": "00f593fe192f2851b8ce23b25cec2488d769beb5a8f63e8c9e563071e1075153",
+        "bytes": 47672,
+        "needed": [
+          "libc.so.6"
+        ],
+        "package": "libffi8"
+      }
+    },
+    "platform": {
+      "libresolv.so.2": "libc6",
+      "libc.so.6": "libc6",
+      "libm.so.6": "libc6",
+      "ld-linux-x86-64.so.2": "libc6",
+      "libgcc_s.so.1": "libgcc-s1",
+      "libstdc++.so.6": "libstdc++6"
+    },
+    "modules": {
+      "usr/share/cmake-3.28/Modules/CMake.cmake": "9395d1338274037871e2b58188c8d589608d954fbb33e9285f0f05ee74b56b96",
+      "usr/share/cmake-3.28/Modules/CMakeCXXInformation.cmake": "1a0683490898ce8e34b913a9cd1771d704325d0fa2828a5d76200b63d976304e",
+      "usr/share/cmake-3.28/Modules/CMakeDetermineSystem.cmake": "e8f0acb0dc3dd529bb130a96c1ba664c4329a2bd008a10e908fa192bc983f2f0",
+      "usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake": "f46614a3e383ce19c5951ac5ee7ecd501720a958883c9e3fba3116f73e9c0045"
+    },
+    "module_count": 1208,
+    "module_tree": "1dcfcf18fa64c0b85e9e70b252d7ce7fb4352248009620d59989195d09dc42b6",
+    "spike": "63f9f003b6d7b14edc4b78254e4182b07c85091977d80c1c3853c1264e1ea822",
+    "yaml": "d0c3194e276f87e99af788a641c4c7c39f1c831b3139e9178d1e789103bb70fb"
+  }
 }

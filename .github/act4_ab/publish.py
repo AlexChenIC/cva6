@@ -32,8 +32,11 @@ DIRECT=("startup","cook-packages","deb-info","deb-extract","trace-preflight","dp
         "gcc-intermediate","attributes-intermediate","sail","gcc-selfcheck","attributes-selfcheck",
         "attributes-control","cook-patches","verilator-autoconf","verilator-configure","verilator-build",
         "spike-configure","spike-yaml-cpp-static","spike-yaml-cpp","spike-build","spike-install",
-        "build-axi","cook-0","cook-1","evidence-0","evidence-1")
-TOOLS=("gcc","sail","as","ld","readelf","objdump","verilator","strace","dtc","host-python3","host-git",
+        "build-axi","cook-0","cook-1","evidence-0","evidence-1",
+        "cmake-host","cmake-compare","cmake-info","cmake-extract","cmake-notices","cmake-owners",
+        "cmake-files","cmake-configure","cmake-bind","cmake-compile","cmake-archive",
+        "cmake-symbol","cmake-before-spike","cmake-after-spike","cmake-prerequisites")
+TOOLS=("cmake","gcc","sail","as","ld","readelf","objdump","verilator","strace","dtc","host-python3","host-git",
        "host-gcc","host-g++","host-autoconf","host-make","host-flex","host-bison","host-perl","host-dpkg-deb")
 GIT=("rev-parse","rev-list","diff","ls-tree","init","fetch","checkout","status")
 PHASES=("intermediate","selfcheck")
@@ -56,7 +59,10 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "tool-copy-source","tool-copy-write","tool-copy-readback","archive-link-size",
          "archive-path","tool-link","tool-path","linear-chain","tree",
          "unsafe-file","empty-output","deb-license","deb-version","tool-archive","binary-link",
-         "bad-input","deadline","checkout-sha","tracked-change","change-scope","job-identity")
+         "bad-input","deadline","checkout-sha","tracked-change","change-scope","job-identity",
+         "cmake-host","cmake-deps","cmake-package","cmake-notice","cmake-binary","cmake-modules",
+         "cmake-library","cmake-path","cmake-version","cmake-load","cmake-cache","cmake-archive",
+         "cmake-jobs","cmake-source","cmake-bind","lock-binding")
 
 
 def reason(fault):
@@ -105,7 +111,7 @@ def project(job,status,failure):
                 repo="AlexChenIC/cva6",base=BASE,sha=job.sha,tree=job.tree,target=TARGET,
                 original=ID,control=NEG,mode="AXI non-tandem",march=MARCH,arch=ARCH,mabi="ilp32",
                 hashes=hashes,versions={k:v["version"] for k,v in job.lock["assets"].items()},
-                tools=job.tools,elapsed_ms=int(1000*(time.monotonic()-job.start)),
+                cmake=d.get("cmake"),tools=job.tools,elapsed_ms=int(1000*(time.monotonic()-job.start)),
                 elf={k:info.get(k) for k in ("begin","end","sigoff","tohost","fromhost","entry","flags")},
                 signature_words=ref.get("words"),module_count=len(d.get("git_tree",{})),
                 cases=[{k:item.get(k) for k in FIELDS} for item in d.get("cases",[])],
@@ -126,12 +132,12 @@ def validate(d,lock,sha,tree,run,ok):
            "march":MARCH,"arch":ARCH,"mabi":"ilp32","candidate_only":True,"full_udb_validation":False,
            "versions":{k:v["version"] for k,v in lock["assets"].items()}}
     check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","last_rc",
-          "last_log","hashes","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
+          "last_log","hashes","cmake","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
     for k,v in fixed.items():
         check(type(d[k]) is type(v) and d[k]==v,"proof-fixed")
     check(fp(sha,OID) and fp(tree,OID) and number(d["run"],1,2**63-1) and str(d["run"])==run
           and (d["tree"]==tree or (not ok and d["tree"] is None)), "proof-run")
-    inputs=set(lock["wheels"]) | set(lock["assets"]) | set(lock["packages"])
+    inputs=set(lock["wheels"]) | set(lock["assets"]) | set(lock["packages"]) | set(lock["cmake"]["packages"])
     versions={prefix+k for prefix in ("version-pre-","version-","version-post-") for k in TOOLS}
     steps=set(DIRECT)|{"input-"+k for k in inputs}|versions|{"git-"+k for k in GIT}
     check(d["stage"] in STAGES and d["step"] in steps and d["status"]==("MATCH" if ok else "INCOMPLETE")
@@ -147,6 +153,20 @@ def validate(d,lock,sha,tree,run,ok):
     check(type(d["tools"]) is dict and set(d["tools"])<=set(TOOLS),"proof-tool")
     for t in d["tools"].values():
         check(type(t) is dict and set(t)=={"file","version"} and all(fp(v) for v in t.values()),"proof-tool-pin")
+    cm=d["cmake"]
+    spec=lock["cmake"]
+    check(cm is not None or not ok,"proof-cmake")
+    if cm is not None:
+        check(type(cm) is dict and set(cm)=={"version","modules","private","host","mapped",
+              "platform","archive","jobs"} and cm["version"]==spec["packages"]["cmake"]["version"]
+              and cm["modules"]==spec["module_tree"]
+              and all(type(cm[k]) is int and cm[k]==value for k,value in
+                      (("private",40),("host",6),("jobs",3)))
+              and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
+    if ok:
+        check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263",
+              "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
           and all(number(v) or (not ok and v is None) for v in info.values()), "proof-elf")
@@ -202,6 +222,12 @@ def emit():
     check(body==(json.dumps(d,ensure_ascii=True,allow_nan=False,sort_keys=True)+"\n").encode(),"proof-canonical")
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
+    pins=parse(lock)
+    check(digest(lock)=="dbd81cc267e8432eca87b341d7e73dde685b9cf6ecad8bf7948b06a928f4b263"
+          and digest(wf)==pins["workflow_sha256"]
+          and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
+          and digest(read(Path(__file__).resolve().parent/"runner.py"))==
+          "105d6d20d5618b88100d641c137cf167eeb6e9e9d8c9e78b791af42e624b0c31","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"
