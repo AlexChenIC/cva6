@@ -45,11 +45,11 @@ CONFIG = """probe-llvm18:
   NM: "llvm-nm"
   TARGET_TOOLCHAIN: "riscv32-unknown-elf"
 """
-LIMIT = 2080
+LIMIT = 1900
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "4d0e6f832732f78c9d859f39b954d87da461f798"
-PREVIOUS_TREE = "1473cf1f75a484069ae4b24dcaaa4d7cc0736e9c"
+PREVIOUS = "d0215e72682f08ec23ec4522ae00148449e4c608"
+PREVIOUS_TREE = "9698486f3cee4999eae7a3d25a637307aa3793b4"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '226a07b162b422a7e80ce3835ecc241669447b055b3569b95509fb458eb43598')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'ef80cef35d6c22b4ed99ce162e02d087f78b55f456040e9470cf5eda47c21ee2')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -159,6 +159,11 @@ def expected_delta(lock, lock_sha):
              before=BENDER_PAIR[0], after=BENDER_PAIR[1]), "bender_contract")
         rows[BENDER] = ("M", "100644", *BENDER_PAIR)
     return rows
+
+
+def verify_direct(rows):
+    paths = (BENDER, WF, LOCK_PATH, ".github/obi60x/runner.py")
+    need(rows == ["M\t"+path for path in sorted(paths)], "delta")
 
 
 def name_status(entries):
@@ -283,7 +288,7 @@ VERSIONS = {
     "objdump": ([LLVM+"llvm-objdump", "--version"], r"LLVM version (18\.1\.3)\b"),
     "nm": ([LLVM+"llvm-nm", "--version"], r"LLVM version (18\.1\.3)\b"),
 }
-# Stage ceilings are additionally subject to one monotonic 2080-second deadline.
+# Stage ceilings are additionally subject to one monotonic 1900-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
               verilator=730, build=710, control_tools=35, C1=145, C2=145, C3=145)
 
@@ -1530,7 +1535,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=4" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=5" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1565,6 +1570,11 @@ class Candidate:
         lock_bytes = raw(self.root, b/LOCK_PATH)
         need(parse(lock_bytes)==lock, "lock")
         allowed = expected_delta(lock, digest(lock_bytes))
+        direct = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
+                        "--no-renames", PREVIOUS, checkout).splitlines()
+        verify_direct(direct)
+        need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
+             "d1c7fdb64c826a6c0934715b822faba385d39307", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")

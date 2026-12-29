@@ -25,17 +25,17 @@ jobs:
     steps:
       - name: Fetch the single candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        timeout-minutes: 3
+        timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           submodules: false
           persist-credentials: false
           clean: false
           lfs: false
       - name: Build once and compare C1 C2 C3 with their original outcomes
         shell: bash
-        timeout-minutes: 36
+        timeout-minutes: 33
         env:
           AB_RUNNER: ${{ runner.environment }}
           AB_WORKFLOW: ${{ github.workflow_ref }}

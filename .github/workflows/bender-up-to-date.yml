@@ -103,15 +103,52 @@ jobs:
               need(rev(path,"HEAD")==h)
               git(path,"diff-files","--quiet","--ignore-submodules=all")
           def verify_root(head):
-              cur = head
-              if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
-                  left,cur = git(root,"show","-s","--format=%P",head).decode().split()
-                  need(left==P["base"])
-              for _ in range(3):
-                  parent, = git(root,"show","-s","--format=%P",cur).decode().split()
-                  if parent == P["base"]:
-                      break
-                  cur = parent
+              if os.environ["GITHUB_EVENT_NAME"] == "push":
+                  # AE: only this existing fork ref, and only its exact four-edge chain.
+                  need(head == identity(os.environ) == rev(root, "HEAD"))
+                  need(os.environ["GITHUB_REF"] == P["ref"] == "refs/heads/jchen/ci/stage3-p03-obi60x-smoke")
+                  chain = (
+                      ("d0215e72682f08ec23ec4522ae00148449e4c608", "9698486f3cee4999eae7a3d25a637307aa3793b4"),
+                      ("4d0e6f832732f78c9d859f39b954d87da461f798", "1473cf1f75a484069ae4b24dcaaa4d7cc0736e9c"),
+                      ("2977e62ac8ec7bb3aeb2859b43f4a4bef7d09308", "6dbc9466a542d2fc76f4dd7d79c10134c626ac3c"),
+                      ("bc70d82da186048a64b95060fb22f388895a2909", "89efde29ea6e314e0e645671d92d5aea7d27c1e8"),
+                  )
+                  need(chain[-1] == (P["base"], P["tree"]))
+                  def unique(items):
+                      result = dict(items)
+                      need(len(items) == len(result))
+                      return result
+                  event = json.loads(regular(Path(os.environ["GITHUB_EVENT_PATH"])), object_pairs_hook=unique)
+                  repo = event["repository"]
+                  need(repo["full_name"] == "AlexChenIC/cva6" and type(repo["id"]) is int and repo["id"] == 1128911372)
+                  need(event["ref"] == P["ref"] and event["before"] == chain[0][0])
+                  need(event["created"] is False and event["deleted"] is False and event["forced"] is False)
+                  need(event["after"] == event["head_commit"]["id"] == head)
+                  cur = head
+                  for parent, tree in chain:
+                      # Raw headers and Git's visible parent must agree. No shallow cut
+                      # or graft can turn a missing edge or merge into the required edge.
+                      body = git(root, "cat-file", "commit", cur)
+                      oid = hashlib.sha1(b"commit " + str(len(body)).encode() + b"\0" + body).hexdigest()
+                      need(oid == cur)
+                      headers = body.split(b"\n\n", 1)[0].split(b"\n")
+                      need([x for x in headers if x.startswith(b"parent ")] == [b"parent " + parent.encode()])
+                      need(git(root, "show", "-s", "--format=%P", cur).split() == [parent.encode()])
+                      actual = rev(root, cur+"^{tree}")
+                      need(re.fullmatch("[0-9a-f]{40}", actual) and git(root, "cat-file", "-t", actual) == b"tree\n")
+                      need([x for x in headers if x.startswith(b"tree ")] == [b"tree " + actual.encode()])
+                      need(rev(root, parent+"^{tree}") == tree and git(root, "cat-file", "-t", tree) == b"tree\n")
+                      cur = parent
+              else:
+                  cur = head
+                  if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
+                      left,cur = git(root,"show","-s","--format=%P",head).decode().split()
+                      need(left==P["base"])
+                  for _ in range(3):
+                      parent, = git(root,"show","-s","--format=%P",cur).decode().split()
+                      if parent == P["base"]:
+                          break
+                      cur = parent
               need(parent == P["base"] and rev(root,parent+"^{tree}")==P["tree"])
               for f,h in P["roots"].items():
                   need(digest(regular(root/f)) == h)
