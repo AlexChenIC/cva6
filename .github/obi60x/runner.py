@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "a0b7d5936a35ba7bb4ccb3c1885bc1b57c731393"
-PREVIOUS_TREE = "9e0d2d2b2eff619e7800539d949315140ac67744"
+PREVIOUS = "79698cc9ec38603bcd34ea78c46e9e00e7d1dd20"
+PREVIOUS_TREE = "acdf2135f8a63a42da9bf62d7a376ccd5d0321b5"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '9be81afda998206eb2ca41c6a2339e526bf35bf704424101ed3a924094a814d5')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'a6597e010b13efbcf8dcbcada307d1ff0eee5046150f7df91ff1dc91d9ebe021')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -694,6 +694,17 @@ def bound_output():
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
     limit = min(x for x in (512 << 20, soft, hard) if x >= 0)
     resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+
+def bound_software():
+    # Pre-exec in the private strace child only, never on the runner or model.
+    # Limit parallel software/linker activity without changing compiler flags.
+    bound_output()
+    allowed = os.sched_getaffinity(0)
+    need(bool(allowed), "private_owner")
+    chosen = {min(allowed)}
+    os.sched_setaffinity(0, chosen)
+    need(os.sched_getaffinity(0) == chosen, "private_owner")
 
 
 def private_dir(root):
@@ -1480,6 +1491,8 @@ def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
     who={tag:pid for pid,tag in by_exec.items()}
     root, driver, linker, query = (who[k] for k in ("cook","compile","link","query"))
     need(set(events)==set(parent)|{root} and root not in parent, "compiler_parent")
+    report["lld_no_exec_children"] = sum(
+        1 for child, owner in parent.items() if owner == linker and child not in by_exec)
     need(set(waits)==set(by_exec)-{root}, "compiler_wait")
     for pid in events:
         if pid!=root:
@@ -1784,6 +1797,104 @@ def c3_summary(samples, spec, run, cook, status):
     return c3_view(h)
 
 
+# Read-only diagnostic after rejection. A level count cannot distinguish
+# a held exception from a second CSR-changing event across a flush.
+EDGE_FLAGS = frozenset("""
+complete separated load_post vector_pre vector_post vector_event fault_flush
+vector_flush gap_quiet gap_csr fresh_request clean_delivery low_owner
+high_follows distinct_commit issue_pair aligned_first no_data_write
+""".split())
+
+
+def edge_view(row):
+    if (type(row) is not dict or set(row) != EDGE_FLAGS or
+            not all(type(k) is str and type(v) is int and v in (0, 1)
+                    for k, v in row.items())):
+        return {"complete": 0}
+    return dict(row)
+
+
+def edge_summary(samples):
+    from collections import deque
+    h = dict.fromkeys(EDGE_FLAGS, 0)
+    seq = list(samples)
+    if (len(seq) != 2000 or seq[-1][3] != [0, 0, 1] or
+            any(t != i for i, (t, _, _, _) in enumerate(seq))):
+        return {"complete": 0}
+    v = ev.BASE + 64
+    fault = [ev.BASE + 4, 5, v]
+    vector = [v, 2, v]
+    h["complete"] = 1
+    h["no_data_write"] = int(all(not d["S"][0] and not any(p[3:]) for _, d, p, _ in seq))
+    exceptions = [t for t, d, _, _ in seq if d["COM"][8]]
+    if len(exceptions) < 2:
+        return h
+    a, b = exceptions[:2]
+    _, first, p, _ = seq[a]
+    _, second, z, _ = seq[b]
+    x, y = first["COM"], second["COM"]
+    h["separated"] = int(b > a + 1)
+    h["load_post"] = int(x[2:4] == [0, 0] and x[4] == fault[0] and
+                         x[8:10] == [1, 5] and p[:3] == fault)
+    h["vector_pre"] = int(y[10:13] == fault)
+    h["vector_post"] = int(z[:3] == vector)
+    h["vector_event"] = int(y[1:4] == [1, 0, 0] and y[4] == v and y[8:10] == [1, 2])
+    h["fault_flush"] = int(first["R_ISSUE"][2] == 1)
+    h["vector_flush"] = int(second["R_ISSUE"][2] == 1)
+    gap = seq[a+1:b]
+    h["gap_quiet"] = int(bool(gap) and all(not (d["COM"][2] or d["COM"][8])
+                                         for _, d, _, _ in gap))
+    h["gap_csr"] = int(bool(gap) and all(d["COM"][10:13] == post[:3] == fault
+                                       for _, d, post, _ in gap))
+    h["distinct_commit"] = int(all(h[k] for k in (
+        "separated", "load_post", "vector_pre", "vector_post", "vector_event",
+        "fault_flush", "vector_flush", "gap_quiet", "gap_csr")))
+    pending, delivery, issued = deque(), [], []
+    clean = True
+    for t, d, _, _ in seq[:b]:
+        f, front, rf = d["F"], d["FRONT"], d["R_FETCH"]
+        dv, ia, flush, kill, pc, tag, _, _, tw, depth = d["R_ISSUE"]
+        if t > a:
+            if flush or kill:
+                clean = False
+            if ia and not (flush or kill):
+                valid = (dv == ia == 1 and (tw, depth) == (2, 4) and 0 <= tag < depth and
+                         d["P_OPERAND"][:2] == [1, tag] and d["ISSUE"][0] == tag and
+                         d["ISSUE"][2] == 1)
+                issued.append((t, pc, tag, valid))
+        if f[7] and f[8]:
+            if not pending:
+                return h
+            req, addr, aid = pending.popleft()
+            if req >= t or f[10] != aid:
+                return h
+            if (t > a and addr == v and req > a and rf == [1, 1, 0, v, 0, 32] and
+                    f[7:10] == [1, 1, 0] and f[11] == 0 and
+                    front[:8] == [0, 0, 1, 0, 0, 1, 1, 0] and front[9] == 1 and
+                    not any(d["SIDE"][:2])):
+                delivery.append(t)
+        if f[0] and f[1]:
+            if f[3] or len(pending) >= 4:
+                return h
+            pending.append((t, f[2], f[6]))
+            if t > a and f[2] == v:
+                h["fresh_request"] = 1
+    h["clean_delivery"] = int(clean and len(delivery) == 1)
+    if issued:
+        t, pc, tag, valid = issued[0]
+        h["aligned_first"] = int(valid and pc == v)
+        h["low_owner"] = int(h["clean_delivery"] and h["aligned_first"] and
+                             delivery[0] < t < b and y[0] == tag and
+                             all(j[3] for j in issued) and
+                             len({j[2] for j in issued}) == len(issued))
+        if len(issued) >= 2:
+            u, next_pc, other, ok = issued[1]
+            h["high_follows"] = int(h["low_owner"] and t < u < b and
+                                    next_pc == v+2 and ok and other != tag)
+    h["issue_pair"] = int(h["distinct_commit"] and h["high_follows"])
+    return edge_view(h)
+
+
 def checked_observation(row, case, spec, mem, run, log, bus, stderr, cook, status, sim):
     try:
         return ev.judge(case, spec, mem, run, log, bus, stderr, cook, status, sim)
@@ -1793,6 +1904,10 @@ def checked_observation(row, case, spec, mem, run, log, bus, stderr, cook, statu
                 row["c3_failure"] = c3_summary(ev.frames(log, run, spec), spec, run, cook, status)
             except Exception:
                 row["c3_failure"] = {"incomplete": 1}
+            try:
+                row["c3_transition"] = edge_summary(ev.frames(log, run, spec))
+            except Exception:
+                row["c3_transition"] = {"complete": 0}
         raise
 
 
@@ -1859,7 +1974,8 @@ class Candidate:
         self.doc["steps"].append(step)
         with log.open("xb") as err, cap.open("xb") as result:
             p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
-                                 stdout=result if capture else err, stderr=err, preexec_fn=bound_output,
+                                 stdout=result if capture else err, stderr=err,
+                                 preexec_fn=bound_software if watcher is not None else bound_output,
                                  start_new_session=True, env={**self.env, **(env or {})})
             try:
                 step["rc"] = p.wait(timeout=seconds) if watcher is None else watcher.wait(p, seconds)
@@ -1911,7 +2027,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=11" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=12" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1950,7 +2066,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "1dcaa4257f69545d791fed74615ba8095043a05e", "bender_preimage")
+             "95bc092116a8bcb9aa8826baa4b32ef6de3bb2f9", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2421,6 +2537,8 @@ def project(doc):
             view["trace_failure"] = trace_view(row["trace_failure"])
         if row.get("id") == "C3" and "c3_failure" in row:
             view["c3_failure"] = c3_view(row["c3_failure"])
+            if "c3_transition" in row:
+                view["c3_transition"] = edge_view(row["c3_transition"])
         result["cases"].append(view)
     result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"])
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
