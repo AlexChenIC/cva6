@@ -45,11 +45,11 @@ CONFIG = """probe-llvm18:
   NM: "llvm-nm"
   TARGET_TOOLCHAIN: "riscv32-unknown-elf"
 """
-LIMIT = 1660
+LIMIT = 1360
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "01fe0e46ee0e9b732d67c0fdd9479fdc70f35d20"
-PREVIOUS_TREE = "abdeeafa7fd99d00e94f9d6d63edd6f54629691f"
+PREVIOUS = "fc1ed8527d09b513639f53947d5b9fdcbbd18c4a"
+PREVIOUS_TREE = "36eb7a11c7177325228cb18065597e5576b3e9a1"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '46b67370bba52f381351264c174be77a288327d1d6561c61b6a0c5dda1767e3a')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '3557c0ed92572f6eada4e812f2c38767cb79961f4ed6b83932f61b62dfda5e1c')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -288,7 +288,7 @@ VERSIONS = {
     "objdump": ([LLVM+"llvm-objdump", "--version"], r"LLVM version (18\.1\.3)\b"),
     "nm": ([LLVM+"llvm-nm", "--version"], r"LLVM version (18\.1\.3)\b"),
 }
-# Stage ceilings are additionally subject to one monotonic 1660-second deadline.
+# Stage ceilings are additionally subject to one monotonic 1360-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
               verilator=730, build=710, control_tools=35, C1=145, C2=145, C3=145)
 
@@ -1432,6 +1432,35 @@ def link_command(args, spec, base):
     return obj
 
 
+def rejected_trace_event(text, base, records):
+    # Diagnostics only. A tool label reports the last observed successful
+    # exec in this stream, never ownership or acceptance of the command.
+    role = "unbound"
+    if records and records[-1][3] == "0":
+        exe = records[-1][1]
+        role = {CP: "cook", LLVM+"clang": "clang", LLVM+"ld.lld": "lld",
+                LLVM+"llvm-objdump": "objdump", BIN+"size": "size",
+                LLVM+"llvm-nm": "nm"}.get(exe, "unbound")
+    if text.startswith("chdir("):
+        if re.fullmatch(r'chdir\("\."\)\s+= 0', text):
+            kind = "dot"
+        elif re.fullmatch(r'chdir\("' + re.escape(str(base)) + r'"\)\s+= 0', text):
+            kind = "base"
+        else:
+            kind = "chdir"
+    elif text.startswith("fchdir("):
+        kind = "fchdir"
+    elif text.startswith("--- SIG"):
+        kind = "sigpipe" if text.startswith("--- SIGPIPE ") else "signal"
+    elif text.startswith("<... "):
+        kind = "resumed"
+    elif text.startswith(("+++ ", "--- ")):
+        kind = "marker"
+    else:
+        kind = "unknown"
+    return "trace_" + kind + "_" + role
+
+
 def control_chain(traces, expected, base):
     # Private strace -ff -ttt output. Require unique exec, final rc and ordering
     # per process. A no-exec worker still needs its own successful terminal.
@@ -1455,8 +1484,10 @@ def control_chain(traces, expected, base):
                 records.append((now, *compiler_line(text)))
             elif text.startswith("--- SIGCHLD "):
                 need("CLD_EXITED" in text and "si_status=0" in text, "compiler_exit")
-            else:
-                need(re.fullmatch(r"exit_group\(0\)\s+= \?",text), "compiler_exit")
+            elif not re.fullmatch(r"exit_group\(0\)\s+= \?",text):
+                if text.startswith("exit_group("):
+                    raise ValueError("compiler_exit")
+                raise ValueError(rejected_trace_event(text, base, records))
         need(terminal and len(records)<=2, "compiler_exit")
         if not records:
             continue
@@ -1619,7 +1650,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=8" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=9" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1658,7 +1689,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "662d6aad236aa36b88202506e6db853c1ffc3c5e", "bender_preimage")
+             "9c7e1cb00055c20d542e541aaee766fe1e792148", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2058,7 +2089,11 @@ target_isa timeout tohost tool tool_contract tool_version
 trailing trap truncated undeclared undefined unexpected_error
 unlocked_tool unmapped unsupported_exec verdict verilator verilator_make violations
 wheel wheel_link witness
-""".split())
+""".split()) | frozenset(
+    "trace_" + kind + "_" + role
+    for kind in ("dot", "base", "chdir", "fchdir", "sigpipe", "signal", "resumed", "marker", "unknown")
+    for role in ("unbound", "cook", "clang", "lld", "objdump", "size", "nm")
+)
 
 
 def fault(exc):

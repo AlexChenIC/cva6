@@ -802,7 +802,7 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b"
   },
   "combined": "aa55a6726a460d7f71146c957ba4a5f6dfd9c59288ad03bcbba690ff6baccd08",
-  "workflow": "fa00d4f46aba3b3e6a3384a1f708b5bedfe2057826b486718e579f03279e5a19",
+  "workflow": "c19ee35caf2449993074780370fe71461c9cce5b345292dadf9e411ac4ed0f78",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -1467,14 +1467,14 @@
   "ci_sources": {
     ".github/obi60x/evidence.py": "2b4e63d97527d09f8b05b32f5c9dccb8e657356bac14a50d403b47f12f45c038",
     ".github/obi60x/test_evidence.py": "61c23037dfecc066eaf6b785327d208d623eb3cd091b04b6a309b4df1340f711",
-    ".github/obi60x/runner.py": "92ae1ee82b7692ae9c69526501c907f5d76bb0f5f45621365981100186957429"
+    ".github/obi60x/runner.py": "14b026c49aee4d0a8fbe04231599870359c636738ef2ed78e29f1eab75882488"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "46b67370bba52f381351264c174be77a288327d1d6561c61b6a0c5dda1767e3a"
+    "after": "3557c0ed92572f6eada4e812f2c38767cb79961f4ed6b83932f61b62dfda5e1c"
   },
   "experimental": {
     "reference_image_only": true,
