@@ -45,11 +45,11 @@ CONFIG = """probe-llvm18:
   NM: "llvm-nm"
   TARGET_TOOLCHAIN: "riscv32-unknown-elf"
 """
-LIMIT = 1000
+LIMIT = 760
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "5ce5c044f17f46ed7d5f632a6d559ef58e6153fa"
-PREVIOUS_TREE = "dcba518b4a0d65f7f8e7af14d47e9ca4bbf2d429"
+PREVIOUS = "a0b7d5936a35ba7bb4ccb3c1885bc1b57c731393"
+PREVIOUS_TREE = "9e0d2d2b2eff619e7800539d949315140ac67744"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '0366aee8525406f15fef8dfd468a0adebca243601b9545569b8c7bb3b8ffed66')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '9be81afda998206eb2ca41c6a2339e526bf35bf704424101ed3a924094a814d5')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -288,7 +288,7 @@ VERSIONS = {
     "objdump": ([LLVM+"llvm-objdump", "--version"], r"LLVM version (18\.1\.3)\b"),
     "nm": ([LLVM+"llvm-nm", "--version"], r"LLVM version (18\.1\.3)\b"),
 }
-# Stage ceilings are additionally subject to one monotonic 1000-second deadline.
+# Stage ceilings are additionally subject to one monotonic 760-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
               verilator=730, build=710, control_tools=35, C1=145, C2=145, C3=145)
 
@@ -1679,6 +1679,123 @@ def control_chain(traces, expected, base, rejected=None):
                 timeline_sha256=digest(json.dumps(timeline).encode()))
 
 
+# Diagnostic replay of the original, failed C3 capture only. This is not a
+# substitute for ev.judge. Never publish PCs, register values or raw rows.
+C3_FIELDS = frozenset("""
+incomplete frames terminal_match store_req store_accept host_seen host_commit
+load_accept bad_load_accept load_error lsu_error fetch_errors trap_flush
+traps access_faults fault_pc fault_csr fault_after_consume other_traps
+illegal_traps vector_traps vector_zero_fetch vector_word_fetch
+retired after_trap_retired after_trap_loads mtvec_boot_offset
+rejected_issue before_fault on_fault after_fault invalid duplicate
+halfword odd no_delivery not_earlier vector_first vector_high text_word
+prior_delivery discarded_delivery purged_delivery aligned_word_seen
+same_tick_delivery exception_count_before load_error_before
+""".split())
+
+
+def c3_view(info):
+    if (type(info) is not dict or set(info) != C3_FIELDS or
+            not all(type(k) is str and type(v) is int and 0 <= v <= 2000
+                    for k, v in info.items())):
+        return {"incomplete": 1}
+    return dict(info)
+
+
+def c3_summary(samples, spec, run, cook, status):
+    from collections import defaultdict, deque
+    h = dict.fromkeys(C3_FIELDS, 0)
+    issued, delivered = set(), defaultdict(deque)
+    purged, seen, lost = set(), set(), set()
+    vector = ev.BASE + 64
+    for t, d, post, close in samples:
+        h["frames"] += 1
+        dv, ia, flush, kill, ipc, tid, *_ = d["R_ISSUE"]
+        ptr, _, ack, _, pc, _, _, _, ex, cause, *_ = d["COM"]
+        before = h["fault_pc"]
+        h["retired"] += int(bool(ack))
+        h["after_trap_retired"] += int(bool(before and ack))
+        if ack or ex:
+            issued.discard(ptr)
+        if ex:
+            h["traps"] += 1
+            h["trap_flush"] += int(bool(flush))
+            h["access_faults"] += int(cause == 5)
+            h["illegal_traps"] += int(cause == 2)
+            h["vector_traps"] += int(pc == vector)
+            if cause == 5 and pc == ev.BASE+4:
+                h["fault_pc"] += 1
+                h["fault_csr"] += int(post[:2] == [pc, 5])
+                h["fault_after_consume"] += int(h["lsu_error"] > 0)
+            else:
+                h["other_traps"] += 1
+        if flush:
+            issued.clear()
+        if kill or flush:
+            purged.update(addr for addr in delivered if delivered[addr])
+            delivered.clear()
+        f, l, s = d["F"], d["L"], d["S"]
+        h["store_req"] += int(bool(s[0]))
+        h["store_accept"] += int(bool(s[0] and s[1]))
+        h["host_commit"] += int(bool(s[0] and s[1] and s[2] == ev.HOST))
+        h["host_seen"] += int(bool(post[3] or post[4] or post[6]))
+        h["mtvec_boot_offset"] += int(post[2] == vector)
+        if l[0] and l[1]:
+            h["load_accept"] += 1
+            h["bad_load_accept"] += int(l[2] == ev.BAD and l[3] == 0)
+            h["after_trap_loads"] += int(bool(before))
+        if l[7] and l[8] and l[11]:
+            h["load_error"] += 1
+            h["lsu_error"] += int(d["LSU"][1:6] == [1, 0, 1, 1, 1] and d["LSU"][8] == 5)
+        fv, fr, fe, fpc, ins, _ = d["R_FETCH"]
+        front = d["FRONT"]
+        fire = f[7] and f[8]
+        useful = (fire and fv and fr and not fe and not any(
+            (front[0], front[1], front[3], front[4], front[7], *d["SIDE"][:2])))
+        if ia and not (kill or flush) and not h["rejected_issue"]:
+            fifo = delivered.get(ipc)
+            if not (dv and tid not in issued and ipc % 4 == 0 and fifo and fifo[0] < t):
+                h.update(rejected_issue=1, before_fault=int(not h["fault_pc"]),
+                    on_fault=int(bool(ex and cause == 5 and pc == ev.BASE+4)),
+                    after_fault=int(bool(before)), invalid=int(not dv),
+                    duplicate=int(tid in issued), halfword=int(ipc%4 == 2), odd=ipc%2,
+                    no_delivery=int(not fifo), not_earlier=int(bool(fifo and fifo[0]>=t)),
+                    vector_first=int(ipc == vector), vector_high=int(ipc == vector+2),
+                    text_word=int(ev.BASE <= ipc < ev.BASE+28 and ipc%4 == 0),
+                    prior_delivery=int(ipc in seen), discarded_delivery=int(ipc in lost),
+                    purged_delivery=int(ipc in purged), aligned_word_seen=int((ipc & ~3) in seen),
+                    same_tick_delivery=int(bool(useful and fpc == ipc)),
+                    exception_count_before=h["traps"]-int(bool(ex)),
+                    load_error_before=h["load_error"]-int(bool(l[7] and l[8] and l[11])))
+            else:
+                fifo.popleft()
+                issued.add(tid)
+        if fire:
+            h["fetch_errors"] += int(bool(f[11]))
+            if useful:
+                seen.add(fpc)
+                delivered[fpc].append(t)
+                h["vector_word_fetch"] += int(fpc == vector)
+                h["vector_zero_fetch"] += int(fpc == vector and ins == f[9] == 0)
+            else:
+                lost.add(fpc)
+    h["terminal_match"] = int(h["frames"] == spec["limit"] == 2000 and
+        close == [0, 0, 1] and (run["rc"], cook, status) == (2, 1, "fail"))
+    return c3_view(h)
+
+
+def checked_observation(row, case, spec, mem, run, log, bus, stderr, cook, status, sim):
+    try:
+        return ev.judge(case, spec, mem, run, log, bus, stderr, cook, status, sim)
+    except ValueError as exc:
+        if case == "C3" and str(exc) == "accepted_issue":
+            try:
+                row["c3_failure"] = c3_summary(ev.frames(log, run, spec), spec, run, cook, status)
+            except Exception:
+                row["c3_failure"] = {"incomplete": 1}
+        raise
+
+
 def remaining_seconds(start, now):
     need(now >= start, "clock")
     secs = LIMIT-(now-start)
@@ -1794,7 +1911,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=10" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=11" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1833,7 +1950,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "a9ceb79bf849fc87ac6ac4306ba69e432789c920", "bender_preimage")
+             "1dcaa4257f69545d791fed74615ba8095043a05e", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2118,7 +2235,7 @@ class Candidate:
         row["launch_pid_verified"] = True
         need(report["status"] in ("pass", "fail"), "simulation_report")
         row["cook_status"] = report["status"]
-        row["observation"] = ev.judge(case, spec, mem, run, log, bus, stderr, rc, report["status"], sim)
+        row["observation"] = checked_observation(row, case, spec, mem, run, log, bus, stderr, rc, report["status"], sim)
         self.assert_heads()
         check_projection(self.root, self.base, self.lock, True)
         batch(self.doc)
@@ -2302,6 +2419,8 @@ def project(doc):
             "stop_diagnostic","compiler","observation","launch_pid_verified") or k.endswith("_sha256")}
         if "trace_failure" in row:
             view["trace_failure"] = trace_view(row["trace_failure"])
+        if row.get("id") == "C3" and "c3_failure" in row:
+            view["c3_failure"] = c3_view(row["c3_failure"])
         result["cases"].append(view)
     result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"])
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
