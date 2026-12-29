@@ -21,21 +21,21 @@ jobs:
       github.event.forced == false &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 42
+    timeout-minutes: 38
     steps:
       - name: Fetch the single candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 7
+          fetch-depth: 8
           submodules: false
           persist-credentials: false
           clean: false
           lfs: false
       - name: Build once and compare C1 C2 C3 with their original outcomes
         shell: bash
-        timeout-minutes: 33
+        timeout-minutes: 29
         env:
           AB_RUNNER: ${{ runner.environment }}
           AB_WORKFLOW: ${{ github.workflow_ref }}

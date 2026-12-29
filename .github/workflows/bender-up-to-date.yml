@@ -104,10 +104,11 @@ jobs:
               git(path,"diff-files","--quiet","--ignore-submodules=all")
           def verify_root(head):
               if os.environ["GITHUB_EVENT_NAME"] == "push":
-                  # AG: check the dedicated push before fetching the sixth edge.
+                  # AI: verify the exact dedicated push chain before root checkout.
                   need(head == identity(os.environ))
                   need(os.environ["GITHUB_REF"] == P["ref"] == "refs/heads/jchen/ci/stage3-p03-obi60x-smoke")
                   chain = (
+                      ("01fe0e46ee0e9b732d67c0fdd9479fdc70f35d20", "abdeeafa7fd99d00e94f9d6d63edd6f54629691f"),
                       ("3de7106c1bbe0a5ff51f54c6d27fb7dd460289c2", "92102b0e9cd85928cf4bb73cc6dda6aebdaf0266"),
                       ("2e9345f15c8d1057c4a3b1db06cbd7853cb413ba", "3f58311520764d209ea23c5333317f7feb5a6c1e"),
                       ("d0215e72682f08ec23ec4522ae00148449e4c608", "9698486f3cee4999eae7a3d25a637307aa3793b4"),
@@ -126,7 +127,7 @@ jobs:
                   need(event["ref"] == P["ref"] and event["before"] == chain[0][0])
                   need(event["created"] is False and event["deleted"] is False and event["forced"] is False)
                   need(event["after"] == event["head_commit"]["id"] == head)
-                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,7)
+                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,8)
                   need(rev(root, "HEAD") == head)
                   cur = head
                   for parent, tree in chain:
