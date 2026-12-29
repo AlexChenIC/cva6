@@ -45,11 +45,11 @@ CONFIG = """probe-llvm18:
   NM: "llvm-nm"
   TARGET_TOOLCHAIN: "riscv32-unknown-elf"
 """
-LIMIT = 1360
+LIMIT = 1000
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "fc1ed8527d09b513639f53947d5b9fdcbbd18c4a"
-PREVIOUS_TREE = "36eb7a11c7177325228cb18065597e5576b3e9a1"
+PREVIOUS = "5ce5c044f17f46ed7d5f632a6d559ef58e6153fa"
+PREVIOUS_TREE = "dcba518b4a0d65f7f8e7af14d47e9ca4bbf2d429"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '3557c0ed92572f6eada4e812f2c38767cb79961f4ed6b83932f61b62dfda5e1c')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '0366aee8525406f15fef8dfd468a0adebca243601b9545569b8c7bb3b8ffed66')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -288,7 +288,7 @@ VERSIONS = {
     "objdump": ([LLVM+"llvm-objdump", "--version"], r"LLVM version (18\.1\.3)\b"),
     "nm": ([LLVM+"llvm-nm", "--version"], r"LLVM version (18\.1\.3)\b"),
 }
-# Stage ceilings are additionally subject to one monotonic 1360-second deadline.
+# Stage ceilings are additionally subject to one monotonic 1000-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
               verilator=730, build=710, control_tools=35, C1=145, C2=145, C3=145)
 
@@ -1257,7 +1257,138 @@ def native_prefix(events, start, end, parents, born, waits, wait_times, base):
         cwd_bound=True, confirmed_waits=6, sha256=digest(json.dumps(proof).encode()))
 
 
-def trace_sources(traces, expected, base, objects, rt_digest):
+# Rejected streams stay private. Only the finite histogram below can
+# accompany a failure. No line values, process identifiers or argument data.
+TRACE_FORMS = """empty return_question return_other syscall_unknown syscall_number
+unfinished detached resumed marker signal directory exit_call restart futex
+thread_setup memory process_io signal_mask tracer annotation closing paren
+ellipsis numeric equals word_call word_text bracket punctuation""".split()
+TRACE_TOOLS = "cook clang lld objdump size nm git other no_exec miss".split()
+TRACE_FIELDS = frozenset("""
+streams exec_streams no_exec_streams thread_edges waited_streams
+unmatched_streams unmatched_events exact_repeats subject_events
+exec_before exec_after exec_successes parent_present direct_thread
+parent_thread wait_seen parent_wait own_wait children parents_until_exec
+ancestor_exec ancestor_in_time born_after_exec parent_terminal
+terminal_zero group_zero ends_during_parent group_exit_seen
+first last_before_terminal truncated unfinished has_result result_unknown
+starts_unknown blank_payload long_line annotation pointer quote
+has_parens has_comma kernel_restart syscall_shape incomplete_trace
+""".split()) | frozenset(p+s for p in ("form_", "seen_") for s in TRACE_FORMS) | frozenset(
+    p+s for p in ("stream_", "owner_") for s in TRACE_TOOLS)
+
+
+def trace_view(hist):
+    if (type(hist) is not dict or not hist or
+            not all(type(k) is str and k in TRACE_FIELDS and
+                    type(v) is int and 0 <= v <= 65535 for k, v in hist.items())):
+        return {"incomplete_trace": 1}
+    return dict(hist)
+
+
+def trace_form(line):
+    if not line:
+        return "empty"
+    if re.fullmatch(r"=\s+\?", line):
+        return "return_question"
+    if line.startswith("= "):
+        return "return_other"
+    for prefix, kind in (
+        (("???", "unknown syscall"), "syscall_unknown"),
+        (("syscall_", "SYS_"), "syscall_number"),
+        (("<unfinished",), "unfinished"), (("<detached",), "detached"),
+        (("<... ",), "resumed"), (("+++ ", "--- "), "marker"),
+        (("SIG",), "signal"), (("chdir(", "fchdir("), "directory"),
+        (("exit(", "exit_group("), "exit_call"), (("restart_syscall(",), "restart"),
+        (("futex(", "futex_waitv("), "futex"),
+        (("set_robust_list(", "rseq(", "set_tid_address(", "gettid("), "thread_setup"),
+        (("brk(", "mprotect(", "mmap(", "madvise(", "munmap("), "memory"),
+        (("read(", "close(", "lseek(", "readlink(", "newfstatat(", "fcntl("), "process_io"),
+        (("rt_sig", "sigaltstack("), "signal_mask"), (("strace:",), "tracer"),
+        (("/*",), "annotation"), ((")",), "closing"), (("(",), "paren"),
+        (("...",), "ellipsis"), (("[", "{"), "bracket"), (("=",), "equals")):
+        if line.startswith(prefix):
+            return kind
+    if line[0].isdigit():
+        return "numeric"
+    if re.match(r"[a-zA-Z_]\w*\(", line):
+        return "word_call"
+    return "word_text" if line[0].isalpha() else "punctuation"
+
+
+def trace_summary(bad, clean, events, parent, birth, ended, waits, git_pids):
+    pid, text = bad
+    tools = {CP:"cook", LLVM+"clang":"clang", LLVM+"ld.lld":"lld",
+             LLVM+"llvm-objdump":"objdump", BIN+"size":"size", LLVM+"llvm-nm":"nm",
+             BIN+"git":"git"}
+    roles, exec_time, threads, unknown = {}, {}, set(), {}
+    h = dict(streams=len(events), waited_streams=len(waits), unmatched_events=0)
+    for who, payload in clean.items():
+        roles[who] = "no_exec"
+        for line in payload.decode("ascii").splitlines():
+            clock, entry = line.split(None, 1)
+            if entry.startswith("execve("):
+                exe, _, rv = compiler_line(entry)
+                if rv == "0":
+                    roles[who] = tools.get(exe, "other")
+                    a, b = clock.split(".")
+                    exec_time[who] = int(a)*1000000+int(b)
+                elif who not in exec_time:
+                    roles[who] = "miss"
+            elif who not in git_pids and not (entry == "+++ exited with 0 +++" or
+                    entry.startswith("--- SIGCHLD ") or re.fullmatch(r"exit_group\(0\)\s+= \?",entry)):
+                unknown[who] = unknown.get(who, 0)+1
+                key = "seen_"+trace_form(entry)
+                h[key] = h.get(key, 0)+1
+                h["unmatched_events"] += 1
+        for line in events[who]:
+            if line.startswith(("clone(", "clone3(")):
+                child = re.search(r" = (\d+)$", line)
+                if child and re.search(r"\bCLONE_THREAD\b", line):
+                    threads.add(int(child[1]))
+    rows = events[pid]
+    offset = rows.index(text)
+    owner = parent.get(pid)
+    anc = owner
+    visited = {pid}
+    while anc is not None and anc not in exec_time and anc not in visited:
+        visited.add(anc)
+        anc = parent.get(anc)
+    h["form_"+trace_form(text)] = 1
+    h["stream_"+roles[pid]] = 1
+    h["owner_"+roles.get(anc,"no_exec")] = 1
+    h.update(exec_streams=len(exec_time), no_exec_streams=len(events)-len(exec_time),
+        thread_edges=len(threads), unmatched_streams=len(unknown), subject_events=unknown.get(pid,0),
+        exact_repeats=rows.count(text), exec_before=sum(x.startswith("execve(") for x in rows[:offset]),
+        exec_after=sum(x.startswith("execve(") for x in rows[offset+1:]),
+        exec_successes=sum(x.startswith("execve(") and x.endswith(" = 0") for x in rows),
+        parents_until_exec=len(visited)-1, children=sum(x==pid for x in parent.values()),
+        own_wait=sum(x==pid for x in waits.values()))
+    for name,value in (
+        ("parent_present", owner in events), ("direct_thread", pid in threads),
+        ("parent_thread", owner in threads), ("wait_seen", pid in waits),
+        ("parent_wait", pid in waits and waits[pid]==owner),
+        ("ancestor_exec", anc in exec_time), ("ancestor_in_time", anc in exec_time and
+            exec_time[anc] <= birth.get(pid,-1) <= ended[anc]),
+        ("born_after_exec", owner in exec_time and birth.get(pid,-1)>=exec_time[owner]),
+        ("parent_terminal", owner in ended), ("terminal_zero", rows[-1]=="+++ exited with 0 +++"),
+        ("group_zero", any(x.startswith("exit_group(0)") for x in rows)),
+        ("ends_during_parent", owner in ended and ended[pid]<=ended[owner]),
+        ("group_exit_seen", any(x.startswith("exit_group(0)") for x in events.get(anc,[]))),
+        ("first", offset==0), ("last_before_terminal", offset==len(rows)-2),
+        ("truncated", "..." in text), ("unfinished","<unfinished" in text),
+        ("has_result", "=" in text), ("result_unknown", text.endswith("= ?")),
+        ("starts_unknown", text.startswith("?")), ("blank_payload", not text.strip()),
+        ("long_line", len(text)>=16384), ("annotation", "/*" in text),
+        ("pointer", "0x" in text), ("quote", '"' in text),
+        ("has_parens", "(" in text and ")" in text), ("has_comma", "," in text),
+        ("kernel_restart", "ERESTART" in text),
+        ("syscall_shape", bool(re.fullmatch(r"\w+\(.*\)\s+= .+",text)))):
+        h[name] = int(value)
+    return trace_view(h)
+
+
+def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
     # Reconstruct the one query executed by unmodified B. Keep write bytes,
     # fork/wait relationships and actual linker input file opens private.
     clean, parent, waits, events, birth, ended = {}, {}, {}, {}, {}, {}
@@ -1310,7 +1441,18 @@ def trace_sources(traces, expected, base, objects, rt_digest):
         clean[pid]=("\n".join(subset)+"\n").encode()
     git_pids, prefix = native_prefix(events,first_time,ended,parent,birth,waits,wait_times,base)
     # All six processes are checked independently, then rejoined below.
-    report = control_chain({pid:bb for pid,bb in clean.items() if pid not in git_pids},expected,base)
+    rejected = []
+    try:
+        report = control_chain({pid:bb for pid,bb in clean.items() if pid not in git_pids},
+                               expected, base, rejected)
+    except ValueError:
+        if diag is not None and rejected:
+            try:
+                diag["trace_failure"] = trace_summary(rejected[0], clean, events, parent, birth,
+                                                      ended, waits, git_pids)
+            except Exception:
+                diag["trace_failure"] = {"incomplete_trace": 1}
+        raise
     report.update(git_prefix=prefix,processes_with_prefix=len(traces))
     by_exec = {}
     for pid, rows in events.items():
@@ -1461,7 +1603,7 @@ def rejected_trace_event(text, base, records):
     return "trace_" + kind + "_" + role
 
 
-def control_chain(traces, expected, base):
+def control_chain(traces, expected, base, rejected=None):
     # Private strace -ff -ttt output. Require unique exec, final rc and ordering
     # per process. A no-exec worker still needs its own successful terminal.
     timeline = []
@@ -1487,6 +1629,8 @@ def control_chain(traces, expected, base):
             elif not re.fullmatch(r"exit_group\(0\)\s+= \?",text):
                 if text.startswith("exit_group("):
                     raise ValueError("compiler_exit")
+                if rejected is not None:
+                    rejected.append((pid, text))
                 raise ValueError(rejected_trace_event(text, base, records))
         need(terminal and len(records)<=2, "compiler_exit")
         if not records:
@@ -1650,7 +1794,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=9" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=10" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1689,7 +1833,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "9c7e1cb00055c20d542e541aaee766fe1e792148", "bender_preimage")
+             "a9ceb79bf849fc87ac6ac4306ba69e432789c920", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -1911,7 +2055,7 @@ class Candidate:
             traces[int(f.suffix[1:])] = raw(self.root, f, 4<<20)
             need(sum(map(len,traces.values()))<=8<<20, "compiler_chain")
         row["compiler"] = trace_sources(traces, self.lock["host_contract"]["commands"][case], self.base,
-                                       self.objects, self.doc["tools"]["rtlib_absent_path_sha256"])
+                                       self.objects, self.doc["tools"]["rtlib_absent_path_sha256"], row)
         verify_host(self.lock, True)
         row["compiler"]["trace_sha256"] = digest(json.dumps(
             {k:digest(v) for k,v in traces.items()}, sort_keys=True).encode())
@@ -2156,6 +2300,8 @@ def project(doc):
             "id","expected","executed","expectation_met","reason","raw_verdict","evidence_status",
             "source_sha","tree","run_id","attempt","sw_rc","cook_rc","driver_rc","cook_status",
             "stop_diagnostic","compiler","observation","launch_pid_verified") or k.endswith("_sha256")}
+        if "trace_failure" in row:
+            view["trace_failure"] = trace_view(row["trace_failure"])
         result["cases"].append(view)
     result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"])
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
