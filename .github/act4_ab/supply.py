@@ -788,11 +788,81 @@ set_target_properties(ae_probe PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED 
          "jobs":3}
 
 
+SPIKE_TOOLS=("spike-configure","spike-build","spike-install","spike-yaml-cpp-static","spike-yaml-cpp")
+SPIKE_KINDS=("missing-header","missing-library","unresolved","library-path","killed","no-space",
+             "permissions","bad-option","no-rule","executable","multiple","compile","link","unknown")
+SPIKE_PARTS=("dpi","vpi","boost","yaml","fdt","unwind","flex","libfl","zlib","isa","fesvr","disasm",
+             "riscv","dtc","pthread","cxx","system","binutils","parser","other")
+SPIKE_FILES=("spike","processor","sim","devices","decode","disasm","extension","mmu","csr",
+             "memif","htif","fesvr","riscv","socketif","debug","jtag","remote_bitbang","config",
+             "elfloader","regnames","cache","insn","vector","yaml","cxx","parser","other")
+
+
+def spike_reason(data):
+    # Only finite labels leave the job. Keep the primary exit code and full-log hash.
+    kind="unknown"
+    part=unit="other"
+    for line in data.decode("utf8","replace").splitlines():
+        t=line[:4096].lower()
+        if "no space left" in t:
+            kind="no-space"
+        elif "killed signal" in t or "out of memory" in t or "fatal error: killed" in t:
+            kind="killed"
+        elif "permission denied" in t:
+            kind="permissions"
+        elif "no rule to make target" in t:
+            kind="no-rule"
+        elif "cannot find -l" in t or "cannot find /" in t:
+            kind="missing-library"
+        elif "undefined reference" in t or "undefined symbol" in t:
+            kind="unresolved"
+        elif "multiple definition of" in t:
+            kind="multiple"
+        elif "error while loading shared libraries" in t or ("needed by" in t and "not found" in t):
+            kind="library-path"
+        elif "fatal error:" in t and "no such file" in t:
+            kind="missing-header"
+        elif "not found" in t or "no such file or directory" in t:
+            kind="executable"
+        elif "unrecognized command-line option" in t or "unknown option" in t:
+            kind="bad-option"
+        elif "ld returned" in t or ("/ld:" in t and "error" in t):
+            kind="link"
+        elif "error:" in t or "fatal error" in t:
+            kind="compile"
+        else:
+            continue
+        unit=next((k for k in SPIKE_FILES[:-1] if k in t.split(":",1)[0]),"other")
+        msg=t.split("error:",1)[-1]
+        part=next((k for k in SPIKE_PARTS[:-1] if k in msg),"other")
+        break
+    return dict(kind=kind,part=part,unit=unit)
+
+
+DPI_SHA="478f1b254420b06f3827df55490a729ec76e106de626d8d0135c35dc37732ff6"
+
+
+def _spike_headers(ctx):
+    # The pinned Spike Makefile expects an installed Verilator prefix. The
+    # locked Verilator here is a source build, with its headers in include/.
+    src=ctx.temp/"pkg-verilator"/("verilator-"+ctx.lock["assets"]["verilator"]["commit"])
+    inc=src/"include/vltstd"
+    check(ctx.env["VERILATOR_ROOT"]==str(src) and inc.resolve(strict=True)==inc
+          and inc.is_relative_to(ctx.temp) and ":" not in str(inc) and not re.search(r"\s",str(inc))
+          and digest(read(inc/"svdpi.h"))==DPI_SHA,"spike-header")
+    return str(inc)
+
+
 def _spike(ctx,root,spec,vendor,prefix):
     host_evidence(ctx,spec,"spike")
     ctx.step="cmake-before-spike"
     _cmake_paths(ctx,root,spec)
     _module_check(root,spec)
+    ctx.step="spike-headers"
+    inc=_spike_headers(ctx)
+    check("CPPFLAGS" not in ctx.env,"spike-header")
+    ctx.env["CPPFLAGS"]="-I"+inc
+    ctx.inputs["spike-dpi"]=DPI_SHA
     work=vendor/"build"
     work.mkdir()
     ctx.call("spike-configure",["../configure","--prefix="+str(prefix),
@@ -804,6 +874,8 @@ def _spike(ctx,root,spec,vendor,prefix):
                  360 if target.startswith("yaml-cpp") else 840,cwd=work)
         if target.startswith("yaml-cpp"):
             _cache(vendor/"yaml-cpp/build",root)
+    ctx.step="spike-headers"
+    check(_spike_headers(ctx)==inc,"spike-header")
     host_evidence(ctx,spec,"installed")
     ctx.step="cmake-after-spike"
     _cmake_paths(ctx,root,spec)

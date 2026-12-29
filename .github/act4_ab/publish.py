@@ -12,6 +12,7 @@ from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, diges
                     read, check, parse, finish)
 from profile_emit import HEADER
 import engineering
+import supply
 from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS, CM_HOST, MODE_BITS
 
 HASH="[a-f0-9]{64}"
@@ -67,8 +68,8 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "cmake-jobs","cmake-source","cmake-bind","lock-binding","abi-internal","abi-order")+tuple("abi-"+r for r in HOST_REASONS)
 
 
-DIRECT+=engineering.STEPS
-REASONS+=engineering.REASONS
+DIRECT+=engineering.STEPS+("spike-headers",)
+REASONS+=engineering.REASONS+("spike-header",)
 
 
 def native_status(rows):
@@ -118,7 +119,7 @@ def project(job,status,failure):
                 commands=fingerprint(job.calls),git_trees=fingerprint(d.get("git_tree")),
                 licenses=fingerprint(d.get("deb_licenses")),site=fingerprint(d.get("runner_image")))
     return dict(schema="AB04-1",status=status,stage=job.stage,error=failure,step=job.step,
-                cause=getattr(job,"failure_code","none"),
+                cause=getattr(job,"failure_code","none"),build_hint=d.get("build_hint"),
                 last_rc=command.get("rc"),last_log=command.get("log"),attempt=1,run=int(os.environ["RUN_ID"]),
                 repo="AlexChenIC/cva6",base=BASE,sha=job.sha,tree=job.tree,target=TARGET,
                 original=ID,control=NEG,mode="AXI non-tandem",march=MARCH,arch=ARCH,mabi="ilp32",
@@ -225,7 +226,7 @@ def validate(d,lock,sha,tree,run,ok):
            "sha":sha,"target":TARGET,"original":ID,"control":NEG,"mode":"AXI non-tandem",
            "march":MARCH,"arch":ARCH,"mabi":"ilp32","candidate_only":True,"full_udb_validation":False,
            "versions":{k:v["version"] for k,v in lock["assets"].items()}}
-    check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","last_rc",
+    check(type(d) is dict and set(d)==set(fixed)|{"run","tree","status","stage","step","error","cause","build_hint","last_rc",
           "last_log","hashes","cmake","host_checks","bound","ring","scope","release_credit","dut","native","tools","elapsed_ms","elf","signature_words","module_count","cases"},"proof-keys")
     for k,v in fixed.items():
         check(type(d[k]) is type(v) and d[k]==v,"proof-fixed")
@@ -241,6 +242,13 @@ def validate(d,lock,sha,tree,run,ok):
           and number(d["elapsed_ms"],0,2160000) and number(d["module_count"],0,12)
           and (d["last_rc"] is None or number(d["last_rc"],-127,255))
           and (d["last_log"] is None or fp(d["last_log"])),"proof-time")
+    hint=d["build_hint"]
+    if hint is not None:
+        check(not ok and d["stage"]=="tools" and d["step"] in supply.SPIKE_TOOLS
+              and d["cause"]=="tool-exit" and d["last_rc"] not in (0,None)
+              and type(hint) is dict and set(hint)=={"kind","part","unit"}
+              and hint["kind"] in supply.SPIKE_KINDS and hint["part"] in supply.SPIKE_PARTS
+              and hint["unit"] in supply.SPIKE_FILES,"proof-build-hint")
     hashes=d["hashes"]
     check(isinstance(hashes,dict) and set(hashes)==set(PROOF)
           and all(fp(v) or (not ok and v is None) for v in hashes.values()),"proof-hashes")
@@ -271,7 +279,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -329,12 +337,12 @@ def emit():
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b"
+    check(digest(lock)=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30"
           and digest(read(Path(__file__).resolve().parent/"engineering.py"))==pins["engineering_source"]
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "526f5f062837c735bfef5ab6200bc9fad0a5039806dc39d6c7c9cf6001564aab","proof-code")
+          "736266492443bc8f9be7c15acd14db7671b9d79acae53e3940a2e681872f2d42","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"

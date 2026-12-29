@@ -23,6 +23,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("27384dea1b42db42edc75f51f4142cad20419820","00876a0dc928c2fcf6194ce217897509034f0f8b"),
     ("a78b56d6f717c854b68bedfd5030d5bacc554e63","ed1acf6d842b59f9067b4b291bc1ec9d0263bcf0"),
     ("8298cf59b912a8ffd54b43f289905d532dcd90c4","c57ec871e96b1a3572cddfb2bfdfd0c5d180f95a"),
     ("41183005e3b69faecf3efa3c68e81a89d888ffa5","4058cbd2ca744678840890ae07f1df0b164c307c"),
@@ -99,6 +100,8 @@ class Job:
         data=read(path,128<<20,empty=True)
         result["log"]=digest(data)
         if expected is not None:
+            if code!=expected and step in supply.SPIKE_TOOLS:
+                self.record["build_hint"]=supply.spike_reason(data)
             check(code==expected,"nonzero-exit")
         text=data.decode("utf-8","replace")
         return (code,text) if expected is None else text
@@ -133,7 +136,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="3874faf7992cd6e087cb41fcd72d6c3a0d90b4b30f14777260dccdac964c904b"
+        check(digest(read(CODE/"lock.json"))=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30"
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
@@ -157,11 +160,10 @@ class Job:
                   and self.git(root,"rev-parse",parent+"^{tree}").strip()==ptree,"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={
-            ".github/act4_ab/engineering.py",
             ".github/act4_ab/lock.json",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
-            ".github/act4_ab/test_ab.py",
+            ".github/act4_ab/supply.py",
             ".github/workflows/bender-up-to-date.yml",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }
