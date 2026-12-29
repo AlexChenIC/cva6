@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3")
-PREVIOUS = "aba89077cfdc211e6d8ba0421f0912694eb6b724"
-PREVIOUS_TREE = "5f45aa1b3ace69d7daf4a3b0a7e70870063c65b2"
+PREVIOUS = "b56d7ac38f3d09ff3d79376f7357878156c7a36d"
+PREVIOUS_TREE = "6e05a475845e9ad2a5ac4547238186707537c3cc"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -129,7 +129,7 @@ def finish_controls(doc):
             need(obs["cycles"]==2000 and obs["error_address"]==ev.BAD and obs["cause"]==5
                  and obs["fault_pc"]==ev.BASE+4 and obs["requests"][2]==0 and
                  obs["load_fault_cycle"]>=obs["load_err_cycle"], "error_chain")
-            need(obs["requests"][1] == 1 and obs["fault_events"] == 1 and obs["err"] == 1
+            need(obs["reset_vector_verified"] is True and obs["requests"][1] == 1 and obs["fault_events"] == 1 and obs["err"] == 1
                  and not obs["ordered_stores"] and obs["data_queues_empty"], "error_chain")
             if key == "C3b":
                 need(row.get("resident_dump_words") == 17 and not obs["regression_only"]
@@ -146,7 +146,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'a011cbf452b462bc244c478c0d858a086580d6f5e7bf16d954eeffdae13d1d06')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'f6bf5164f67fa9341c3819fcfcf4ec64360d77ea415fb5160a088be32beac6e2')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -176,7 +176,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/n_taps.sv', 'A\tverif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -2085,7 +2085,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=14" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=15" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2124,7 +2124,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "526b3b26120689b27927d78eb90580bfe8ca35d6", "bender_preimage")
+             "e85cd5a2bee7d4fd624b5ab7799631e1c29461c0", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2493,7 +2493,7 @@ class Candidate:
 REVIEWED_CODES = frozenset("""
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
-slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
+reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
 disassembly resident_image vector_csr csr_continuity unexpected_write extra_load
 legacy_alias trap_flush resident_retirement resident_issue resident_delivery resident_path
 legacy_missing legacy_unexpected stale_fetch original_rejected

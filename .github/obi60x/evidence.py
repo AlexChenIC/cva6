@@ -378,12 +378,18 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
         flushes += int(any(side[:2]))
         pre_counts = [accepted[p] for p in "FLS"]+[sum(stalls.values()), sum(blocked.values())]
         if case == "C3b" or regression:
-            need(post[2] == VECTOR and csr[2] == VECTOR, "vector_csr")
+            # Reset drives mtvec_q to zero. mtvec_rst_load_q transfers
+            # boot+0x40 on the first rising edge with reset deasserted.
+            if t == 0:
+                need(csr == [0, 0, 0] and post[:3] == [0, 0, VECTOR] and
+                     not (ack or ex or ia), "reset_vector")
+            else:
+                need(post[2] == VECTOR and csr[2] == VECTOR, "vector_csr")
             if previous_post is not None:
                 need(csr == previous_post, "csr_continuity")
             if ex or trap_count:
                 need(not pipe[2] or (not ex and pipe[3] == 0), "unexpected_write")
-            if not ex:
+            if t and not ex:
                 need(post[:3] == csr, "csr_continuity")
             previous_post = list(post[:3])
             need(not (st or d["S"][0] or d["S"][7] or any(post[3:])), "unexpected_write")
@@ -596,7 +602,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
             and stores[2][3] == 16 and mem[RW+8] == 0x1122a544 and
             stores[3] == (HOST, 15, raw_host, path[-1]) and not trap_count, "self_check")
     marker = check_terminal(case, spec, rc, cook, status, *close, t+1)
-    return dict(max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
+    return dict(reset_vector_verified=bool(case == "C3b" or regression), max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
                 vector_commits=vector_commits, first_vector=first_vector, last_vector=last_vector,
                 compressed_highs=slots.highs, compressed_lows=slots.low_pairs, generations=slots.epoch,
                 fault_events=trap_count, vector_illegal_events=extra, regression_only=regression,
