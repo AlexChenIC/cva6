@@ -28,6 +28,14 @@ STEPS=("eng-tools","eng-release","eng-gpg","eng-index","eng-install-id","eng-arc
 REASONS=("eng-source","eng-http","eng-length","eng-digest","eng-tool","eng-signature",
          "eng-date","eng-index","eng-identity","eng-archive","eng-member","eng-link",
          "eng-notice","eng-abi","eng-drift","eng-metadata","eng-order")
+TRUSTED={
+    Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg"):"ring",
+    Path("/usr/bin/gpgv"):"verifier",
+    Path("/usr/bin/dpkg-deb"):"reader",
+}
+TOOL_CODES=("path","missing","access","type","owner","privileged","group","other","both",
+            "links","size","changed")
+REASONS+=tuple("eng-"+role+"-"+part for role in TRUSTED.values() for part in TOOL_CODES)
 REJECTION=dict(level="doc-root",point="opened",bits=["group-write","other-write"])
 
 
@@ -62,10 +70,28 @@ def download(path,size,expected):
 
 
 def trust_file(path):
-    check(path.resolve(strict=True)==path,"eng-tool")
-    st=path.stat()
-    check(stat.S_ISREG(st.st_mode) and not st.st_uid and not st.st_mode & 0o6022,"eng-tool")
-    return digest(read(path,16<<20))
+    # Keep rejection local to one pinned object. Never project its path or mode.
+    check(path in TRUSTED,"eng-tool")
+    prefix="eng-"+TRUSTED[path]+"-"
+    try:
+        check(path.resolve(strict=True)==path,prefix+"path")
+        st=path.stat()
+        check(stat.S_ISREG(st.st_mode),prefix+"type")
+        check(st.st_uid==0,prefix+"owner")
+        check(not st.st_mode & 0o6000,prefix+"privileged")
+        check(not st.st_mode & 0o6022,prefix+{0o022:"both",0o020:"group",0o002:"other"}.get(st.st_mode & 0o022,"changed"))
+        check(st.st_nlink==1,prefix+"links")
+        check(0<st.st_size<=16<<20,prefix+"size")
+        value=digest(read(path,16<<20))
+        after=path.stat(follow_symlinks=False)
+        fields=("st_dev","st_ino","st_mode","st_uid","st_gid","st_size","st_nlink","st_mtime_ns","st_ctime_ns")
+        check(path.resolve(strict=True)==path and all(getattr(st,k)==getattr(after,k) for k in fields),
+              prefix+"changed")
+        return value
+    except FileNotFoundError:
+        check(False,prefix+"missing")
+    except PermissionError:
+        check(False,prefix+"access")
 
 
 def release(raw,now):

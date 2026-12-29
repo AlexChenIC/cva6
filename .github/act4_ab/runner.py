@@ -22,16 +22,16 @@ import simulate
 from publish import project, reason
 
 
-PREVIOUS="41183005e3b69faecf3efa3c68e81a89d888ffa5"
-PREVIOUS_TREE="4058cbd2ca744678840890ae07f1df0b164c307c"
-AF="059c1fa3b7df232c955c50d183e1e96e356a82f7"
-AF_TREE="8386080521aa44a8ca27733bc8a660aacb5cd667"
-AE="b7437a0c18a45f077bb8b92e090b80f1a370628a"
-AE_TREE="6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"
-AD="ceab6b4c70bafdf97bfe182cf0345f7130bd6b48"
-AD_TREE="0277080c7bf9d04d4dc2ff44669d6e65b280c518"
-ORIGINAL="a06272054f17f67a9d973b42d84b5ced3a944bf6"
-ORIGINAL_TREE="41b93a98cb315849af215e100118fbc51f421fd7"
+ANCESTORS=(
+    ("8298cf59b912a8ffd54b43f289905d532dcd90c4","c57ec871e96b1a3572cddfb2bfdfd0c5d180f95a"),
+    ("41183005e3b69faecf3efa3c68e81a89d888ffa5","4058cbd2ca744678840890ae07f1df0b164c307c"),
+    ("059c1fa3b7df232c955c50d183e1e96e356a82f7","8386080521aa44a8ca27733bc8a660aacb5cd667"),
+    ("b7437a0c18a45f077bb8b92e090b80f1a370628a","6fb18cff3df7cdb918ccdc8e6466943115fb7ef2"),
+    ("ceab6b4c70bafdf97bfe182cf0345f7130bd6b48","0277080c7bf9d04d4dc2ff44669d6e65b280c518"),
+    ("a06272054f17f67a9d973b42d84b5ced3a944bf6","41b93a98cb315849af215e100118fbc51f421fd7"),
+    ("ba37a75fe0d1b8eeea8af00d10c42f663fd4fd56","973f97346803f78aa280593a24e951cf0c690717"),
+)
+PREVIOUS,PREVIOUS_TREE=ANCESTORS[0]
 
 
 def system_binary(path):
@@ -132,7 +132,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="a9b59f6e0e16f12710d3054ee4e5563378384208050239564ca49c3f52c211a4"
+        check(digest(read(CODE/"lock.json"))=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08"
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
@@ -145,23 +145,24 @@ class Job:
               and self.git(root,"rev-parse",BASE+"^{tree}").strip()==t["tree"], "tree")
         self.tree=tree
         steps=self.git(root,"rev-list","--parents",BASE+"..HEAD").splitlines()
-        check([x.split() for x in steps]==[[self.sha,PREVIOUS],[PREVIOUS,AF],[AF,AE],[AE,AD],
-                                           [AD,ORIGINAL],[ORIGINAL,BASE]]
-              and self.git(root,"rev-parse",AF+"^{tree}").strip()==AF_TREE
-              and self.git(root,"rev-parse",AD+"^{tree}").strip()==AD_TREE
-              and self.git(root,"rev-parse",ORIGINAL+"^{tree}").strip()==ORIGINAL_TREE
-              and self.git(root,"rev-parse",AE+"^{tree}").strip()==AE_TREE
-              and self.git(root,"rev-parse",PREVIOUS+"^{tree}").strip()==PREVIOUS_TREE,"linear-chain")
-        for child,want,parent in ((self.sha,tree,PREVIOUS),(PREVIOUS,PREVIOUS_TREE,AF),
-                                  (AF,AF_TREE,AE),
-                                  (AE,AE_TREE,AD),
-                                  (AD,AD_TREE,ORIGINAL),(ORIGINAL,ORIGINAL_TREE,BASE)):
+        chain=((self.sha,tree),)+ANCESTORS
+        edges=list(zip(chain,chain[1:]))
+        check(ANCESTORS[-1]==(BASE,t["tree"]) and [x.split() for x in steps]==
+              [[a[0],b[0]] for a,b in edges],"linear-chain")
+        for (child,want),(parent,ptree) in edges:
             headers=self.git(root,"cat-file","commit",child).split("\n\n",1)[0].splitlines()
             check([x for x in headers if x.startswith("parent ")]==["parent "+parent]
-                  and [x for x in headers if x.startswith("tree ")]==["tree "+want],"linear-chain")
+                  and [x for x in headers if x.startswith("tree ")]==["tree "+want]
+                  and self.git(root,"rev-parse",parent+"^{tree}").strip()==ptree,"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
-        scope={t["identity"]["workflow"],t["side_file"]}|{".github/act4_ab/"+n for n in
-               ("supply.py","runner.py","publish.py","engineering.py","test_ab.py","lock.json")}
+        scope={
+            ".github/act4_ab/engineering.py",
+            ".github/act4_ab/lock.json",
+            ".github/act4_ab/publish.py",
+            ".github/act4_ab/runner.py",
+            ".github/workflows/bender-up-to-date.yml",
+            ".github/workflows/cambridge-act4-fpga32.yml",
+        }
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}

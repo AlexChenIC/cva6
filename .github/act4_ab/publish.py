@@ -267,7 +267,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="a9b59f6e0e16f12710d3054ee4e5563378384208050239564ca49c3f52c211a4",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -325,12 +325,12 @@ def emit():
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="a9b59f6e0e16f12710d3054ee4e5563378384208050239564ca49c3f52c211a4"
+    check(digest(lock)=="fc0d88d8424bffc5e3e11b372510458cc05a34d355cd99c231de32fcacf07e08"
           and digest(read(Path(__file__).resolve().parent/"engineering.py"))==pins["engineering_source"]
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "87f3698223bb82ddfaa27142494158c1247a66fac919235385e29a662ee9831d","proof-code")
+          "6d1a8fde57c98723bc71f251c1d4862493ea0b7f112460d86437567bc7b81f58","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"
