@@ -104,10 +104,11 @@ jobs:
               git(path,"diff-files","--quiet","--ignore-submodules=all")
           def verify_root(head):
               if os.environ["GITHUB_EVENT_NAME"] == "push":
-                  # AE: only this existing fork ref, and only its exact four-edge chain.
-                  need(head == identity(os.environ) == rev(root, "HEAD"))
+                  # AF: check the dedicated push before fetching the fifth edge.
+                  need(head == identity(os.environ))
                   need(os.environ["GITHUB_REF"] == P["ref"] == "refs/heads/jchen/ci/stage3-p03-obi60x-smoke")
                   chain = (
+                      ("2e9345f15c8d1057c4a3b1db06cbd7853cb413ba", "3f58311520764d209ea23c5333317f7feb5a6c1e"),
                       ("d0215e72682f08ec23ec4522ae00148449e4c608", "9698486f3cee4999eae7a3d25a637307aa3793b4"),
                       ("4d0e6f832732f78c9d859f39b954d87da461f798", "1473cf1f75a484069ae4b24dcaaa4d7cc0736e9c"),
                       ("2977e62ac8ec7bb3aeb2859b43f4a4bef7d09308", "6dbc9466a542d2fc76f4dd7d79c10134c626ac3c"),
@@ -124,6 +125,8 @@ jobs:
                   need(event["ref"] == P["ref"] and event["before"] == chain[0][0])
                   need(event["created"] is False and event["deleted"] is False and event["forced"] is False)
                   need(event["after"] == event["head_commit"]["id"] == head)
+                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,6)
+                  need(rev(root, "HEAD") == head)
                   cur = head
                   for parent, tree in chain:
                       # Raw headers and Git's visible parent must agree. No shallow cut
@@ -140,6 +143,7 @@ jobs:
                       need(rev(root, parent+"^{tree}") == tree and git(root, "cat-file", "-t", tree) == b"tree\n")
                       cur = parent
               else:
+                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,5)
                   cur = head
                   if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
                       left,cur = git(root,"show","-s","--format=%P",head).decode().split()
@@ -289,7 +293,6 @@ jobs:
           def check():
               global phase
               phase="checkout"
-              checkout(root,"https://github.com/AlexChenIC/cva6.git",head,5)
               verify_root(head)
               metrics.update(sha=head,tree=rev(root,"HEAD^{tree}"))
               phase="recursive"

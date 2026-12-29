@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 1900
 
 IDS = ("C1", "C2", "C3")
-PREVIOUS = "d0215e72682f08ec23ec4522ae00148449e4c608"
-PREVIOUS_TREE = "9698486f3cee4999eae7a3d25a637307aa3793b4"
+PREVIOUS = "2e9345f15c8d1057c4a3b1db06cbd7853cb413ba"
+PREVIOUS_TREE = "3f58311520764d209ea23c5333317f7feb5a6c1e"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -133,7 +133,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'ef80cef35d6c22b4ed99ce162e02d087f78b55f456040e9470cf5eda47c21ee2')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '56e0581d791529f0aa25bf9f5f74577d82772245e95c9bef7e3b6bef3fe75bff')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -544,32 +544,102 @@ def children():
 VL_MAKE = ["/usr/bin/make", "-C", "src", "-j2", "opt", "VL_NOOPT=1"]
 
 
-def check_wait(step, tool_make):
+MAKE_STATES = {
+    "direct_state": ("pending", "zero", "nonzero", "signal", "timeout", "unknown"),
+    "child_state": ("unchecked", "none", "zero", "pending_zero", "expired",
+                    "nonzero", "signal", "unknown", "ownership", "bounds", "residual"),
+    "cleanup_state": ("unneeded", "stopped", "unconfirmed"),
+}
+
+
+def check_wait(step, tool_make, command_end):
     if not tool_make:
         need(not children(), "process_leak")
         return
-    # The direct make status comes first. Never credit a failed invocation
-    # even if all of its adopted children have already exited.
-    if type(step["rc"]) is not int or step["rc"] != 0:
+    rc = step["rc"]
+    step["direct_state"] = ("unknown" if type(rc) is not int else
+                            "signal" if rc < 0 else "nonzero" if rc else "zero")
+    if step["direct_state"] != "zero":
         try:
             step["adopted"] = len(children())
         except Exception:
             step["adopted"] = None
         raise ValueError("verilator_make")
+
+    # One shared grace interval, never an extension of the command or stage.
+    # Only the private subreaper's direct children can be waited on.
+    step["child_state"] = "ownership"
+    start = time.monotonic()
+    stop = min(command_end, start + 0.250)
     pending = children()
     step["adopted"] = len(pending)
-    need(len(set(pending)) == len(pending) <= 64, "process_leak")
+    if len(set(pending)) != len(pending) or len(pending) > 64:
+        step["child_state"] = "bounds"
+        raise ValueError("process_leak")
+    deferred = False
+
+    def before_stop():
+        now = time.monotonic()
+        if not start <= now < stop:
+            step["child_state"] = "expired"
+            raise ValueError("process_leak")
+        return stop - now
+
     for pid in pending:
+        before_stop()
+        step["child_state"] = "ownership"
+        need(type(pid) is int and pid > 1, "private_owner")
         handle = os.pidfd_open(pid)
         try:
-            need(pid in children(), "private_owner")
-            got, status = os.waitpid(pid, os.WNOHANG)
-            need(got == pid and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0,
-                 "process_leak")
+            for _ in range(52):
+                step["child_state"] = "ownership"
+                need(pid in children(), "private_owner")
+                before_stop()
+                step["child_state"] = "unknown"
+                got, status = os.waitpid(pid, os.WNOHANG)
+                need(type(got) is int and type(status) is int, "process_leak")
+                if got == 0:
+                    need(status == 0, "process_leak")
+                    deferred = True
+                    time.sleep(min(0.005, before_stop()))
+                    continue
+                need(got == pid and 0 <= status <= 65535, "process_leak")
+                if os.WIFSIGNALED(status):
+                    step["child_state"] = "signal"
+                    raise ValueError("process_leak")
+                need(os.WIFEXITED(status), "process_leak")
+                if os.WEXITSTATUS(status) != 0:
+                    step["child_state"] = "nonzero"
+                    raise ValueError("process_leak")
+                need(status == 0, "process_leak")
+                before_stop()
+                break
+            else:
+                step["child_state"] = "expired"
+                raise ValueError("process_leak")
         finally:
             os.close(handle)
-    need(not children(), "process_leak")
+    step["child_state"] = "ownership"
+    if children():
+        step["child_state"] = "residual"
+        raise ValueError("process_leak")
+    before_stop()
+    step["child_state"] = "pending_zero" if deferred else "zero" if pending else "none"
     step["reaped_zero"] = len(pending)
+
+
+def archive_revision(spec, script):
+    need(spec["commit"] == "848d926ebd4addacacd294dc84e35d9d4ae8078c" and
+         spec["version"] == "5.050" and spec["size"] == 6347117 and
+         spec["sha256"] == "0e8e4243a98ca7d806a04b8cb19d5f0ed18a246da8f8f1725a075d5ee2e0964e" and
+         digest(script) == "07c6e87bf0fbad4647d90165149297ef75e90f25a09a12ea5eb4b4528ddd523c",
+         "verilator")
+    return spec["commit"]
+
+
+def verify_revision(rev, header):
+    need(header == ('static const char* const DTVERSION_rev = "' + rev + '";\n').encode("ascii"),
+         "verilator")
 
 
 def make_failure(candidate, step, log):
@@ -1484,6 +1554,8 @@ class Candidate:
                      self.doc["stages"][-1]["name"] == "verilator" and
                      checked is True and watcher is None and not capture)
         step = dict(rc=None, argv=digest(json.dumps(cmd).encode()), output=None)
+        if tool_make:
+            step.update(direct_state="pending", child_state="unchecked", cleanup_state="unneeded")
         self.doc["steps"].append(step)
         with log.open("xb") as err, cap.open("xb") as result:
             p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL,
@@ -1491,7 +1563,7 @@ class Candidate:
                                  start_new_session=True, env={**self.env, **(env or {})})
             try:
                 step["rc"] = p.wait(timeout=seconds) if watcher is None else watcher.wait(p, seconds)
-                check_wait(step, tool_make)
+                check_wait(step, tool_make, start + seconds)
             except BaseException as exc:
                 # The identity-checked job owns all of these direct/adopted children.
                 # Preserve the first error. No result or private cleanup on uncertainty.
@@ -1501,6 +1573,10 @@ class Candidate:
                 except Exception:
                     step["writers_stopped"] = False
                 if tool_make:
+                    if step["direct_state"] == "pending":
+                        step["direct_state"] = ("timeout" if isinstance(exc, subprocess.TimeoutExpired)
+                                                else "unknown")
+                    step["cleanup_state"] = "stopped" if step["writers_stopped"] else "unconfirmed"
                     try:
                         make_failure(self, step, log)
                     except Exception:
@@ -1535,7 +1611,7 @@ class Candidate:
             need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=5" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=6" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -1574,7 +1650,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "d1c7fdb64c826a6c0934715b822faba385d39307", "bender_preimage")
+             "fc09e0647a3e74c8e303a976fe29a70f6ac22d0f", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -1714,7 +1790,15 @@ class Candidate:
         for exe in (FLEX_EXE, FLEX_CXX[0]):
             locked(exe, self.lock["host"][exe], True)
         record.update(phase="building", makefile_sha256=digest(mk))
-        self.call(VL_MAKE, 670, cwd=d)
+        # Archive mode explicitly supported by this locked src/config_rev.
+        # The full source commit labels only this build. Still verify the
+        # emitted revision, executable version and both actual binaries.
+        rev = archive_revision(self.lock["verilator"], raw(self.root, d/"src/config_rev"))
+        need(not os.path.lexists(d/"src/config_rev.h"), "verilator")
+        self.call(VL_MAKE, 670, cwd=d, env={"VERILATOR_SRC_VERSION": rev})
+        revision_header = raw(self.root, d/"src/config_rev.h", 1024)
+        verify_revision(rev, revision_header)
+        self.doc["tools"]["source"] = rev
         need(flex_header(self.root, self.root/"flex-input", self.lock["flex_inputs"]) == header,
              "flex_header")
         dep = flex_dependencies(raw(self.root, d/"src/obj_opt/V3ParseLex.d", 2 << 20), header)
@@ -2013,6 +2097,11 @@ def project(doc):
         ("rc","argv","output","captured","seconds","writers_stopped","diagnostic",
          "diagnostic_sha256","probe_source","line","adopted","reaped_zero",
          "make_hint","make_target","failure_recorded")} for step in doc["steps"]]
+    for internal, view in zip(doc["steps"], result["steps"]):
+        for key, choices in MAKE_STATES.items():
+            value = internal.get(key)
+            if type(value) is str and value in choices:
+                view[key] = value
     result["tools"]={k:doc["tools"][k] for k in tool_keys if k in doc["tools"]}
     files=doc["tools"].get("measured",{})
     result["tools"]["host_files"]={Path(k).name:h for k,h in files.items() if hex_digest(h)}
