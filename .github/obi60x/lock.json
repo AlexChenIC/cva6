@@ -2667,15 +2667,15 @@
     "verif/tb/obi_probe/Flist.obi_probe": "554d8aa6c812590666ec82b70f76462901a8734d92fe05a285b5c68e11f8c169",
     "verif/tb/obi_probe/cva6_obi_probe_main.cpp": "b2e464e920ad657a6489874c37d5600feb84aa3721b3cae1ab614f0776649c79",
     "verif/tb/obi_probe/cva6_obi_probe_port.sv": "bf1c2c108aa736aba5d3e5a349028a4ff9620c13a65c5bd0129f481bb9baa48a",
-    "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "f998e62699290b3ddb2e33a1899eda81eceab8687c64f292767e7a208ff30d50",
+    "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "59db7068d124a4a8de8410b6e3700fc83830e77a10bb2192407181848b3a8f8f",
     "verif/tb/obi_probe/n_observe.svh": "15ed038db4422c5d24f53b7d1c0dffba4906fc78e71d0477c94d6fcb938bd68a",
     "verif/tb/obi_probe/n_taps.sv": "6afd5cf5ed67af7c6c7ddd42f477a8bdc44ed765987186613d6321c20b28b267",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S": "3c30feaa15c12f90ba991b7bb28d161d26716986c9851d0bddb9f6d5f8328975",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
-  "combined": "0ac88cf5ac6303b62ef2c3bce7b96f16193431397c8e2523d530cb784e2a6c40",
-  "workflow": "74e601b20207b4e6305ecae8970944d52284abaf80f92e640d49e12f4d48c212",
+  "combined": "528dfadbf0ef64bf80d5fcad196fc36dfbf4db863cb5e7752f074e3e09e46578",
+  "workflow": "d60010f8995914bdbfd6ab4fbb24e6d4b1d61fabd28352cf96a752eac12badbb",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -5818,16 +5818,16 @@
     }
   },
   "ci_sources": {
-    ".github/obi60x/evidence.py": "ade3aa9d85b7c8405f46a44d234bd612826a2f77707e5e274978313891b2b699",
+    ".github/obi60x/evidence.py": "70ca5da0dbe037a118b796e9a6b630153833b6969a0c768244edb381c0ec86d4",
     ".github/obi60x/test_evidence.py": "8d674c0ec668207d745aa4e424497397aa4b2240f2b67471c46a77e3b3240482",
-    ".github/obi60x/runner.py": "f72f10caab8ac27cac04ca093422cd0ba6ace8dfa30c5bdc54cd027b8d5eb0da"
+    ".github/obi60x/runner.py": "f5a2d7695fc63f331c5e92c0d388376bbad09d8bfdeb6eaf8f98544516883d9d"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "1dcc22fc89679f8fcd3638aa1ae760dc94e61268330ac1bb08555159127c1e5c"
+    "after": "ac7a49c2e8c39caf5a7afbe5ec408216fca7271d8f61c0ddde69eba37ed05c35"
   },
   "experimental": {
     "reference_image_only": true,

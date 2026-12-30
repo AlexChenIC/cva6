@@ -155,7 +155,11 @@ def inspect_elf(b, case, spec):
     if case in AN:
         labels=spec["_labels"]
         if case=="irq_mtval_zero":
-            need(labels.get("irq_mei_hook")==0x80003038 and instruction(mem,0x80003038)==19,"an_hook")
+            hook=labels.get("irq_mei_hook",0)
+            spec["_progress"]["hook_offset"]=hook-BASE if BASE<=hook<BAD else -1
+            need(labels["main"]==0x80003000
+                 and [p for p in range(0x80003004,0x80003080,4)
+                      if instruction(mem,p-4)==0x3002a073 and instruction(mem,p)==19]==[hook],"an_hook")
         if case=="load_bus_error":
             need(labels.get("load_err_word")==0x80004000 and mem.get(0x80004000)==0x12345678,"an_word")
         need({"main","_exit","_init","trap_entry","handle_trap","__global_pointer$","_end"}<=set(labels) and
@@ -438,6 +442,9 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                     need(response and (ptr,start)==response[:2] and error_at<response[2]<=t,"an_token")
                     prog.err_token=True
                     prog.diag.update(injected_cycle=error_at,response_cycle=response[2],exception_cycle=t)
+                if load_case and ex and prog.faults:
+                    token=getattr(prog,"local_token",None)
+                    need(token and token[:2]==(ptr,start) and token[2]<=t and not d["L"][7],"an_local")
                 prog.commit(t,pc,original,operands[(ptr,start)],pipe,rd,value,ex,cause,csr,post,flush)
             if ex and prog:
                 need(not st and not drop, "al_exception")
@@ -482,6 +489,9 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                 retired.append((pc-BASE)//4)
         else:
             need(not st, "orphan_store")
+        # A local, misaligned LSU exception has no external response.
+        # Save its exact issue identity before a same-edge older trap flush.
+        live=dict(issued) if load_case else {}
         if flush:
             need(not buffers and not values, "flush_load")
             issued.clear()
@@ -502,11 +512,24 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
 
         buf, lsu = d["P_BUF"], d["LSU"]
         wr, wi, wt, rd_en, ri, rt, mask, stale, squashed, ov, oe, ot, data, *dims = buf
+        local_fault=load_case and ov and not rd_en
+        if load_case and (ov or oe or squashed or rd_en):
+            prog.diag.update(lsu_cycle=t,buf_events=[wr,rd_en,mask,stale,squashed,ov,oe,ot,lsu[8]],flush=flush)
+        if local_fault:
+            need(oe and lsu[8]==4 and not wr and not d["L"][7] and ot in live and
+                 live[ot][0]==prog.sym["mis_load"] and live[ot][1]<t and
+                 instruction(words,live[ot][0])==0x0019a383,"an_misaligned")
+            if flush:
+                need(ex and cause==5 and pc==prog.sym["err_load"],"an_cancel")
+                prog.diag["discarded_local"]=t
+            else:
+                need(prog.faults==[(prog.sym["err_load"],5)] and not hasattr(prog,"local_token"),"an_local")
+                prog.local_token=(ot,live[ot][1],t)
         need(dims == [1, 2, 2, 32] and wi < 2 and ri < 2 and mask < 4 and stale < 4
              and all(x in (0, 1) for x in (wr, rd_en, squashed, ov, oe))
              and mask == sum(1 << x for x in buffers) and
              lsu == [ri, (mask >> ri) & 1, (stale >> ri) & 1, rd_en, ov, oe, rt, ot, lsu[8]]
-             and ov == rd_en and oe <= ov and not (squashed and (wr or rd_en or mask)), "buffer")
+             and ov == (1 if local_fault else rd_en) and oe <= ov and not (squashed and (wr or rd_en or mask)), "buffer")
         if wr:
             need(wt in issued and wi not in buffers and issued[wt][1] < t
                  and (decode_op(instruction(words,issued[wt][0]))[0]=="lw" if prog else words[issued[wt][0]] & 127 == 3), "load_issue")

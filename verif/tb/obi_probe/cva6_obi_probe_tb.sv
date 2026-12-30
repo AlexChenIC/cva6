@@ -164,6 +164,7 @@ module cva6_obi_probe_tb
   // AL controls and all other programs must see both stimuli tied low.
   logic an_mei, an_done, an_inject, an_once, an_load_case, an_irq_case;
   string an_case;
+  logic [31:0] an_hook;
   initial begin
     if (!$value$plusargs("n_case=%s", an_case)) an_case = "";
     an_load_case = an_case == "load_bus_error_0";
@@ -255,7 +256,7 @@ module cva6_obi_probe_tb
 `ifdef N_OBI_60X
       if (an_irq_case && !an_done && n_probe.instr.commit_ack[0] &&
           !n_probe.instr.commit_drop[0] &&
-          n_probe.instr.commit_instr_pc[0] == 32'h80003038) begin
+          n_probe.instr.commit_instr_pc[0] == an_hook) begin
         an_mei  <= 1'b1;
         an_done <= 1'b1;
       end
@@ -384,6 +385,13 @@ module cva6_obi_probe_tb
     tohost_addr = PLEN'(tohost_addr_arg);
     for (int i = 0; i < MemWords; i++) mem[i] = 32'h0;
     $readmemh(elf_hex, mem);
+    // Find the hook by its predecessor and exact instruction. The verifier
+    // independently requires this unique site to equal the ELF symbol.
+    an_hook = '0;
+    for (int j = 3073; j < 3104; j++) begin
+      if (mem[j - 1] == 32'h3002a073 && mem[j] == 32'h00000013)
+        an_hook = 32'h80000000 + (j << 2);
+    end
     // Optional passive readback before the first clock, private to this process.
     if ($value$plusargs("n_readback=%s", preload_path)) $writememh(preload_path, mem);
     $display("[obi-probe] memory base 0x%h, %0d words, image %s", MemBase, MemWords, elf_hex);

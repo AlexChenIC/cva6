@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "22919adefb244d0af06ea738b2441e3e508c7d7e"
-PREVIOUS_TREE = "dcf5661bb317e6d5aad31d41d314da66b8c0edac"
+PREVIOUS = "0234acbfdadcf84911a82a8b35697f93a3de5769"
+PREVIOUS_TREE = "243ee548ba6dbfed86cc5e96e6d87c9f4583ed12"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -163,7 +163,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '1dcc22fc89679f8fcd3638aa1ae760dc94e61268330ac1bb08555159127c1e5c')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'ac7a49c2e8c39caf5a7afbe5ec408216fca7271d8f61c0ddde69eba37ed05c35')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -193,7 +193,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_port.sv', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv', 'M\tverif/tb/obi_probe/n_observe.svh'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv'], "delta")
 
 
 def name_status(entries):
@@ -2211,7 +2211,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=19" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=20" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2250,7 +2250,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "6a62adc534e737e4d7fe9233dbba0a1c6d597653", "bender_preimage")
+             "e0014b681d4044ee02328477dafb21e3d0762b20", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2671,7 +2671,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
-an_alias an_byte an_chain an_compare an_count an_csr an_end an_exit an_failure an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_trap an_write an_labels an_stim an_token an_word an_hook
+an_alias an_byte an_chain an_compare an_count an_csr an_end an_exit an_failure an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_trap an_write an_labels an_local an_cancel an_misaligned an_stim an_token an_word an_hook
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
@@ -2756,7 +2756,8 @@ def stop(doc, exc):
     doc["status"]="INCOMPLETE"
     for row in doc["cases"]:
         if row["id"]==name and not row["expectation_met"]:
-            row["reason"]=doc["first_error"]["code"]
+            row["stopped_at"]=dict(stage=name,**fault(exc))
+            row["reason"]=row["stopped_at"]["code"]
             if row["executed"]:
                 row["evidence_status"]="OBSERVED_MISMATCH"
             elif row.get("cook_rc") is not None or row["evidence_status"]=="UNVERIFIED":
@@ -2790,7 +2791,7 @@ def project(doc):
         view={k:v for k,v in row.items() if k in (
             "id","expected","executed","expectation_met","reason","raw_verdict","evidence_status",
             "source_sha","tree","run_id","attempt","sw_rc","cook_rc","driver_rc","cook_status",
-            "selection","run_key","progress","rejected","preprocessed_numbers","software_diagnostic",
+            "selection","run_key","progress","stopped_at","rejected","preprocessed_numbers","software_diagnostic",
             "stop_diagnostic","compiler","observation","launch_pid_verified") or k.endswith("_sha256")}
         if "trace_failure" in row:
             view["trace_failure"] = trace_view(row["trace_failure"])
