@@ -2393,6 +2393,7 @@
         "Iverif/tests/custom/coremark/",
         "fuse-ld=lld",
         "g",
+        "fno-inline",
         "funroll-all-loops",
         "ffunction-sections",
         "fdata-sections",
@@ -2992,7 +2993,7 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
   "combined": "a8882032f81eedd462ff3bde0c4a90a8b87750623000b230694ce08e7bc082f8",
-  "workflow": "6c2dc5807a38561bb92b7289dc55dfb2ca0b03ba975fdd39e8a537552f5eac28",
+  "workflow": "a814526629d6087ec5930abb4052a85894a4c2730af2f8c66e2d9c6ffd4df93b",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -6893,6 +6894,8 @@
           "--options",
           "g",
           "--options",
+          "fno-inline",
+          "--options",
           "funroll-all-loops",
           "--options",
           "ffunction-sections",
@@ -6979,6 +6982,8 @@
           "--options",
           "g",
           "--options",
+          "fno-inline",
+          "--options",
           "funroll-all-loops",
           "--options",
           "ffunction-sections",
@@ -7056,6 +7061,7 @@
           "-Iverif/tests/custom/coremark/",
           "-fuse-ld=lld",
           "-g",
+          "-fno-inline",
           "-funroll-all-loops",
           "-ffunction-sections",
           "-fdata-sections",
@@ -7141,16 +7147,16 @@
     }
   },
   "ci_sources": {
-    ".github/obi60x/evidence.py": "f6bc82be86a3c430ad511d73f2722e002ba7ad9b8cc9c46cbdf7ad80ddc06aa7",
-    ".github/obi60x/test_evidence.py": "d96fe54d207fdc3921a10652a0c4409efdca5face0806177b6cec84f81f5f433",
-    ".github/obi60x/runner.py": "b63e116d99a412fa29c7bc5e492f6980d28196052d8be13474614e5c4d503cdf"
+    ".github/obi60x/evidence.py": "93a38001f2d6c14a1f3c968cdca8dff8c0871a7137ef281bd918335d7c1959bb",
+    ".github/obi60x/test_evidence.py": "191b904d1f58756893e2abdde5f925779258aa6594b3b7654b8a3e5623e89bbf",
+    ".github/obi60x/runner.py": "4bf81b3d0d98120ed5688fd8d6de249b2539d40f196e5df0d67e91a71142f2ce"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "3025cb5fecd17ac49621f6370fa38f9fbeb0a59aec29f36e0a11107d9fe53336"
+    "after": "6954290f7fe0f055c3bb1ce3c75b0df923b7fa55826737ff49e875cc265ba384"
   },
   "experimental": {
     "reference_image_only": true,

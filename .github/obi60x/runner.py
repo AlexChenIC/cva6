@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "9b3d7fb04e563894933a09b519894989b2c1de3f"
-PREVIOUS_TREE = "9a7c1805b42c8fd767efc2bdea33c4f3b5c424b0"
+PREVIOUS = "870b1f8a05ca774a18af57794501a4e8b628316f"
+PREVIOUS_TREE = "702a295041dc93596bfbb4dea9c5bfd218140835"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -177,7 +177,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '3025cb5fecd17ac49621f6370fa38f9fbeb0a59aec29f36e0a11107d9fe53336')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '6954290f7fe0f055c3bb1ce3c75b0df923b7fa55826737ff49e875cc265ba384')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -207,7 +207,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_main.cpp', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv', 'M\tverif/tb/obi_probe/n_observe.svh', 'M\tverif/tb/obi_probe/n_taps.sv'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -837,7 +837,7 @@ def compare_repo(path, body):
 # credentials leave the process. This cannot authorize an identity.
 META_FLAGS = frozenset("""
 ok redirect auth refused absent limited server other location encoding
-retry_hint exhausted
+retry_hint exhausted reset_unavailable reset_le5 reset_le15 reset_le30 reset_le60 reset_later
 """.split())
 
 
@@ -845,6 +845,7 @@ def metadata_view(x):
     if (type(x) is not dict or set(x) != META_FLAGS or
             not all(type(k) is str and type(v) is int and v in (0, 1)
                     for k, v in x.items()) or
+            sum(x[k] for k in x if k.startswith("reset_"))!=1 or
             sum(x[k] for k in ("ok", "redirect", "auth", "refused", "absent",
                                "limited", "server", "other")) != 1):
         return {"incomplete": 1}
@@ -861,7 +862,19 @@ def metadata_failure(res):
     flags["encoding"] = int(res.getheader("Content-Encoding") not in (None, "identity"))
     flags["retry_hint"] = int(res.getheader("Retry-After") is not None)
     flags["exhausted"] = int(res.getheader("X-RateLimit-Remaining") == "0")
+    flags[reset_bucket(res)]=1
     return metadata_view(flags)
+
+
+def reset_bucket(res):
+    import time
+    val=res.getheader("X-RateLimit-Reset")
+    if type(val) is str and re.fullmatch(r"[1-9][0-9]{9}",val):
+        dt=int(val)-int(time.time())
+        if dt>0:
+            return next((k for secs,k in ((300,"reset_le5"),(900,"reset_le15"),
+                        (1800,"reset_le30"),(3600,"reset_le60")) if dt<=secs),"reset_later")
+    return "reset_unavailable"
 
 
 def repository_identity(path,number,deadline,doc):
@@ -1803,6 +1816,11 @@ def compiler_line(line):
 
 
 def link_command(args, spec, base):
+    gc=spec["key"]=="coremark_0"
+    need(args.count("-gc-sections")==int(gc) and
+         ("-Wl,-gc-sections" in spec["driver"])==gc,"link_input")
+    if gc:
+        args=[a for a in args if a!="-gc-sections"]
     outfile = spec["elf"].replace("<ROOT>", str(base))
     units=spec.get("units")
     if units:
@@ -2301,7 +2319,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=22" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=23" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2340,7 +2358,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "c29a777e6060fddb685641e53dfbabb72f1e2f46", "bender_preimage")
+             "ca2418ebef937a2fe57a7ff299fa3d2ee82c83dc", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2917,7 +2935,7 @@ def project(doc):
 
 def publish(doc, out, summary):
     result=project(doc)
-    payload=json.dumps(result,sort_keys=True,allow_nan=False,indent=2).encode()+b"\n"
+    payload=json.dumps(result,sort_keys=True,allow_nan=False,separators=(",",":")).encode()+b"\n"
     need(len(payload)<480<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
     lines=["### cv32a60x · AN · "+doc["status"], "",
            "Commit \x60"+(doc["source_sha"] or "unconfirmed")+"\x60. Experimental controls and LLVM 18 engineering cases.",

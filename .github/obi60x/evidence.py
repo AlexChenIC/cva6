@@ -1410,7 +1410,7 @@ def bench(case,spec,image,run,log,bus,cook,status):
     queue=[deque() for _ in range(3)]
     progress=spec["_progress"]
     seen_fetch=set()
-    recent=deque(maxlen=32)
+    recent=deque()
     retired=host=0
     stores={}
     ticks=[]
@@ -1429,6 +1429,7 @@ def bench(case,spec,image,run,log,bus,cook,status):
             need(w and (w&3!=3 or ((pc+2)&~3) in seen_fetch),"bm_pc")
             retired+=1
             if (w&3==3 and w&127==35) or (w&3!=3 and (w>>13==6 and w&3 in (0,2) or w>>13==4 and not w&3 and w>>10&7 in (2,3))):
+                need(len(recent)<32,"bm_store")
                 recent.append(pc)
             if pc in labels:
                 name=labels[pc]
@@ -1485,7 +1486,10 @@ def bench(case,spec,image,run,log,bus,cook,status):
         t+=1
         if not t%1024:
             progress.update(cycles=t,retired=retired,markers=len(ticks))
-    progress.update(cycles=t,retired=retired,markers=len(ticks))
+    progress.update(cycles=t,retired=retired,markers=len(ticks),
+                    start_hits=hits["GLOBAL_PATTERN_start"],end_hits=hits["GLOBAL_PATTERN_end"],
+                    counters=[hits[v] for v in ("main","tohost_exit","setStats","Proc_1","Proc_5","Proc_8",
+                                                    "core_bench_list","core_bench_matrix","core_bench_state")])
     need([int(v,16) for v in row[1:]]==[run["pid"],t+10,t,1,1,0,0,0] and not stream.read(1)
          and all(line.startswith(b"*** ") for line in logstream),"bm_stop")
     need(host and not recent and mem[HOST]==1 and not queue[1] and not queue[2] and
@@ -1497,13 +1501,15 @@ def bench(case,spec,image,run,log,bus,cook,status):
         need(all(window[k]==50 for k in ("Proc_5","Proc_1","Proc_8")),"bm_count")
         wanted={"Int_Glob":(5,4,0),"Bool_Glob":(1,4,0),"Ch_1_Glob":(65,1,0),
                 "Ch_2_Glob":(66,1,0),"Arr_1_Glob":(7,4,32),"Arr_2_Glob":(60,4,4*(8*50+7))}
-        need(all(check(sym[k]+off,val,n) for k,(val,n,off) in wanted.items()),"bm_state")
+        progress["state_mask"]=sum(1<<j for j,(k,(v,n,off)) in enumerate(wanted.items()) if check(sym[k]+off,v,n))
+        need(progress["state_mask"]==63,"bm_state")
         signature={k:v[0] for k,v in wanted.items()}
     else:
         need(window["core_bench_list"]==2 and window["core_bench_matrix"] and window["core_bench_state"],"bm_count")
         # RV32 core_results.crc at +56. Known 2K performance profile, ID 3.
         vals=[0xe714,0x1fd7,0x8e3a]
         bases=[a-58 for a in stores if not a%2 and all(check(a+2*i,v,2) for i,v in enumerate(vals))]
+        progress.update(crc_matches=len(bases),crc_fields=[int(any(check(a,x,2) for a in stores if not a%2)) for x in vals])
         need(len(bases)==1,"bm_crc")
         addr=bases[0]
         need(addr%4==0 and all(mem.get(addr+off)==v for off,v in [(0,0),(24,666),(28,1),(32,7)])

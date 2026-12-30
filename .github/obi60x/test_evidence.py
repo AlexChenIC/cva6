@@ -81,6 +81,8 @@ def trace_fixture(case, contract, mutation="ok"):
         records[122].append((212+j,'openat(AT_FDCWD, "'+v+'", O_RDWR|O_CREAT, 0600) = 4'))
     link="/usr/lib/llvm-18/bin/ld.lld"
     link_args=[link,"-m","elf32lriscv","-X","-T"+ab.LINK,"-o",contract["elf"].replace("<ROOT>",str(root)),*objects]
+    if case=="coremark":
+        link_args.append("-gc-sections")
     add(123,122,230,252,[invocation(link,link_args),'openat(AT_FDCWD, "'+obj+'", O_RDONLY) = 5'])
     for j,v in enumerate(objects[1:]):
         records[123].append((234+j,'openat(AT_FDCWD, "'+v+'", O_RDONLY) = 5'))
@@ -245,6 +247,24 @@ def main():
         stall[k]=hello[k] if k=="capture_sha256" else "f"*64
         trial("stall_"+k,lambda:ab.batch(doc),"an_pair")
         stall[k]=old
+    class Quota:
+        status=403
+        def __init__(self,val):
+            self.val=val
+        def getheader(self,k):
+            return {"X-RateLimit-Remaining":"0","X-RateLimit-Reset":self.val}.get(k)
+    import time
+    for seconds,label in [(240,"le5"),(500,"le15"),(901+10,"le30"),(2500,"le60"),(7200,"later")]:
+        z=ab.metadata_failure(Quota(str(int(time.time())+seconds)))
+        assert z["refused"]==z["exhausted"]==z["reset_"+label]==1 and not z["ok"]
+        trial("quota_"+label,lambda:ev.need(ab.metadata_view(z)==z,"quota"))
+    for j,value in enumerate(("never",None,"000",True,"9999999999999999")):
+        x=ab.metadata_failure(Quota(value))
+        trial("no_reset_"+str(j),lambda:ev.need(x["reset_unavailable"]==1 and value not in (str(x),),"quota"))
+    checklink=lock["host_contract"]["commands"]["coremark"]
+    trial("omit_gc",lambda:ab.link_command(["ld"],checklink,Path("/tmp/fixture")),"link_input")
+    trial("dup_gc",lambda:ab.link_command(["ld","-gc-sections","-gc-sections"],checklink,Path("/tmp/fixture")),"link_input")
+    trial("foreign_gc",lambda:ab.link_command(["ld","-gc-sections"],lock["host_contract"]["commands"]["ADD"],Path("/tmp/fixture")),"link_input")
     trial("same",lambda:ab.batch(doc))
     for k in ("tree","source_sha","model_sha256","run_id","attempt"):
         other=copy.deepcopy(doc)
