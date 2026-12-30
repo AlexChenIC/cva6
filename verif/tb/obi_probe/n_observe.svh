@@ -10,6 +10,8 @@
     $bits(Q.a), Q.a, $bits(R.r), R.r);
 
   always @(posedge clk_i) if (rst_ni) begin
+    $display("N1 %s STIM %h %h %h %h %h %h %h", n_token, cycle_q,
+             an_load_case, an_irq_case, an_inject, an_once, an_mei, an_done);
     `N_PORT("F", noc_req.obi_fetch_req, noc_resp.obi_fetch_rsp)
     `N_PORT("L", noc_req.obi_load_req, noc_resp.obi_load_rsp)
     `N_PORT("S", noc_req.obi_store_req, noc_resp.obi_store_rsp)

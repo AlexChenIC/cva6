@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "ccf7d9d89d9d42260760eed3c8a6f5f49464bbe9"
-PREVIOUS_TREE = "f0e661074cc34fc6c01103a8f691643e37966569"
+PREVIOUS = "22919adefb244d0af06ea738b2441e3e508c7d7e"
+PREVIOUS_TREE = "dcf5661bb317e6d5aad31d41d314da66b8c0edac"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -163,7 +163,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '62108bfabcbf8aa63f624fba8f2e32049980d5e99e32857c906b6fc5293ed631')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '1dcc22fc89679f8fcd3638aa1ae760dc94e61268330ac1bb08555159127c1e5c')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -193,7 +193,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_port.sv', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv', 'M\tverif/tb/obi_probe/n_observe.svh'], "delta")
 
 
 def name_status(entries):
@@ -1285,7 +1285,8 @@ def check_projection(root, base, lock, post):
                 need(files[n] == h, "patched_path")
         for d, h in lock["witness"].items():
             need(digest(raw(root, base/d/".gitignore")) == h, "witness")
-        need(ev.table({**files, **lock["probe"]}) == lock["combined"], "candidate")
+        need(ev.table({**files, **lock["al_probe"]})==lock["al_combined"] and
+             ev.table({"@after":ev.table(files),**lock["probe"]})==lock["combined"],"candidate")
 
 
 SW_SYS = "trace=execve,execveat,exit_group,clone,clone3,fork,vfork,wait4,write,writev,openat,chdir,fchdir"
@@ -1316,7 +1317,7 @@ class ObjectCapture:
                 need(wd>=0 and not mask & 0xC000 and pos+size<=len(packet), "object_watch")
                 name = packet[pos:pos+size].split(b"\0",1)[0].decode("ascii")
                 pos += size
-                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw)-[a-zA-Z0-9_]+\.o", name):
+                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw|alu_chain_test|false_4k_alias|irq_mtval_zero|load_bus_error|mbe_ro_zero|mcause_warl|minstret-write-rv32|mstatus_wpri|ras_empty_younger_pred)-[a-zA-Z0-9_]+\.o", name):
                     continue
                 need(len(self.fds)<12, "object_watch")
                 path = self.root/name
@@ -1360,7 +1361,7 @@ class ObjectCapture:
             os.close(fd)
 
 
-def object_evidence(body, orig=False):
+def object_evidence(body, orig=False, custom=False):
     need(52<=len(body)<=1<<20 and body[:7]==b"\x7fELF\x01\x01\x01" and
          struct.unpack_from("<HHI",body,16)==(1,243,1), "object_abi")
     sh, flags = struct.unpack_from("<II",body,32)
@@ -1376,7 +1377,10 @@ def object_evidence(body, orig=False):
         if not sec and info>>4:
             strings=sections[syms[0][6]]
             at=strings[4]+struct.unpack_from("<I",body,pos)[0]
-            need(orig and info>>4==2 and body[at:body.find(b"\0",at)] in ev.WEAK,"undefined")
+            name=body[at:body.find(b"\0",at)]
+            # Only the locked target linker script defines these CRT addresses.
+            need(orig and ((not custom and info>>4==2 and name in ev.WEAK) or
+                           (custom and info>>4==1 and name in (b"__global_pointer$", b"_end"))),"undefined")
     return digest(body)
 
 
@@ -1689,7 +1693,7 @@ def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
     need(set(objects)=={obj}, "object_missing")
     if "input_set" in expected:
         report["input_set_sha256"]=check_opens(events,by_exec,expected,base)
-    obj_hash = object_evidence(objects[obj],"input_set" in expected)
+    obj_hash = object_evidence(objects[obj],"input_set" in expected,expected["key"] in {k+"_0" for k in ev.AN})
     puts, reads = [], []
     for pid, rows in events.items():
         for line in rows:
@@ -2207,7 +2211,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=18" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=19" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2246,7 +2250,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "fc022b4ad860d6a598220b06d1a5af754996fdaa", "bender_preimage")
+             "6a62adc534e737e4d7fe9233dbba0a1c6d597653", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2667,7 +2671,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
-an_alias an_byte an_compare an_count an_csr an_end an_exit an_failure an_gate an_header an_link an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_write an_labels
+an_alias an_byte an_chain an_compare an_count an_csr an_end an_exit an_failure an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_trap an_write an_labels an_stim an_token an_word an_hook
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot

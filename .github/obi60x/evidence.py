@@ -20,7 +20,7 @@ COMP = "verilator-obi-probe-comp"
 SIM = "verilator-obi-probe-run"
 PORTS = "FLSAPZ"
 WIDTH = dict.fromkeys(PORTS, 17)
-WIDTH.update(P_MEM=15, P_SRC=6, SIDE=12, FULL=5, COM=14, ISSUE=16, PIPE=10,
+WIDTH.update(STIM=7,P_MEM=15, P_SRC=6, SIDE=12, FULL=5, COM=14, ISSUE=16, PIPE=10,
              FRONT=11, LSU=10, P_BUF=18, P_OPERAND=10, R_FETCH=7, R_ISSUE=11, R_SLOT=5)
 IDS = ("C1", "C2", "C3b", "C3")
 
@@ -139,9 +139,12 @@ def inspect_elf(b, case, spec):
             need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
                  (name==b"tdat" or sections[sec][2]&4) and name.decode() not in spec["_labels"], "al_labels")
             spec["_labels"][name.decode()]=value
-        if case in AN and re.fullmatch(rb"main|_init|_exit|exit|trap_entry|handle_trap|fail[0-9_a-z]*|page_a|page_b|scratch|ret[123]_site",name):
+        if case in AN and name in (b"__global_pointer$",b"_end"):
+            need(BASE<value<BAD and sec>0 and name.decode() not in spec["_labels"],"an_labels")
+            spec["_labels"][name.decode()]=value
+        if case in AN and re.fullmatch(rb"main|_init|_exit|exit|trap_entry|handle_trap|fail[0-9_a-z]*|page_a|page_b|scratch|ret[123]_site|trap_handler|irq_mei_hook|irq_count|seen_cause|seen_mtval|err_load|mis_load|trap_count|load_err_word",name):
             need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
-                 (name in (b"page_a",b"page_b",b"scratch") or sections[sec][2]&4) and name.decode() not in spec["_labels"],"an_labels")
+                 (name in (b"page_a",b"page_b",b"scratch",b"irq_count",b"seen_cause",b"seen_mtval",b"trap_count",b"load_err_word") or sections[sec][2]&4) and name.decode() not in spec["_labels"],"an_labels")
             spec["_labels"][name.decode()]=value
         if name in (b"_start", b"tohost"):
             need(name not in syms and 0 < sec < sn, "symbol_duplicate")
@@ -151,7 +154,11 @@ def inspect_elf(b, case, spec):
     need(syms == {b"_start": BASE, b"tohost": HOST} and mem[HOST] == mem[HOST+4] == 0, "symbols")
     if case in AN:
         labels=spec["_labels"]
-        need({"main","_exit","_init","trap_entry","handle_trap"}<=set(labels) and
+        if case=="irq_mtval_zero":
+            need(labels.get("irq_mei_hook")==0x80003038 and instruction(mem,0x80003038)==19,"an_hook")
+        if case=="load_bus_error":
+            need(labels.get("load_err_word")==0x80004000 and mem.get(0x80004000)==0x12345678,"an_word")
+        need({"main","_exit","_init","trap_entry","handle_trap","__global_pointer$","_end"}<=set(labels) and
              BASE<labels["_init"]<labels["_exit"]<HOST<labels["main"],"an_labels")
     elif case in FIVE:
         program_symbols(spec,spec["_labels"])
@@ -377,6 +384,11 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
         need(next(buslog, "").split() == line.split(), "bus_log")
 
     for t, d, post, close in samples:
+        load_case=case=="load_bus_error"
+        irq_case=case=="irq_mtval_zero"
+        injected=int(load_case and error_at is None and d["L"][:5]==[1,1,0x80004000,0,15])
+        need(d["STIM"]==[int(load_case),int(irq_case),injected,int(load_case and error_at is not None),
+                         int(irq_case and prog.irq),int(irq_case and prog.irq_on is not None)],"an_stim")
         com, pipe, front = d["COM"], d["PIPE"], d["FRONT"]
         ptr, valid, ack, drop, pc, op, rd, value, ex, cause, *csr = com
         dv, ia, flush, kill, ipc, tid, st, stid, tw, depth = d["R_ISSUE"]
@@ -422,6 +434,10 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
             need(not drop and not (ack and ex), "retire")
             if prog:
                 need(valid or ex, "retire")
+                if load_case and ex and not prog.faults:
+                    need(response and (ptr,start)==response[:2] and error_at<response[2]<=t,"an_token")
+                    prog.err_token=True
+                    prog.diag.update(injected_cycle=error_at,response_cycle=response[2],exception_cycle=t)
                 prog.commit(t,pc,original,operands[(ptr,start)],pipe,rd,value,ex,cause,csr,post,flush)
             if ex and prog:
                 need(not st and not drop, "al_exception")
@@ -536,7 +552,11 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                     load_pc = issued[ident[0]][0]
                     byte=case=="mbe_ro_zero" and instruction(words,load_pc)&0x707f==0x4003
                     need(be==(1 if byte else 15),"load_id")
-                    if bad:
+                    if injected:
+                        need(load_pc==prog.sym["err_load"] and word==0x12345678 and not bad,"an_word")
+                        error_at=t
+                        bad=1
+                    elif bad:
                         need(load_pc == BASE+4 and ident[1] < t and fault_pc is None, "fault_issue")
                         error_at = t
                         fault_pc = load_pc
@@ -1009,7 +1029,7 @@ class Program:
                     control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
                     path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)
 
-AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred")
+AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred","load_bus_error","irq_mtval_zero")
 ORIGINALS = FIVE + AN
 
 def an_decode(w):
@@ -1067,12 +1087,35 @@ class Directed:
         self.reg=[0]*32
         self.hist=Counter()
         self.body=False
+        self.faults,self.returns=[],[]
+        self.irq_on=self.irq_off=None
+        self.irq=self.err_token=False
         self.events,self.cmp,self.cs,self.rd,self.wr=[],[],[],[],[]
         self.diag.update(retirements=0,comparisons=0)
 
     def commit(self,t,pc,w,args,pipe,rd,val,ex,cause,csr,post,flush):
         s=self.sym
-        need(not ex and pc==self.pc and w==instruction(self.words,pc),"an_path")
+        need(pc==self.pc and w==instruction(self.words,pc),"an_path")
+        if ex:
+            if self.key=="load_bus_error":
+                need((not self.faults and pc==s["err_load"] and cause==5 and self.err_token) or
+                     (len(self.faults)==1 and pc==s["mis_load"] and cause==4),"an_chain")
+                self.resume=pc+4
+            else:
+                need(self.key=="irq_mtval_zero" and self.irq and not self.faults
+                     and pc>s["irq_mei_hook"] and cause==0x8000000b,"an_irq")
+                self.resume=pc
+                self.irq=False
+                self.irq_off=t
+            self.faults.append((pc,cause))
+            self.diag.update(faults=len(self.faults),last_cause=cause)
+            need(flush and post[:2]==[pc,cause] and csr[2]==s["trap_handler"],"an_trap")
+            self.pc=s["trap_handler"]
+            return
+        if self.key=="irq_mtval_zero" and pc==s["irq_mei_hook"]:
+            need(w==19 and self.irq_on is None,"an_hook")
+            self.irq_on=t
+            self.irq=True
         need(pc not in (s.get("trap_entry"),s.get("handle_trap")) and
              not any(pc==v for k,v in s.items() if k.startswith("fail")),"an_failure")
         self.hist[pc]+=1
@@ -1100,6 +1143,10 @@ class Directed:
         elif op in ("jal","jalr"):
             nxt=pc+k if op=="jal" else (x+k)&0xfffffffe
             need(not d or pipe[2:5]==[1,d,seq],"an_link")
+        elif w==0x30200073:
+            need(len(self.faults)==len(self.returns)+1 and csr[0]==self.resume and flush,"an_mret")
+            self.returns.append(self.resume)
+            nxt=self.resume
         elif op=="system" and self.body:
             need((w>>12)&7 in (1,2) and (not d or pipe[2:5]==[1,d,val]),"an_system")
             self.cs.append([k,x,val if d else None])
@@ -1118,9 +1165,14 @@ class Directed:
              and stores==self.wr and stores[-1][:3]==(HOST,15,1) and
              s["_exit"]<=stores[-1][3]<s["_exit"]+24,"an_end")
         hit=[self.hist[s.get("ret%d_site"%i)] for i in (1,2,3)]
-        an_marks(self.key,self.cmp,self.cs,hit)
+        if self.key in ("load_bus_error","irq_mtval_zero"):
+            exc_marks(self.key,s,self,loads,stores)
+        else:
+            an_marks(self.key,self.cmp,self.cs,hit)
         m=[x[:3] for x in stores[:-1]]
-        if self.key=="false_4k_alias":
+        if self.key in ("load_bus_error","irq_mtval_zero"):
+            need(self.hist[s["trap_handler"]]==len(self.faults)>0,"an_handler")
+        elif self.key=="false_4k_alias":
             a,b=s["page_a"],s["page_b"]
             need(b-a==4096 and not a%4096 and m==[(b+24,15,0x13579bdf),(a+24,15,0x55667788)]
                  and len(loads)==1 and loads==self.rd and loads[0][:2]==(b+24,0x13579bdf),"an_alias")
@@ -1134,6 +1186,31 @@ class Directed:
                  [i[0] for i in m]==[i[0] for i in loads],"an_stack")
         else:
             need(not self.rd and not loads and not m,"an_side_effect")
-        return dict(passed_body=True,retired=len(self.events),main_pc=s["main"],exit_pc=s["_exit"],
+        return dict(passed_body=True,exceptions=self.faults,mret_targets=self.returns,mei=[self.irq_on,self.irq_off],
+                    load_error=self.err_token,retired=len(self.events),main_pc=s["main"],exit_pc=s["_exit"],
                     comparison_count=len(self.cmp),body_csr=self.cs,return_sites=hit,
                     comparisons_digest=digest(str(self.cmp).encode()),execution_digest=digest(str(self.events).encode()))
+def exc_marks(key,s,prog,loads,stores):
+    def ops(rows):
+        return [r[:2] for r in rows]
+    def data(rows):
+        return [(a,v) for a,b,v,pc in rows if b==15]
+    faults=prog.faults
+    if key=="load_bus_error":
+        expect=[(s["err_load"],5),(s["mis_load"],4)]
+        need(faults==expect and prog.returns==[p+4 for p,c in expect] and prog.err_token,"an_chain")
+        base=s["trap_count"]
+        values=[2,5,s["err_load"],4,s["mis_load"]]
+        need(loads[0]==(s["load_err_word"],0,s["err_load"]) and
+             prog.rd==loads[1:] and ops(prog.rd)==[(base,0),(base,1)]+[(base+4*j,v) for j,v in enumerate(values)],"an_handler")
+        need(data(stores[:-1])==[(base+4,5),(base+8,expect[0][0]),(base,1),
+                                (base+12,4),(base+16,expect[1][0]),(base,2)],"an_log")
+        need(prog.cmp==[["bne",v,v,False] for v in values],"an_compare")
+    else:
+        need(len(faults)==1 and faults[0][1]==0x8000000b and prog.returns==[faults[0][0]]
+             and prog.hist[s["irq_mei_hook"]]==1 and prog.irq_on<prog.irq_off and not prog.irq,"an_irq")
+        cnt,cause,v=s["irq_count"],s["seen_cause"],s["seen_mtval"]
+        need(data(stores[:-1])==[(cnt,0),(cause,0x8000000b),(v,0),(cnt,1)] and prog.rd==loads
+             and ops(loads)[-4:]==[(cnt,1),(cause,0x8000000b),(v,0),(v+4,0)],"an_handler")
+        need(prog.cmp[-4:]==[["bne",a,a,False] for a in [1,0x8000000b,0,0]]
+             and [0x343,0x5a5a5a5a,None] in prog.cs and [0x343,0,0] in prog.cs,"an_mtval")

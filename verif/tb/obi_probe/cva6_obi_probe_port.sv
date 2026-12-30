@@ -39,6 +39,7 @@ module cva6_obi_probe_port #(
     input  logic                 clk_i,
     input  logic                 rst_ni,
     input  logic [31:0]          cycle_i,
+    input  logic                 inject_error_i,
     input  req_t                 req_i,
     output rsp_t                 rsp_o,
     // Address phase accepted this cycle, and what it asks
@@ -128,9 +129,9 @@ module cva6_obi_probe_port #(
       held_q <= '0;
     end else begin
       if (acc_o) begin
-        queue_q[wr_ptr_q].rdata <= (req_i.a.we || !supported) ? 32'h0 : rdata_i;
+        queue_q[wr_ptr_q].rdata <= (req_i.a.we || !supported || inject_error_i) ? 32'h0 : rdata_i;
         queue_q[wr_ptr_q].rid <= req_i.a.aid;
-        queue_q[wr_ptr_q].err <= !supported;
+        queue_q[wr_ptr_q].err <= !supported || inject_error_i;
         wr_ptr_q <= (wr_ptr_q == PtrWidth'(Depth - 1)) ? '0 : wr_ptr_q + 1'b1;
       end
       if (resp_hs_o) begin

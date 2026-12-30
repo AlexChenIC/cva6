@@ -2100,6 +2100,58 @@
       },
       "limit": 12000,
       "defines": []
+    },
+    "load_bus_error": {
+      "key": "load_bus_error_0",
+      "selector": "load_bus_error",
+      "iteration": 0,
+      "source": "verif/tests/custom/lsu/load_bus_error.S",
+      "an": true,
+      "adapter": "4bf0afe14a520d5215e33274c00ea9fffd079658ed0c60d8fab0a51c10bcf35a",
+      "input_set": [
+        "verif/tests/custom/lsu/load_bus_error.S",
+        "verif/tests/custom/common/crt.S",
+        "verif/tests/custom/env/encoding.h",
+        "build/an-crt.h"
+      ],
+      "terminal": {
+        "driver_rc": 0,
+        "cook_rc": 0,
+        "cook_status": "pass",
+        "done": 1,
+        "raw": 1,
+        "tb_errors": 0,
+        "tohost_stores": 1,
+        "finish": 0
+      },
+      "limit": 12000,
+      "defines": []
+    },
+    "irq_mtval_zero": {
+      "key": "irq_mtval_zero_0",
+      "selector": "irq_mtval_zero",
+      "iteration": 0,
+      "source": "verif/tests/custom/interrupt/irq_mtval_zero.S",
+      "an": true,
+      "adapter": "4bf0afe14a520d5215e33274c00ea9fffd079658ed0c60d8fab0a51c10bcf35a",
+      "input_set": [
+        "verif/tests/custom/interrupt/irq_mtval_zero.S",
+        "verif/tests/custom/common/crt.S",
+        "verif/tests/custom/env/encoding.h",
+        "build/an-crt.h"
+      ],
+      "terminal": {
+        "driver_rc": 0,
+        "cook_rc": 0,
+        "cook_status": "pass",
+        "done": 1,
+        "raw": 1,
+        "tb_errors": 0,
+        "tohost_stores": 1,
+        "finish": 0
+      },
+      "limit": 12000,
+      "defines": []
     }
   },
   "software_sources": {
@@ -2117,7 +2169,9 @@
     "verif/tests/custom/be/mbe_ro_zero.S": "bd8df2f02cd3a58969f67e2c11d12a5cd5d5f7622edb5b5594338f0641bc291b",
     "verif/tests/custom/CSR/mstatus_wpri.S": "b77d2193a07a734396751ab925ec3fb15ff8d8af563934abd1d5b92be4c73208",
     "verif/tests/custom/CSR/minstret-write-rv32.S": "b872594d1d8f16e6c5dd2d40cec05b9bad0a0c3e7bad7c3127109badd4cbd1dd",
-    "verif/tests/custom/frontend/ras_empty_younger_pred.S": "aa5d3e4c3a3e424f4b17ee642dc4d5afe3edc9f431e84fd4d9954572136fe9e4"
+    "verif/tests/custom/frontend/ras_empty_younger_pred.S": "aa5d3e4c3a3e424f4b17ee642dc4d5afe3edc9f431e84fd4d9954572136fe9e4",
+    "verif/tests/custom/lsu/load_bus_error.S": "e34e989ffecd9bf66ea696ac4b684bebbdc3af68da403464cc9df787186a587e",
+    "verif/tests/custom/interrupt/irq_mtval_zero.S": "d54b0474f9a3bee364fe2316c1ae01dcf99812f30b33b287126adef5777da779"
   },
   "patches": [
     [
@@ -2612,16 +2666,16 @@
     "flows/recipes/verilator_obi_probe.py": "46f0136ea607b8e0f89c9cdbff9095fe58f9387cc529341ed437b39cc2433029",
     "verif/tb/obi_probe/Flist.obi_probe": "554d8aa6c812590666ec82b70f76462901a8734d92fe05a285b5c68e11f8c169",
     "verif/tb/obi_probe/cva6_obi_probe_main.cpp": "b2e464e920ad657a6489874c37d5600feb84aa3721b3cae1ab614f0776649c79",
-    "verif/tb/obi_probe/cva6_obi_probe_port.sv": "cce848439c4aa4f51690a197c68d029b86b12299e40dfe4d4b35a0031200ab43",
-    "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "32cbee00cc1d7ffd5f11d23aed820a7811f3e2dbad60c26faa479605e28ae512",
-    "verif/tb/obi_probe/n_observe.svh": "f6d6c5fa8ef17d196979c532b3ee3122019a2131b595e58346231c6e150fa00d",
+    "verif/tb/obi_probe/cva6_obi_probe_port.sv": "bf1c2c108aa736aba5d3e5a349028a4ff9620c13a65c5bd0129f481bb9baa48a",
+    "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "f998e62699290b3ddb2e33a1899eda81eceab8687c64f292767e7a208ff30d50",
+    "verif/tb/obi_probe/n_observe.svh": "15ed038db4422c5d24f53b7d1c0dffba4906fc78e71d0477c94d6fcb938bd68a",
     "verif/tb/obi_probe/n_taps.sv": "6afd5cf5ed67af7c6c7ddd42f477a8bdc44ed765987186613d6321c20b28b267",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S": "3c30feaa15c12f90ba991b7bb28d161d26716986c9851d0bddb9f6d5f8328975",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b",
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
-  "combined": "83f110322ecebc87f6a46fadfa815d2ea225b77907059faad4de8147c915642c",
-  "workflow": "5ed49a2becb37f4bd717eed24b7bbd798fda5360d74bdba2aa2d4e133b531dee",
+  "combined": "0ac88cf5ac6303b62ef2c3bce7b96f16193431397c8e2523d530cb784e2a6c40",
+  "workflow": "74e601b20207b4e6305ecae8970944d52284abaf80f92e640d49e12f4d48c212",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -5426,20 +5480,354 @@
           "verif/tests/custom/env/encoding.h",
           "build/an-crt.h"
         ]
+      },
+      "load_bus_error": {
+        "key": "load_bus_error_0",
+        "source": "verif/tests/custom/lsu/load_bus_error.S",
+        "source_sha256": "e34e989ffecd9bf66ea696ac4b684bebbdc3af68da403464cc9df787186a587e",
+        "defines": [],
+        "elf": "<ROOT>/build/cv32a60x/compile/load_bus_error_0/load_bus_error_0.elf",
+        "terminal": {
+          "driver_rc": 0,
+          "cook_rc": 0,
+          "cook_status": "pass",
+          "done": 1,
+          "raw": 1,
+          "tb_errors": 0,
+          "tohost_stores": 1,
+          "finish": 0
+        },
+        "limit": 12000,
+        "trace": [
+          "/usr/bin/strace",
+          "-ff",
+          "-ttt",
+          "-s",
+          "16384",
+          "-o",
+          "<PRIVATE>/compiler-load_bus_error",
+          "-e",
+          "trace=execve,execveat,exit_group,clone,clone3,fork,vfork,wait4,write,writev,openat,chdir,fchdir",
+          "--",
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "static",
+          "--options",
+          "mcmodel=medany",
+          "--options",
+          "fvisibility=hidden",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "Iverif/tests/custom/env",
+          "--options",
+          "Iverif/tests/custom/common",
+          "--options",
+          "includebuild/an-crt.h",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "load_bus_error_0",
+          "verif/tests/custom/lsu/load_bus_error.S"
+        ],
+        "cook": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "static",
+          "--options",
+          "mcmodel=medany",
+          "--options",
+          "fvisibility=hidden",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "Iverif/tests/custom/env",
+          "--options",
+          "Iverif/tests/custom/common",
+          "--options",
+          "includebuild/an-crt.h",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "load_bus_error_0",
+          "verif/tests/custom/lsu/load_bus_error.S"
+        ],
+        "version": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--version"
+        ],
+        "query": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--target=riscv32-unknown-elf",
+          "-march=rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "-mabi=ilp32",
+          "--rtlib=compiler-rt",
+          "-print-libgcc-file-name"
+        ],
+        "driver": [
+          "/usr/lib/llvm-18/bin/clang",
+          "verif/tests/custom/lsu/load_bus_error.S",
+          "-Tconfig/target/cv32a60x/link.ld",
+          "-static",
+          "-mcmodel=medany",
+          "-fvisibility=hidden",
+          "-nostdlib",
+          "-nostartfiles",
+          "-Iverif/tests/custom/env",
+          "-Iverif/tests/custom/common",
+          "-includebuild/an-crt.h",
+          "-fuse-ld=lld",
+          "-march=rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "-mabi=ilp32",
+          "-o",
+          "<ROOT>/build/cv32a60x/compile/load_bus_error_0/load_bus_error_0.elf",
+          "--target=riscv32-unknown-elf"
+        ],
+        "objdump": [
+          "/usr/lib/llvm-18/bin/llvm-objdump",
+          "-D",
+          "<ROOT>/build/cv32a60x/compile/load_bus_error_0/load_bus_error_0.elf"
+        ],
+        "size": [
+          "size",
+          "-A",
+          "<ROOT>/build/cv32a60x/compile/load_bus_error_0/load_bus_error_0.elf"
+        ],
+        "nm": [
+          "/usr/lib/llvm-18/bin/llvm-nm",
+          "<ROOT>/build/cv32a60x/compile/load_bus_error_0/load_bus_error_0.elf"
+        ],
+        "run": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "verilator-obi-probe-run",
+          "-t",
+          "cv32a60x",
+          "-n",
+          "load_bus_error_0",
+          "--max-cycles",
+          "12000",
+          "--sim-timeout",
+          "65"
+        ],
+        "input_set": [
+          "verif/tests/custom/lsu/load_bus_error.S",
+          "verif/tests/custom/common/crt.S",
+          "verif/tests/custom/env/encoding.h",
+          "build/an-crt.h"
+        ]
+      },
+      "irq_mtval_zero": {
+        "key": "irq_mtval_zero_0",
+        "source": "verif/tests/custom/interrupt/irq_mtval_zero.S",
+        "source_sha256": "d54b0474f9a3bee364fe2316c1ae01dcf99812f30b33b287126adef5777da779",
+        "defines": [],
+        "elf": "<ROOT>/build/cv32a60x/compile/irq_mtval_zero_0/irq_mtval_zero_0.elf",
+        "terminal": {
+          "driver_rc": 0,
+          "cook_rc": 0,
+          "cook_status": "pass",
+          "done": 1,
+          "raw": 1,
+          "tb_errors": 0,
+          "tohost_stores": 1,
+          "finish": 0
+        },
+        "limit": 12000,
+        "trace": [
+          "/usr/bin/strace",
+          "-ff",
+          "-ttt",
+          "-s",
+          "16384",
+          "-o",
+          "<PRIVATE>/compiler-irq_mtval_zero",
+          "-e",
+          "trace=execve,execveat,exit_group,clone,clone3,fork,vfork,wait4,write,writev,openat,chdir,fchdir",
+          "--",
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "static",
+          "--options",
+          "mcmodel=medany",
+          "--options",
+          "fvisibility=hidden",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "Iverif/tests/custom/env",
+          "--options",
+          "Iverif/tests/custom/common",
+          "--options",
+          "includebuild/an-crt.h",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "irq_mtval_zero_0",
+          "verif/tests/custom/interrupt/irq_mtval_zero.S"
+        ],
+        "cook": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "sw-compile",
+          "-t",
+          "cv32a60x",
+          "-c",
+          "probe-llvm18",
+          "--linker",
+          "config/target/cv32a60x/link.ld",
+          "--march",
+          "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "--mabi",
+          "ilp32",
+          "--options",
+          "static",
+          "--options",
+          "mcmodel=medany",
+          "--options",
+          "fvisibility=hidden",
+          "--options",
+          "nostdlib",
+          "--options",
+          "nostartfiles",
+          "--options",
+          "Iverif/tests/custom/env",
+          "--options",
+          "Iverif/tests/custom/common",
+          "--options",
+          "includebuild/an-crt.h",
+          "--options",
+          "fuse-ld=lld",
+          "--out",
+          "irq_mtval_zero_0",
+          "verif/tests/custom/interrupt/irq_mtval_zero.S"
+        ],
+        "version": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--version"
+        ],
+        "query": [
+          "/usr/lib/llvm-18/bin/clang",
+          "--target=riscv32-unknown-elf",
+          "-march=rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "-mabi=ilp32",
+          "--rtlib=compiler-rt",
+          "-print-libgcc-file-name"
+        ],
+        "driver": [
+          "/usr/lib/llvm-18/bin/clang",
+          "verif/tests/custom/interrupt/irq_mtval_zero.S",
+          "-Tconfig/target/cv32a60x/link.ld",
+          "-static",
+          "-mcmodel=medany",
+          "-fvisibility=hidden",
+          "-nostdlib",
+          "-nostartfiles",
+          "-Iverif/tests/custom/env",
+          "-Iverif/tests/custom/common",
+          "-includebuild/an-crt.h",
+          "-fuse-ld=lld",
+          "-march=rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb",
+          "-mabi=ilp32",
+          "-o",
+          "<ROOT>/build/cv32a60x/compile/irq_mtval_zero_0/irq_mtval_zero_0.elf",
+          "--target=riscv32-unknown-elf"
+        ],
+        "objdump": [
+          "/usr/lib/llvm-18/bin/llvm-objdump",
+          "-D",
+          "<ROOT>/build/cv32a60x/compile/irq_mtval_zero_0/irq_mtval_zero_0.elf"
+        ],
+        "size": [
+          "size",
+          "-A",
+          "<ROOT>/build/cv32a60x/compile/irq_mtval_zero_0/irq_mtval_zero_0.elf"
+        ],
+        "nm": [
+          "/usr/lib/llvm-18/bin/llvm-nm",
+          "<ROOT>/build/cv32a60x/compile/irq_mtval_zero_0/irq_mtval_zero_0.elf"
+        ],
+        "run": [
+          "/usr/bin/python3.12",
+          "-BSs",
+          "./cook.py",
+          "verilator-obi-probe-run",
+          "-t",
+          "cv32a60x",
+          "-n",
+          "irq_mtval_zero_0",
+          "--max-cycles",
+          "12000",
+          "--sim-timeout",
+          "65"
+        ],
+        "input_set": [
+          "verif/tests/custom/interrupt/irq_mtval_zero.S",
+          "verif/tests/custom/common/crt.S",
+          "verif/tests/custom/env/encoding.h",
+          "build/an-crt.h"
+        ]
       }
     }
   },
   "ci_sources": {
-    ".github/obi60x/evidence.py": "03d9e33b4a88471abc28478b6a3a96e77af5b7970eb7482577e47b6130527d25",
+    ".github/obi60x/evidence.py": "ade3aa9d85b7c8405f46a44d234bd612826a2f77707e5e274978313891b2b699",
     ".github/obi60x/test_evidence.py": "8d674c0ec668207d745aa4e424497397aa4b2240f2b67471c46a77e3b3240482",
-    ".github/obi60x/runner.py": "a101fd23adbf2531cff0a3791a3afad91c61972ccb8602f95663ae2c36e06292"
+    ".github/obi60x/runner.py": "f72f10caab8ac27cac04ca093422cd0ba6ace8dfa30c5bdc54cd027b8d5eb0da"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "62108bfabcbf8aa63f624fba8f2e32049980d5e99e32857c906b6fc5293ed631"
+    "after": "1dcc22fc89679f8fcd3638aa1ae760dc94e61268330ac1bb08555159127c1e5c"
   },
   "experimental": {
     "reference_image_only": true,
@@ -5769,5 +6157,18 @@
       }
     },
     "source_lock_sha256": "ce5d8f8f0b7a3ae61eee646f70bc80db15cb32e94afacc2d8869280f4e767712"
+  },
+  "al_combined": "83f110322ecebc87f6a46fadfa815d2ea225b77907059faad4de8147c915642c",
+  "al_probe": {
+    "flows/recipes/verilator_obi_probe.py": "46f0136ea607b8e0f89c9cdbff9095fe58f9387cc529341ed437b39cc2433029",
+    "verif/tb/obi_probe/Flist.obi_probe": "554d8aa6c812590666ec82b70f76462901a8734d92fe05a285b5c68e11f8c169",
+    "verif/tb/obi_probe/cva6_obi_probe_main.cpp": "b2e464e920ad657a6489874c37d5600feb84aa3721b3cae1ab614f0776649c79",
+    "verif/tb/obi_probe/cva6_obi_probe_port.sv": "cce848439c4aa4f51690a197c68d029b86b12299e40dfe4d4b35a0031200ab43",
+    "verif/tb/obi_probe/cva6_obi_probe_tb.sv": "32cbee00cc1d7ffd5f11d23aed820a7811f3e2dbad60c26faa479605e28ae512",
+    "verif/tb/obi_probe/n_observe.svh": "f6d6c5fa8ef17d196979c532b3ee3122019a2131b595e58346231c6e150fa00d",
+    "verif/tb/obi_probe/n_taps.sv": "6afd5cf5ed67af7c6c7ddd42f477a8bdc44ed765987186613d6321c20b28b267",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_selfcheck.S": "3c30feaa15c12f90ba991b7bb28d161d26716986c9851d0bddb9f6d5f8328975",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_unsupported_access.S": "cab6058034d6f3b5370e9245baaf5a8a58e965c8763f319811992aade85d668b",
+    "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   }
 }
