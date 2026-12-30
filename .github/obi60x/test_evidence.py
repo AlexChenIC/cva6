@@ -265,6 +265,15 @@ def main():
     trial("omit_gc",lambda:ab.link_command(["ld"],checklink,Path("/tmp/fixture")),"link_input")
     trial("dup_gc",lambda:ab.link_command(["ld","-gc-sections","-gc-sections"],checklink,Path("/tmp/fixture")),"link_input")
     trial("foreign_gc",lambda:ab.link_command(["ld","-gc-sections"],lock["host_contract"]["commands"]["ADD"],Path("/tmp/fixture")),"link_input")
+    live={0:0,4:102,24:666,28:1,32:7}
+    trial("expired_frame",lambda:ev.core_params(0,[live,live],{},{}))
+    for j in (0,1):
+        for off in live:
+            pair=[live.copy(),live.copy()]
+            pair[j][off]^=1
+            trial(f"params_{j}_{off}",lambda:ev.core_params(0,pair,live,{}),"bm_params")
+    trial("params_absent",lambda:ev.core_params(0,[live],live,{}),"bm_params")
+    trial("params_alignment",lambda:ev.core_params(1,[live,live],live,{}),"bm_params")
     trial("same",lambda:ab.batch(doc))
     for k in ("tree","source_sha","model_sha256","run_id","attempt"):
         other=copy.deepcopy(doc)

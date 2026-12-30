@@ -108,6 +108,7 @@ jobs:
                   need(head == identity(os.environ))
                   need(os.environ["GITHUB_REF"] == P["ref"] == "refs/heads/jchen/ci/stage3-p03-obi60x-smoke")
                   chain = (
+                      ("84e08046dbcd8a294bcb54687fdf4cc64f4e89b0", "b775a39b016bbb758d064ff81ff6fce6e02e4b72"),
                       ("85db4162d487ebbe39783d0621545141ebbe5ddc", "7fd3ba049e04e5bf50f2729e3dc4c7697452cf35"),
                       ("870b1f8a05ca774a18af57794501a4e8b628316f", "702a295041dc93596bfbb4dea9c5bfd218140835"),
                       ("9b3d7fb04e563894933a09b519894989b2c1de3f", "9a7c1805b42c8fd767efc2bdea33c4f3b5c424b0"),
@@ -143,7 +144,7 @@ jobs:
                   need(event["ref"] == P["ref"] and event["before"] == chain[0][0])
                   need(event["created"] is False and event["deleted"] is False and event["forced"] is False)
                   need(event["after"] == event["head_commit"]["id"] == head)
-                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,24)
+                  checkout(root,"https://github.com/AlexChenIC/cva6.git",head,25)
                   need(rev(root, "HEAD") == head)
                   cur = head
                   for parent, tree in chain:

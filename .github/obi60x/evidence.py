@@ -1381,6 +1381,16 @@ def split_bits(v,widths):
     need(not v,"bm_field")
     return res[::-1]
 
+def core_params(addr,snapshots,final,progress):
+    # main owns core_results on its stack. At tohost the frame is already dead.
+    def mask(values):
+        checks=[values.get(addr+off)==v for off,v in ((0,0),(24,666),(28,1),(32,7))]
+        checks.append(values.get(addr+4,0)&65535==0x66)
+        return sum(1<<j for j,ok in enumerate(checks) if ok)
+    progress["param_masks"]=[mask(s) for s in snapshots]+[mask(final)]
+    need(addr%4==0 and len(snapshots)==2 and progress["param_masks"][:2]==[31,31],"bm_params")
+
+
 def bench(case,spec,image,run,log,bus,cook,status):
     # Fixed-width transaction trace for long executions. No trace subsampling.
     from io import BytesIO
@@ -1414,6 +1424,7 @@ def bench(case,spec,image,run,log,bus,cook,status):
     retired=host=0
     stores={}
     ticks=[]
+    snapshots=[]
     window=Counter()
     t=0
     while True:
@@ -1437,6 +1448,8 @@ def bench(case,spec,image,run,log,bus,cook,status):
                 if name in ("GLOBAL_PATTERN_start","GLOBAL_PATTERN_end"):
                     need(name==("GLOBAL_PATTERN_start" if not ticks else "GLOBAL_PATTERN_end") and len(ticks)<2,"bm_window")
                     ticks.append([t,retired])
+                    if case=="coremark":
+                        snapshots.append(mem.copy())
                 elif len(ticks)==1:
                     window[name]+=1
         pending=[[],[],[]]
@@ -1512,8 +1525,7 @@ def bench(case,spec,image,run,log,bus,cook,status):
         progress.update(crc_matches=len(bases),crc_fields=[int(any(check(a,x,2) for a in stores if not a%2)) for x in vals])
         need(len(bases)==1,"bm_crc")
         addr=bases[0]
-        need(addr%4==0 and all(mem.get(addr+off)==v for off,v in [(0,0),(24,666),(28,1),(32,7)])
-             and mem.get(addr+4,0)&65535==0x66,"bm_params")
+        core_params(addr,snapshots,mem,progress)
         signature=dict(crcs=vals,iterations=1,params=[0,0,102,666,7])
     marker=check_terminal(case,spec,run["rc"],cook,status,1,1,0,t)
     return dict(passed_body=True,retired=retired,main_pc=sym["main"],exit_pc=sym["tohost_exit"],
