@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "0234acbfdadcf84911a82a8b35697f93a3de5769"
-PREVIOUS_TREE = "243ee548ba6dbfed86cc5e96e6d87c9f4583ed12"
+PREVIOUS = "cd9ebf0228229fa65cedaafa685156206a77a469"
+PREVIOUS_TREE = "6bd1dc6c6ca1afe0541675c6507085548a5bed7f"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -104,7 +104,15 @@ def batch(doc):
              row["model_sha256"] == doc["model_sha256"] and exact(row["attempt"], 1)
              and exact(doc["attempt"], 1) and exact(row["run_id"], doc["run_id"]) and
              hex_digest(row["elf_sha256"]) and hex_digest(row["model_sha256"]), "mixed_identity")
-    need(len({r["elf_sha256"] for r in done}) == len(done), "duplicate_elf")
+    unique=[r for r in done if r["id"]!="hello-world-stall"]
+    need(len({r["elf_sha256"] for r in unique})==len(unique),"duplicate_elf")
+    # These are two run names for exactly one program. Independently compile
+    # and require the same image, not just similar output or termination.
+    if len(done)!=len(unique):
+        both=[r for r in done if r["id"] in ev.HELLO]
+        need(len(both)==2 and both[0]["id"]!=both[1]["id"] and
+             all(both[0][k]==both[1][k] for k in ("elf_sha256","hex_sha256","preprocessed_sha256","readback_sha256"))
+             and both[0]["capture_sha256"]!=both[1]["capture_sha256"],"an_pair")
     return len(done)
 
 
@@ -151,6 +159,12 @@ def finish_controls(doc):
                  and obs["err"]==0 and obs["data_queues_empty"] and row["compiler"]["pid_tree_and_waits"] is True
                  and hex_digest(row["compiler"]["input_set_sha256"]) and hex_digest(row["preprocessed_sha256"])
                  and row["compiler"]["archive_count"]==0 and doc["originals"][key]=="MATCHED","al_gate")
+        if key in ev.HELLO:
+            need(obs["formatted_bytes"]==16 and obs["tls_digest"]==digest(b"0: Hello World !")
+                 and obs["request_stalls"]>0 and obs["data_counts"]==obs["requests"][1:],"an_hello")
+            if key=="hello-world-stall":
+                prev=next(x for x in doc["cases"] if x["id"]=="hello-world")["observation"]
+                need(obs["request_stalls"]>prev["request_stalls"] and obs["cycles"]>prev["cycles"],"an_stall")
         if key in ev.AN:
             need(row["selection"]==key and row["run_key"]==key+"_0" and
                  obs["passed_body"] is True and obs["retired"]>0 and obs["comparison_count"]>0 and
@@ -163,7 +177,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'ac7a49c2e8c39caf5a7afbe5ec408216fca7271d8f61c0ddde69eba37ed05c35')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'd3c630c8e12331d54143e37cdb5e5f9091a61b42736a544ad8b6d44c24c3dba6')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -193,7 +207,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_port.sv', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv'], "delta")
 
 
 def name_status(entries):
@@ -1179,11 +1193,28 @@ def load_five(job):
                            "    asm_tests: "+spec["source"].replace("verif/tests","<path_var>")],"selection")
 
 
+ABI_FILES={'stdint.h': '#pragma once\ntypedef __SIZE_TYPE__ size_t;\ntypedef __UINTPTR_TYPE__ uintptr_t;\ntypedef __INTPTR_TYPE__ intptr_t;\ntypedef unsigned char uint8_t;\ntypedef signed char int8_t;\ntypedef unsigned short uint16_t;\ntypedef short int16_t;\ntypedef unsigned int uint32_t;\ntypedef int int32_t;\ntypedef unsigned long long uint64_t;\ntypedef long long int64_t;\n#define NULL ((void*)0)\n', 'string.h': '#pragma once\n#include <stdint.h>\nvoid *memcpy(void *,const void *,size_t);\nvoid *memset(void *,int,size_t);\nint strcmp(const char *,const char *);\nchar *strcpy(char *,const char *);\nsize_t strlen(const char *);\nsize_t strnlen(const char *,size_t);\n', 'stdarg.h': '#pragma once\ntypedef __builtin_va_list va_list;\n#define va_start __builtin_va_start\n#define va_end __builtin_va_end\n#define va_arg __builtin_va_arg\n', 'stdio.h': '#pragma once\n#include <stdint.h>\nint printf(const char *,...);\nint sprintf(char *,const char *,...);\nint putchar(int);\nint puts(const char *);\n', 'limits.h': '#define CHAR_BIT __CHAR_BIT__\n', 'sys/signal.h': '#define SIGABRT 6\n', 'abi.c': '// Verification-side RV32I ABI support for the formatter in common/syscalls.c.\n// Unsigned 64-bit shift and subtract. No input/output or firmware endpoints.\ntypedef unsigned long long u64;\nstatic u64 divide(u64 a, u64 b, u64 *r) {\n    u64 d=b,mask=1,q=0;\n    if (!d) { *r=a; return ~(u64)0; }\n    while ((d <= (a >> 1)) && !(d >> 63)) { d <<= 1; mask <<= 1; }\n    while (mask) {\n        if (a>=d) { a-=d; q|=mask; }\n        d >>= 1;\n        mask >>= 1;\n    }\n    *r=a;\n    return q;\n}\nu64 __udivdi3(u64 a,u64 b) { u64 r; return divide(a,b,&r); }\nu64 __umoddi3(u64 a,u64 b) { u64 r; divide(a,b,&r); return r; }\n'}
+HELLO_OPTS=FIVE_OPTS[:5]+["nostdinc","ffreestanding","fno-builtin","O0","Ibuild/abi","Iverif/tests/custom/env","Iverif/tests/custom/common","fuse-ld=lld"]
+
+def verify_abi(job,spec,create=False):
+    base=job.base/"build"/"abi"
+    if create:
+        plain(job.root,base,fresh=True)
+        base.mkdir(mode=0o700)
+        (base/"sys").mkdir(mode=0o700)
+    for name,value in ABI_FILES.items():
+        p=base/name
+        if create:
+            plain(job.root,p,fresh=True)
+            with p.open("xb") as f:
+                f.write(value.encode())
+        need(raw(job.root,p)==value.encode() and spec["abi"][name]==digest(value.encode()),"an_abi")
+
 AN_OPTS=FIVE_OPTS[:5]+["Iverif/tests/custom/env","Iverif/tests/custom/common","includebuild/an-crt.h","fuse-ld=lld"]
 AN_HEADER=b'#include "crt.S"\n.text\n'
 
 def check_opens(events, owners, expected, base):
-    custom=expected["key"] in {k+"_0" for k in ev.AN}
+    custom=bool(expected.get("units")) or expected["key"] in {k+"_0" for k in ev.AN}
     folder=base if custom else base/TESTROOT
     required=set(expected["input_set"])
     seen=set()
@@ -1195,12 +1226,12 @@ def check_opens(events, owners, expected, base):
             if not m:
                 continue
             p=Path(os.path.normpath(base/m[1]))
-            if p.suffix in (".h",".S"):
+            if p.suffix in ((".h",".S",".c") if expected.get("units") else (".h",".S")):
                 need(folder in p.parents and p.resolve()==p and owners[pid]!="link","al_extra")
                 name=str(p.relative_to(folder))
                 need(name in required,"al_extra")
                 seen.add(name)
-    need(seen==required and len(seen)==(4 if custom else 5),"al_open")
+    need(seen==required and len(seen)==(len(expected["input_set"]) if expected.get("units") else 4 if custom else 5),"al_open")
     return digest(json.dumps(sorted(seen)).encode())
 
 
@@ -1210,18 +1241,22 @@ def al_diagnostic(job, row):
         "unsupported":b"unsupported","isa":b"invalid arch","argument":b"argument",
         "assembler":b"invalid operand","include":b"file not found","opcode":b"unrecognized",
         "undefined":b"undefined symbol","relocation":b"relocation","lld":b"ld.lld:",
+        "abi_type":b"unknown type name","prototype":b"conflicting types","undeclared":b"undeclared",
+        "uint_div":b"__udivdi3","uint_mod":b"__umoddi3","preprocess":b"preprocess",
+        "abi_sys":b"syscalls.c:","abi_hello":b"hello_world.c:","abi_util":b"util.h:",
+        "tls":b"TLS","duplicate":b"duplicate symbol","compiler_api":b"incompatible",
         "error":b"error:","options":b"No such option","traceback":b"Traceback"}.items()}
 
 def control_args(spec):
     orig = "selector" in spec
     args = ["sw-compile", "-t", TARGET, "-c", LABEL, "--linker", LINK, "--march", ISA if orig else "rv32i",
             "--mabi", "ilp32"]
-    for o in (AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS):
+    for o in (HELLO_OPTS if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS):
         args.extend(["--options", o])
     args.extend(["--out", spec["key"]])
     for d in spec["defines"]:
         args.extend(["--define", d])
-    return args + [spec["source"]]
+    return args + spec.get("units",[spec["source"]])
 
 
 def load_yaml(path, root):
@@ -1317,7 +1352,7 @@ class ObjectCapture:
                 need(wd>=0 and not mask & 0xC000 and pos+size<=len(packet), "object_watch")
                 name = packet[pos:pos+size].split(b"\0",1)[0].decode("ascii")
                 pos += size
-                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw|alu_chain_test|false_4k_alias|irq_mtval_zero|load_bus_error|mbe_ro_zero|mcause_warl|minstret-write-rv32|mstatus_wpri|ras_empty_younger_pred)-[a-zA-Z0-9_]+\.o", name):
+                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw|alu_chain_test|false_4k_alias|hello_world|syscalls|abi|crt|irq_mtval_zero|load_bus_error|mbe_ro_zero|mcause_warl|minstret-write-rv32|mstatus_wpri|ras_empty_younger_pred)-[a-zA-Z0-9_]+\.o", name):
                     continue
                 need(len(self.fds)<12, "object_watch")
                 path = self.root/name
@@ -1361,7 +1396,7 @@ class ObjectCapture:
             os.close(fd)
 
 
-def object_evidence(body, orig=False, custom=False):
+def object_evidence(body, orig=False, custom=False, unit=None):
     need(52<=len(body)<=1<<20 and body[:7]==b"\x7fELF\x01\x01\x01" and
          struct.unpack_from("<HHI",body,16)==(1,243,1), "object_abi")
     sh, flags = struct.unpack_from("<II",body,32)
@@ -1379,6 +1414,15 @@ def object_evidence(body, orig=False, custom=False):
             at=strings[4]+struct.unpack_from("<I",body,pos)[0]
             name=body[at:body.find(b"\0",at)]
             # Only the locked target linker script defines these CRT addresses.
+            if unit is not None:
+                externals={
+                    "hello_world": {b"printf"},
+                    "syscalls": {b"main",b"__umoddi3",b"__udivdi3",b"_tdata_begin",b"_tdata_end",
+                                 b"_tbss_end",b"tohost",b"fromhost"},
+                    "crt": {b"__global_pointer$",b"_end",b"main"},
+                    "abi": set()}
+                need(info>>4 in (1,2) and name in externals[unit],"an_undefined")
+                continue
             need(orig and ((not custom and info>>4==2 and name in ev.WEAK) or
                            (custom and info>>4==1 and name in (b"__global_pointer$", b"_end"))),"undefined")
     return digest(body)
@@ -1690,24 +1734,36 @@ def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
             need(len(part.encode())==int(m[2]), "rtlib_stdout")
             stdout+=part
     need(validate_rtlib(stdout, base)==rt_digest,"rtlib_disagreement")
-    need(set(objects)=={obj}, "object_missing")
+    bound=obj if isinstance(obj,tuple) else (obj,)
+    need(len(bound)==len(objects) and set(objects)==set(bound),"object_missing")
     if "input_set" in expected:
         report["input_set_sha256"]=check_opens(events,by_exec,expected,base)
-    obj_hash = object_evidence(objects[obj],"input_set" in expected,expected["key"] in {k+"_0" for k in ev.AN})
-    puts, reads = [], []
-    for pid, rows in events.items():
+    units=expected.get("units")
+    outputs=[]
+    for j,path in enumerate(bound):
+        outputs.append(object_evidence(objects[path],"input_set" in expected,
+                       expected["key"] in {k+"_0" for k in ev.AN},
+                       Path(units[j]).stem if units else None))
+    writes,reads=set(),set()
+    for pid,rows in events.items():
         for line in rows:
             if not line.startswith("openat("):
                 continue
-            if re.search(r'\.a"',line):
-                raise ValueError("link_archive")
-            if pid==linker and re.search(r'\.o"',line):
-                need('"'+obj+'"' in line and "O_RDONLY" in line and re.search(r' = [0-9]+$',line), "link_input")
-                reads.append(pid)
-            if '"'+obj+'"' in line and ("O_WRONLY" in line or "O_RDWR" in line):
-                need(by_exec.get(pid) in ("compile","backend") and re.search(r" = [0-9]+$",line), "object_owner")
-                puts.append(pid)
-    need(puts and reads, "object_unbound")
+            need(not re.search(r'\.a"',line),"link_archive")
+            if not re.search(r'\.o"',line):
+                continue
+            match=[k for k in bound if '"'+k+'"' in line]
+            if pid==linker:
+                need(len(match)==1 and "O_RDONLY" in line and re.search(r' = [0-9]+$',line),"link_input")
+                reads.add(match[0])
+            if "O_WRONLY" in line or "O_RDWR" in line:
+                need(len(match)==1 and by_exec.get(pid) in ("compile","backend") and
+                     re.search(r" = [0-9]+$",line),"object_owner")
+                writes.add(match[0])
+    need(writes==reads==set(bound),"object_unbound")
+    obj_hash=digest(json.dumps(outputs).encode()) if units else outputs[0]
+    if units:
+        report["unit_digests"]=outputs
     report.update(object_sha256=obj_hash, query_stdout_sha256=digest(stdout.encode()),
                   compiler_rt="EMPTY" if not stdout.strip() else "ABSENT", pid_tree_and_waits=True,
                   input_map_sha256=digest(json.dumps([expected["source_sha256"],obj,obj_hash,
@@ -1725,6 +1781,17 @@ def compiler_line(line):
 
 def link_command(args, spec, base):
     outfile = spec["elf"].replace("<ROOT>", str(base))
+    units=spec.get("units")
+    if units:
+        n=len(units)
+        names=[a for a in args[1:] if a.endswith(".o")]
+        need(len(names)==n and len(set(names))==n,"link_input")
+        for a,b in zip(units,names):
+            need(Path(b).parent==base.parent and str(Path(b))==b and
+                 re.fullmatch(re.escape(Path(a).stem)+r"-[a-zA-Z0-9_]+\.o",Path(b).name),"link_input")
+        i=args.index(names[0])
+        need(args[i:i+n]==names,"link_input")
+        args=args[:i]+[names[0]]+args[i+n:]
     source = Path(spec["source"]).stem
     obj = None
     script = output = None
@@ -1761,7 +1828,7 @@ def link_command(args, spec, base):
                  re.fullmatch(re.escape(source)+r"-[a-zA-Z0-9_]+\.o", p.name), "link_input")
             obj = value
     need(output == outfile and script == LINK and obj is not None, "link_output")
-    return obj
+    return tuple(names) if units else obj
 
 
 def rejected_trace_event(text, base, records):
@@ -2211,7 +2278,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=20" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=21" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2250,7 +2317,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "e0014b681d4044ee02328477dafb21e3d0762b20", "bender_preimage")
+             "2bb45a1de47ce91125f35e143d198d1fea5fa6e2", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2447,7 +2514,9 @@ class Candidate:
             need(fixed_sources(self,True)==self.doc["five_inputs"]["after"],"al_source")
             row.update(selection=spec["selector"],run_key=spec["key"],progress={})
             spec.update(_labels={},_progress=row["progress"])
-        if case in ev.AN:
+        if case in ev.HELLO:
+            verify_abi(self,spec,case==ev.HELLO[0])
+        elif case in ev.AN:
             path=self.base/"build"/"an-crt.h"
             if case==ev.AN[0]:
                 plain(self.root,path,fresh=True)
@@ -2480,16 +2549,24 @@ class Candidate:
             driver=attested["driver"]
             args=[v for v in driver[:driver.index("-o")] if not v.startswith(("-T","-fuse-ld="))]
             args += [driver[-1],"-E","-P"]
-            pp,_=self.call(args,15,capture=True)
+            try:
+                pp,_=self.call(args,15,capture=True)
+            except Exception:
+                al_diagnostic(self,row)
+                raise
             indices=[int(x) for x in re.findall(r"\btest_([0-9]+)\s*:",pp)]
-            if case in ev.AN:
+            if case in ev.HELLO:
+                need(all(x in pp for x in ("_start:", "Hello World !","void _init(","init_tls();","tohost_exit","__udivdi3(")),"an_preprocess")
+            elif case in ev.AN:
                 need(all(pp.count(k)==1 for k in ("_start:", "main:", "_init:", "_exit:", "\ntohost:")),"an_preprocess")
             else:
                 need(indices==[p["num"] for p in spec["points"]] and "tohost" in pp,"al_preprocess")
             row["preprocessed_sha256"]=digest(pp.encode())
             row["preprocessed_numbers"]=len(indices)
         rc, _ = self.cook(control_args(spec), 45, sw=sw)
-        if case in ev.AN:
+        if case in ev.HELLO:
+            verify_abi(self,spec)
+        elif case in ev.AN:
             need(raw(self.root,path)==AN_HEADER,"an_header")
         if rc and orig:
             al_diagnostic(self,row)
@@ -2513,8 +2590,8 @@ class Candidate:
         need(rep["recipe"] == swm["recipe"] == "sw-compile" and rep["status"] == "pass",
              "software_report")
         expected = dict(target=TARGET, test_name=key, toolchain=LABEL, march=ISA if orig else "rv32i", mabi="ilp32",
-                        linker_file=LINK, preprocessor_directives=spec["defines"], options=AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
-                        src_files=[spec["source"]])
+                        linker_file=LINK, preprocessor_directives=spec["defines"], options=HELLO_OPTS if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
+                        src_files=spec.get("units",[spec["source"]]))
         opts = swm["options"]
         need(all(opts[k] == v for k, v in expected.items()) and
              int(opts["symbols"]["tohost"], 16) == ev.HOST, "software_manifest")
@@ -2671,7 +2748,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
-an_alias an_byte an_chain an_compare an_count an_csr an_end an_exit an_failure an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_trap an_write an_labels an_local an_cancel an_misaligned an_stim an_token an_word an_hook
+an_alias an_byte an_calls an_cdata an_chain an_cload an_compare an_count an_cpath an_csr an_cstore an_end an_exit an_failure an_format an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_return an_side_effect an_stack an_start an_system an_tls an_trap an_write an_labels an_pair an_hello an_abi an_undefined an_mask an_labels an_stall an_local an_cancel an_misaligned an_stim an_token an_word an_hook
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
@@ -2755,7 +2832,7 @@ def stop(doc, exc):
         doc["first_error"]=dict(stage=name, **fault(exc))
     doc["status"]="INCOMPLETE"
     for row in doc["cases"]:
-        if row["id"]==name and not row["expectation_met"]:
+        if row["id"]==name and not row["expectation_met"] and "rejected" not in row:
             row["stopped_at"]=dict(stage=name,**fault(exc))
             row["reason"]=row["stopped_at"]["code"]
             if row["executed"]:

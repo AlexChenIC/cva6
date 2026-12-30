@@ -39,7 +39,7 @@ module cva6_obi_probe_port #(
     input  logic                 clk_i,
     input  logic                 rst_ni,
     input  logic [31:0]          cycle_i,
-    input  logic                 inject_error_i,
+    input  logic                 delay_i, inject_error_i,
     input  req_t                 req_i,
     output rsp_t                 rsp_o,
     // Address phase accepted this cycle, and what it asks
@@ -77,7 +77,7 @@ module cva6_obi_probe_port #(
   logic stall, full, gnt, rvalid, in_mem, supported;
   logic [AddrWidth-1:0] offset;
 
-  assign stall = (GntStallPeriod != 0) && ((cycle_i % GntStallPeriod) == GntStallPeriod - 1);
+  assign stall = (delay_i && (GntStallPeriod != 0) && (cycle_i % 5 < 2)) || (GntStallPeriod != 0) && ((cycle_i % GntStallPeriod) == GntStallPeriod - 1);
   assign full = (count_q == (PtrWidth + 1)'(Depth));
   assign gnt = !full && !stall;
   assign rvalid = (count_q != '0);

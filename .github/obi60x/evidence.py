@@ -139,6 +139,12 @@ def inspect_elf(b, case, spec):
             need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
                  (name==b"tdat" or sections[sec][2]&4) and name.decode() not in spec["_labels"], "al_labels")
             spec["_labels"][name.decode()]=value
+        if case in HELLO and name in (b"init_tls",b"putchar",b"tohost_exit",b"vprintfmt",b"printf",b"syscall"):
+            size=unpack_from("<I",b,sym[4]+i*16+8)[0]
+            need(size and 0<sec<sn and sections[sec][2]&4 and BASE<=value<value+size<=BAD and
+                 name.decode() not in spec["_labels"],"an_labels")
+            spec["_labels"][name.decode()]=value
+            spec["_labels"][name.decode()+"_size"]=size
         if case in AN and name in (b"__global_pointer$",b"_end"):
             need(BASE<value<BAD and sec>0 and name.decode() not in spec["_labels"],"an_labels")
             spec["_labels"][name.decode()]=value
@@ -162,7 +168,11 @@ def inspect_elf(b, case, spec):
                       if instruction(mem,p-4)==0x3002a073 and instruction(mem,p)==19]==[hook],"an_hook")
         if case=="load_bus_error":
             need(labels.get("load_err_word")==0x80004000 and mem.get(0x80004000)==0x12345678,"an_word")
-        need({"main","_exit","_init","trap_entry","handle_trap","__global_pointer$","_end"}<=set(labels) and
+        if case in HELLO:
+            need({"init_tls","printf","vprintfmt","putchar","exit","tohost_exit","main"}<=set(labels)
+                 and HOST<labels["_init"]<BAD and BASE<labels["_exit"]<HOST,"an_labels")
+        else:
+            need({"main","_exit","_init","trap_entry","handle_trap","__global_pointer$","_end"}<=set(labels) and
              BASE<labels["_init"]<labels["_exit"]<HOST<labels["main"],"an_labels")
     elif case in FIVE:
         program_symbols(spec,spec["_labels"])
@@ -359,7 +369,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
     extra = vector_commits = vector_issues = vector_returns = 0
     last_vector = first_vector = previous_trap = None
     decode_op = an_decode if case in AN else decode
-    prog = Directed(case,spec,words) if case in AN else Program(case,spec,words) if case in FIVE else None
+    prog = Hello(case,spec,words) if case in HELLO else Directed(case,spec,words) if case in AN else Program(case,spec,words) if case in FIVE else None
     slots, dispatched = (FetchSlots() if prog else Slots()), {}
     request_epochs = deque()
     max_gap = 0
@@ -542,7 +552,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                  and 0 < aw < 2048 and 0 < rw < 2048 and ap.bit_length() <= aw
                  and rp.bit_length() <= rw and (p in "FLS" or not (req or rv)), "port")
             period = dict(F=7, L=3, S=5).get(p)
-            need(gnt == int(len(q[p]) < 4 and (not period or (t+1) % period != 0))
+            delay=case=="hello-world-stall" and p in "FLS" and t%5 in (0,1)
+            need(gnt == int(len(q[p]) < 4 and not delay and (not period or (t+1) % period != 0))
                  and rv == int(bool(q[p])), "queue")
             for tag, on, wait, payload in (("W", req, not gnt, (addr, we, be, wd, aid, aw, ap)),
                                             ("V", rv, not ready, (val, rid, err, rw, rp))):
@@ -569,12 +580,16 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                               (f" wdata=0x{wd:08x}" if we else ""))
                 ident = None
                 if p == "L":
-                    need(aid in buffers and addr % 4 == 0, "load_id")
+                    need(aid in buffers and (case in HELLO or addr % 4 == 0), "load_id")
                     ident = buffers[aid]
                     need(ident[0] in issued and issued[ident[0]][1] == ident[1], "grant_owner")
                     load_pc = issued[ident[0]][0]
                     byte=case=="mbe_ro_zero" and instruction(words,load_pc)&0x707f==0x4003
-                    need(be==(1 if byte else 15),"load_id")
+                    if case in HELLO:
+                        nbytes=mem_shape(instruction(words,load_pc))[0]
+                        need(be==((1<<nbytes)-1)<<(addr&3),"an_mask")
+                    else:
+                        need(be==(1 if byte else 15),"load_id")
                     if injected:
                         need(load_pc==prog.sym["err_load"] and word==0x12345678 and not bad,"an_word")
                         error_at=t
@@ -631,7 +646,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                             response = (*ident, t)
                         else:
                             byte=case=="mbe_ro_zero" and instruction(words,issued[ident[0]][0])&0x707f==0x4003
-                            need(data == (val&255 if byte else val) and ident not in values, "load_data")
+                            expected_data=load_bits(instruction(words,issued[ident[0]][0]),old_addr,val) if case in HELLO else (val&255 if byte else val)
+                            need(data == expected_data and ident not in values, "load_data")
                             values[ident] = data
             if p == "L":
                 need(rd_en == (rv & ready), "read_buffer")
@@ -675,6 +691,10 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
             stores[2][0] == RW+9 and stores[2][1] == 2 and stores[2][2] & 0xff00 == 0xa500
             and stores[2][3] == 16 and mem[RW+8] == 0x1122a544 and
             stores[3] == (HOST, 15, raw_host, path[-1]) and not trap_count, "self_check")
+    if case in HELLO:
+        need(not err_count and all(accepted[p] for p in "FLS") and sum(stalls.values())>0,"an_stall")
+        full["grant_waits"]=[stalls[p] for p in "FLS"]
+        loads,stores=[],[]
     marker = check_terminal(case, spec, rc, cook, status, *close, t+1)
     return dict(**(full if prog else {}),reset_vector_verified=bool(case == "C3b" or regression), max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
                 vector_commits=vector_commits, first_vector=first_vector, last_vector=last_vector,
@@ -1052,7 +1072,7 @@ class Program:
                     control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
                     path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)
 
-AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred","load_bus_error","irq_mtval_zero")
+AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred","load_bus_error","irq_mtval_zero","hello-world","hello-world-stall")
 ORIGINALS = FIVE + AN
 
 def an_decode(w):
@@ -1061,12 +1081,21 @@ def an_decode(w):
             return "jalr",w>>7&31,w>>15&31,0,signed(w>>20,12)
         if w&0x707f==0x4003:
             return "lw",w>>7&31,w>>15&31,0,signed(w>>20,12)
+        if w&127==3 and w>>12&7 in (0,1,5):
+            return "lw",w>>7&31,w>>15&31,0,signed(w>>20,12)
+        if w&127==35 and w>>12&7 in (0,1):
+            return "sw",0,w>>15&31,w>>20&31,signed((w>>25)<<5|(w>>7&31),12)
         if w&127 not in (3,35,99,111,115):
             return "other",0,0,0,0
     else:
         f,q=w>>13,w&3
         if q==2 and f==4 and not (w>>2&31) and w>>7&31:
             return "jalr",w>>12&1,w>>7&31,0,0
+        if q==0 and f==4:
+            sub,a,b=w>>10&7,8+(w>>7&7),8+(w>>2&7)
+            k=(w>>5&1)*2+(0 if sub&1 else w>>6&1)
+            need(sub<4,"an_cmem")
+            return ("lw",b,a,0,k) if sub<2 else ("sw",0,a,b,k)
         if (q,f) not in ((1,1),(1,5),(1,6),(1,7),(0,2),(0,6),(2,2),(2,6)):
             return "other",0,0,0,0
     return decode(w)
@@ -1171,7 +1200,8 @@ class Directed:
             self.returns.append(self.resume)
             nxt=self.resume
         elif op=="system" and self.body:
-            need((w>>12)&7 in (1,2) and (not d or pipe[2:5]==[1,d,val]),"an_system")
+            clear_mie=(self.key=="irq_mtval_zero" and w==0x3002b073 and x==8 and len(self.returns)==1)
+            need(((w>>12)&7 in (1,2) or clear_mie) and (not d or pipe[2:5]==[1,d,val]),"an_system")
             self.cs.append([k,x,val if d else None])
         elif op=="lw":
             self.rd.append(((x+k)&MASK32,val,pc))
@@ -1236,4 +1266,96 @@ def exc_marks(key,s,prog,loads,stores):
         need(data(stores[:-1])==[(cnt,0),(cause,0x8000000b),(v,0),(cnt,1)] and prog.rd==loads
              and ops(loads)[-4:]==[(cnt,1),(cause,0x8000000b),(v,0),(v+4,0)],"an_handler")
         need(prog.cmp[-4:]==[["bne",a,a,False] for a in [1,0x8000000b,0,0]]
-             and [0x343,0x5a5a5a5a,None] in prog.cs and [0x343,0,0] in prog.cs,"an_mtval")
+             and [0x300,8,None] in prog.cs and [0x343,0x5a5a5a5a,None] in prog.cs and [0x343,0,0] in prog.cs,"an_mtval")
+
+HELLO=("hello-world","hello-world-stall")
+
+def mem_shape(w):
+    if w&3==3:
+        f=w>>12&7
+        return (1<<(f&3), f<4)
+    if w&3==0 and w>>13==4:
+        return (1<<((w>>10)&1),bool(w>>6&1) and bool(w>>10&1))
+    return (4,False)
+
+def load_bits(w,addr,data):
+    size,sx=mem_shape(w)
+    x=data>>(8*(addr&3))&((1<<(8*size))-1)
+    return (signed(x,size*8) if sx else x)&MASK32
+
+class Hello(Directed):
+    def __init__(self,*args):
+        super().__init__(*args)
+        self.bytes=[]
+        self.calls=[]
+        self.stores=[]
+        self.loads=[]
+        self.main_return=None
+    def commit(self,t,pc,w,args,pipe,rd,val,ex,cause,csr,post,flush):
+        s=self.sym
+        need(not ex and pc==self.pc and w==instruction(self.words,pc),"an_cpath")
+        need(pc not in (s.get("trap_entry"),s.get("handle_trap"),s.get("syscall"),s["_exit"]),"an_trap")
+        self.hist[pc]+=1
+        self.events.append([t,pc,w,rd,val])
+        self.diag["retirements"]+=1
+        for n in ("_init","init_tls","main","printf","vprintfmt","exit","tohost_exit"):
+            if pc==s[n]:
+                self.calls.append(n)
+        if pc==s["main"]:
+            self.main_return=self.reg[1]
+        if pc==self.main_return:
+            need(self.reg[10]==0,"an_return")
+            self.calls.append("return")
+        if pc==s["putchar"]:
+            self.bytes.append(self.reg[10])
+            self.diag.update(characters=len(self.bytes))
+        if pc in (s["exit"],s["tohost_exit"]):
+            need(self.reg[10]==0,"an_return")
+        op,d,a,b,k=an_decode(w)
+        x,y=self.reg[a],self.reg[b]
+        seq=pc+(4 if w&3==3 else 2)
+        nxt=seq
+        if op in ("beq","bne","blt","bge","bltu","bgeu"):
+            need(args==[x,y],"an_operands")
+            taken=dict(beq=x==y,bne=x!=y,bltu=x<y,bgeu=x>=y,
+                       blt=signed(x,32)<signed(y,32),bge=signed(x,32)>=signed(y,32))[op]
+            self.cmp.append([op,x,y,taken])
+            if taken:
+                nxt=pc+k
+        elif op in ("jal","jalr"):
+            nxt=pc+k if op=="jal" else (x+k)&0xfffffffe
+            need(not d or pipe[2:5]==[1,d,seq],"an_link")
+        elif op=="lw":
+            self.loads.append(((x+k)&MASK32,val,pc))
+        elif op=="sw":
+            address=(x+k)&MASK32
+            size,_=mem_shape(w)
+            mask=((1<<size)-1)<<(address&3)
+            need(mask<16,"an_cstore")
+            self.stores.append((address,mask,(y&((1<<(size*8))-1))<<(8*(address&3)),pc))
+        if pipe[2] and pipe[3]:
+            need(pipe[3:5]==[rd,val],"an_write")
+            self.reg[rd]=val
+        self.pc=nxt
+
+    def finish(self,loads,stores):
+        s=self.sym
+        need(self.calls==["_init","init_tls","main","printf","vprintfmt","return","exit","tohost_exit"],"an_calls")
+        need(bytes(self.bytes)==b"0: Hello World !" and self.cmp,"an_format")
+        need(len(loads)==len(self.loads)>0 and len(stores)==len(self.stores)>0,"an_cdata")
+        for (addr,v,pc),(a,y,c) in zip(loads,self.loads):
+            need(pc==c and a==addr and load_bits(instruction(self.words,pc),a,v)==y,"an_cload")
+        out=[]
+        for (addr,mask,wd,pc),(a,be,v,c) in zip(stores,self.stores):
+            actual=wd&sum(255<<(j*8) for j in range(4) if mask>>j&1)
+            need((addr,mask,actual,pc)==(a,be,v,c),"an_cstore")
+            if s["putchar"]<=pc<s["putchar"]+s["putchar_size"] and be in (1,2,4,8):
+                out.append((a,v>>((a&3)*8)))
+        need(len(out)==len(self.bytes) and out==[(out[0][0]+j,y) for j,y in enumerate(self.bytes)]
+             and self.reg[4]<=out[0][0]<self.reg[4]+128,"an_tls")
+        host=[(a,v,p) for a,b,v,p in stores if a==HOST]
+        need(len(host)==1 and host[0][:2]==(HOST,1) and s["tohost_exit"]<=host[0][2]<s["tohost_exit"]+s["tohost_exit_size"],"an_exit")
+        return dict(passed_body=True,retired=len(self.events),main_pc=s["main"],exit_pc=s["tohost_exit"],
+                    comparison_count=len(self.cmp),milestones=self.calls,formatted_bytes=len(out),
+                    tls_digest=digest(bytes(self.bytes)),execution_digest=digest(str(self.events).encode()),
+                    access_digest=digest(str([loads,stores]).encode()),data_counts=[len(loads),len(stores)])

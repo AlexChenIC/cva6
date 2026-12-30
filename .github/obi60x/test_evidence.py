@@ -75,10 +75,15 @@ def trace_fixture(case, contract, mutation="ok"):
         add(101+index,100,t,t+10,lines,int(bad and mutation=="nonzero"),not(bad and mutation=="missing_wait"))
     add(120,100,170,181,[invocation(clang,args("version"))])
     add(121,100,190,201,[invocation(clang,args("query")),'write(1, "\\n", 1) = 1'])
+    objects=[str(work/(Path(n).stem+"-test.o")) for n in contract.get("units",[contract["source"]])]
     add(122,100,210,270,[invocation(clang,args("driver")),'openat(AT_FDCWD, "'+obj+'", O_RDWR|O_CREAT, 0600) = 4'])
+    for j,v in enumerate(objects[1:]):
+        records[122].append((212+j,'openat(AT_FDCWD, "'+v+'", O_RDWR|O_CREAT, 0600) = 4'))
     link="/usr/lib/llvm-18/bin/ld.lld"
-    link_args=[link,"-m","elf32lriscv","-X","-T"+ab.LINK,"-o",contract["elf"].replace("<ROOT>",str(root)),obj]
+    link_args=[link,"-m","elf32lriscv","-X","-T"+ab.LINK,"-o",contract["elf"].replace("<ROOT>",str(root)),*objects]
     add(123,122,230,252,[invocation(link,link_args),'openat(AT_FDCWD, "'+obj+'", O_RDONLY) = 5'])
+    for j,v in enumerate(objects[1:]):
+        records[123].append((234+j,'openat(AT_FDCWD, "'+v+'", O_RDONLY) = 5'))
     add(124,100,280,291,[invocation(args("objdump")[0],args("objdump"))])
     add(125,100,300,311,[invocation("/usr/lib/llvm-18/bin/size",args("size"),missing),
                          invocation("/usr/bin/size",args("size"))])
@@ -109,7 +114,7 @@ def trace_fixture(case, contract, mutation="ok"):
     vec[36]=int(case in ev.ORIGINALS)
     struct.pack_into("<HH",vec,46,40,2)
     struct.pack_into("<10I",vec,92,0,2,0,0,132,16,0,0,4,16)
-    return ab.trace_sources(stream,contract,root,{} if mutation=="no_input" else {obj:bytes(vec)},ev.digest(b""))
+    return ab.trace_sources(stream,contract,root,{} if mutation=="no_input" else {n:bytes(vec) for n in objects},ev.digest(b""))
 
 
 def trace_cases(trial,lock):
@@ -231,6 +236,15 @@ def main():
     for i,row in enumerate(doc["cases"]):
         row.update(source_sha=head,run_id=7501,attempt=1,tree=doc["tree"],executed=True,
                    elf_sha256=ev.digest(bytes([i])),model_sha256=doc["model_sha256"])
+    hello,stall=[r for r in doc["cases"] if r["id"] in ev.HELLO]
+    for j,item in enumerate((hello,stall)):
+        item.update(elf_sha256=hello["elf_sha256"],capture_sha256=ev.digest(bytes([j])),
+                    hex_sha256="1"*64,readback_sha256="2"*64,preprocessed_sha256="3"*64)
+    for k in ("elf_sha256","hex_sha256","readback_sha256","preprocessed_sha256","capture_sha256"):
+        old=stall[k]
+        stall[k]=hello[k] if k=="capture_sha256" else "f"*64
+        trial("stall_"+k,lambda:ab.batch(doc),"an_pair")
+        stall[k]=old
     trial("same",lambda:ab.batch(doc))
     for k in ("tree","source_sha","model_sha256","run_id","attempt"):
         other=copy.deepcopy(doc)

@@ -162,11 +162,12 @@ module cva6_obi_probe_tb
   logic [3:0]  dcls_alarm;
 
   // AL controls and all other programs must see both stimuli tied low.
-  logic an_mei, an_done, an_inject, an_once, an_load_case, an_irq_case;
+  logic an_delay, an_mei, an_done, an_inject, an_once, an_load_case, an_irq_case;
   string an_case;
   logic [31:0] an_hook;
   initial begin
     if (!$value$plusargs("n_case=%s", an_case)) an_case = "";
+    an_delay = an_case == "hello-world-stall_0";
     an_load_case = an_case == "load_bus_error_0";
     an_irq_case = an_case == "irq_mtval_zero_0";
   end
@@ -277,7 +278,7 @@ module cva6_obi_probe_tb
       .MemBase       (MemBase),
       .MemWords      (MemWords)
   ) i_fetch (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(1'b0),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(1'b0),
       .req_i(noc_req.obi_fetch_req), .rsp_o(noc_resp.obi_fetch_rsp),
       .acc_o(f_acc), .acc_ok_o(f_ok), .acc_we_o(f_we), .acc_addr_o(f_addr), .acc_be_o(f_be),
       .acc_wdata_o(f_wdata), .idx_o(f_idx), .rdata_i(f_rdata),
@@ -296,7 +297,7 @@ module cva6_obi_probe_tb
       .MemBase       (MemBase),
       .MemWords      (MemWords)
   ) i_load (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(an_inject),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(an_inject),
       .req_i(noc_req.obi_load_req), .rsp_o(noc_resp.obi_load_rsp),
       .acc_o(l_acc), .acc_ok_o(l_ok), .acc_we_o(l_we), .acc_addr_o(l_addr), .acc_be_o(l_be),
       .acc_wdata_o(l_wdata), .idx_o(l_idx), .rdata_i(l_rdata),
@@ -315,7 +316,7 @@ module cva6_obi_probe_tb
       .MemBase       (MemBase),
       .MemWords      (MemWords)
   ) i_store (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(1'b0),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(1'b0),
       .req_i(noc_req.obi_store_req), .rsp_o(noc_resp.obi_store_rsp),
       .acc_o(s_acc), .acc_ok_o(s_ok), .acc_we_o(s_we), .acc_addr_o(s_addr), .acc_be_o(s_be),
       .acc_wdata_o(s_wdata), .idx_o(s_idx), .rdata_i(mem[s_idx]),
@@ -329,7 +330,7 @@ module cva6_obi_probe_tb
       .IdWidth(CVA6Cfg.ObiAmobusCfg.IdWidth), .Enabled(1'b0), .WriteAllowed(1'b0),
       .MemBase(MemBase), .MemWords(MemWords)
   ) i_amo (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(1'b0),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(1'b0),
       .req_i(noc_req.obi_amo_req), .rsp_o(noc_resp.obi_amo_rsp),
       .acc_o(), .acc_ok_o(), .acc_we_o(), .acc_addr_o(), .acc_be_o(), .acc_wdata_o(), .idx_o(),
       .rdata_i('0), .resp_hs_o(), .resp_rdata_o(), .resp_err_o(), .empty_o(),
@@ -341,7 +342,7 @@ module cva6_obi_probe_tb
       .IdWidth(CVA6Cfg.ObiMmuPtwbusCfg.IdWidth), .Enabled(1'b0), .WriteAllowed(1'b0),
       .MemBase(MemBase), .MemWords(MemWords)
   ) i_mmu_ptw (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(1'b0),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(1'b0),
       .req_i(noc_req.obi_mmu_ptw_req), .rsp_o(noc_resp.obi_mmu_ptw_rsp),
       .acc_o(), .acc_ok_o(), .acc_we_o(), .acc_addr_o(), .acc_be_o(), .acc_wdata_o(), .idx_o(),
       .rdata_i('0), .resp_hs_o(), .resp_rdata_o(), .resp_err_o(), .empty_o(),
@@ -353,7 +354,7 @@ module cva6_obi_probe_tb
       .IdWidth(CVA6Cfg.ObiZcmtbusCfg.IdWidth), .Enabled(1'b0), .WriteAllowed(1'b0),
       .MemBase(MemBase), .MemWords(MemWords)
   ) i_zcmt (
-      .clk_i, .rst_ni, .cycle_i(cycle_q), .inject_error_i(1'b0),
+      .clk_i, .rst_ni, .cycle_i(cycle_q), .delay_i(an_delay), .inject_error_i(1'b0),
       .req_i(noc_req.obi_zcmt_req), .rsp_o(noc_resp.obi_zcmt_rsp),
       .acc_o(), .acc_ok_o(), .acc_we_o(), .acc_addr_o(), .acc_be_o(), .acc_wdata_o(), .idx_o(),
       .rdata_i('0), .resp_hs_o(), .resp_rdata_o(), .resp_err_o(), .empty_o(),
