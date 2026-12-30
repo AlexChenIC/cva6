@@ -780,6 +780,26 @@ def program_symbols(spec, sym):
     spec["_sym"]=sym
 
 
+def add_binding(p,w,args,regs):
+    # The assembler can contract exactly these two source forms to RVC.
+    # Require the actual encoding, ordered operands, identities and writeback.
+    op,d,a,b,_=decode(w)
+    source=[int(p[n][1:]) for n in ("rs1","rs2","rd")]
+    actual=[a,b,d]
+    need(op=="add","al_add")
+    if actual==source:
+        form="direct" if w&3==3 else "compressed"
+    elif (p["num"],w)==(18,0x9106) and source==[1,2,2] and actual==[2,1,2]:
+        form="c.add_x2_x1"
+    elif (p["num"],w)==(36,0x8106) and source==[1,0,2] and actual==[0,1,2]:
+        form="c.mv_x2_x1"
+    else:
+        raise ValueError("al_registers")
+    need(args==[regs[a],regs[b]] and [regs[source[0]],regs[source[1]]]==[p["lhs"],p["rhs"]]
+         and (sum(args)&MASK32)==p["low_sum"],"al_add")
+    return form
+
+
 class Program:
     def __init__(self, case, spec, words):
         self.case,self.spec, self.sym = case, spec, spec["_sym"]
@@ -791,6 +811,8 @@ class Program:
         self.counts=[]
         self.edges=[]
         self.ops=[]
+        self.forms=[]
+        self.exceptions=[]
         self.rds=[]
         self.wrs=[]
         self.events=[]
@@ -830,6 +852,7 @@ class Program:
                  and cause==2 and flush and post[:2]==[pc,2] and pc<csr[2]<self.start
                  and pc not in self.traps,"al_exception")
             self.traps.append(pc)
+            self.exceptions.append([pc,w>>20,cause,csr[2]])
             self.pc=csr[2]
             return
         self.diag["retirements"]+=1
@@ -923,9 +946,13 @@ class Program:
             self.rds.append([address,write,pc])
         elif op=="add":
             write=(x+y)&MASK32
-            if p and self.case=="ADD" and [a,b,d]==[int(p[n][1:]) for n in ("rs1","rs2","rd")]:
-                need(args==[x,y] and [x,y,write]==[p[n] for n in ("lhs","rhs","low_sum")],"al_add")
-                self.hit(pc)
+            if p and self.case=="ADD":
+                # addi x6,x14,0 in the forwarding checks can be a C.MV.
+                bypass=20<=p["num"]<=22 and (a,b,d)==(0,14,6) and w==0x833a
+                if not bypass:
+                    self.diag.update(add_rd=d,add_rs1=a,add_rs2=b,short=int(w&3!=3))
+                    self.forms.append([p["num"],add_binding(p,w,args,self.reg),d,a,b])
+                    self.hit(pc)
         elif op=="addi":
             write=(x+k)&MASK32
         elif op=="slli":
@@ -966,6 +993,6 @@ class Program:
         need(self.passed and self.host and not self.p and len(self.ops)==self.spec["operations"],"al_early")
         need([list(x) for x in loads]==self.rds and [list(x) for x in stores]==self.wrs,"al_access")
         need([p[0] for p in self.counts]==list(range(2,self.spec["count"]+2)),"al_missing")
-        return dict(points=self.counts,operations=len(self.ops),operation_pc=self.ops,
+        return dict(points=self.counts,add_forms=self.forms,startup_csr=self.exceptions,operations=len(self.ops),operation_pc=self.ops,
                     control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
                     path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)

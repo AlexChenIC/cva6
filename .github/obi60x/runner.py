@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.FIVE)
-PREVIOUS = "ef7b47df35bc7fd42eb7151eec3c0e1dee669187"
-PREVIOUS_TREE = "c3c1cc0ba1537c3ebafd25dbf8c72940d9f2a5e5"
+PREVIOUS = "fab1ebf52c76a0feb8f98d34d5a6ba06e3c05de2"
+PREVIOUS_TREE = "ed077bf42b069fc8a470f5bc2691874f8237c008"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -156,7 +156,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '1e52ffefade777c2e05ba6aa67e03302fad3ce422f38692389558fd1b738dbbe')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'b3ed246add2bc4fddaf90dfcd94ebddcfff7a91cce5b635ff9cfd9d6f1d175b1')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -186,7 +186,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -2195,7 +2195,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=16" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=17" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2234,7 +2234,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "5dd437b3f8a2cc1a97778573efa7f890fc9f8bf8", "bender_preimage")
+             "db7e2de779d61157aaee47af59d158c7536c36ff", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2698,7 +2698,7 @@ wheel wheel_link witness
 )
 
 
-REVIEWED_CODES |= frozenset(['al_access', 'al_add', 'al_base', 'al_branch', 'al_comparison', 'al_delivery', 'al_discard', 'al_duplicate', 'al_early', 'al_edges', 'al_end', 'al_exception', 'al_extra', 'al_fail', 'al_gate', 'al_hart', 'al_host', 'al_jump', 'al_labels', 'al_link', 'al_load', 'al_map', 'al_missing', 'al_mret', 'al_opcode', 'al_open', 'al_operands', 'al_order', 'al_patch', 'al_pc', 'al_preprocess', 'al_raw', 'al_readback', 'al_skip', 'al_source', 'al_split', 'al_spurious', 'al_store', 'al_system', 'al_tail', 'al_waw', 'al_width', 'al_writeback'])
+REVIEWED_CODES |= frozenset(['al_access', 'al_add', 'al_base', 'al_branch', 'al_comparison', 'al_delivery', 'al_discard', 'al_duplicate', 'al_early', 'al_edges', 'al_end', 'al_exception', 'al_extra', 'al_fail', 'al_gate', 'al_hart', 'al_host', 'al_jump', 'al_labels', 'al_link', 'al_load', 'al_map', 'al_missing', 'al_mret', 'al_opcode', 'al_open', 'al_operands', 'al_order', 'al_patch', 'al_pc', 'al_preprocess', 'al_raw', 'al_readback', 'al_registers', 'al_skip', 'al_source', 'al_split', 'al_spurious', 'al_store', 'al_system', 'al_tail', 'al_waw', 'al_width', 'al_writeback'])
 
 def fault(exc):
     # Avoid free-form diagnostics. Retain the last candidate frame for triage.
