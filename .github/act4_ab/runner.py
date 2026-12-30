@@ -24,6 +24,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("825188554c81bbc946a6712fd7a924d296f77e51","390f4a22249da77ad10856ba73f3d28a5eddb8fd"),
     ("4c922a4caec897e74adf63fcd0e95070f50f047b","1a0871a929731c5d0ae4e6facdc1c203e88d42d9"),
     ("3b08207314c21649ea47dcdacea116d28042272e","af38e49a1ea1165da6921ee2fe7d70112f06f543"),
     ("47ccfc52a1c4a9c20a81a22d5be0b8e427051af5","99eb2c2adc520d0780febd1da643672cdf6d0ab4"),
@@ -145,7 +146,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="bfd46a49a9f683e32e1c8bd37a3b06aa1fe57fd9b003087150a9ad911c57b321"
+        check(digest(read(CODE/"lock.json"))=="196ef8c41f04a107a2418e5a7581f337fd6357956c0da8678c6c18849b8df168"
               and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
@@ -175,6 +176,7 @@ class Job:
             ".github/act4_ab/matrix.py",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
+            ".github/act4_ab/simulate.py",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")

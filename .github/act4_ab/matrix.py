@@ -27,7 +27,43 @@ REASONS=("an-attributes","an-isa","an-generator","an-member","an-symbol","an-bod
          "an-sail-timeout","an-trace","an-manifest","an-memory","an-absence","an-gen-version",
          "an-dir","an-driver","an-exception","an-axi","an-elf","an-uart",
          "an-deleted","an-selfcheck")
+REASONS+=("an-empty-output","an-trace-limit","an-output-limit","an-exec-absent","an-exec-extra",
+          "an-signal-abrt","an-signal-segv","an-signal-kill","an-signal-term","an-signal-other",
+          "an-exec-variant","an-rc-count","an-rc-value","an-exit-group","an-no-csr-op",
+          "an-final-mode","an-final-store","an-final-order","an-final-pc","an-trap-match")
 PHASES=("cold","warm")
+DENIED={"priv/S/S_scsr_insufficient_priv-00.S":512,"priv/S/S_scsr_insufficient_priv-01.S":511}
+DISABLED=("rv32i/Zicsr/Zicsr-csrrw-00.S","rv32i/Zicsr/Zicsr-csrrwi-00.S")
+
+
+def evidence_file(path,limit):
+    # A missing, empty or oversized ordinary output fails this ID. Unsafe
+    # paths, links or mutations still abort the experiment.
+    st=path.lstat()
+    check(path.resolve(strict=True)==path.absolute() and stat.S_ISREG(st.st_mode)
+          and st.st_nlink==1,"unsafe-file")
+    check(st.st_size>0,"an-empty-output")
+    check(st.st_size<=limit,"an-trace-limit" if limit==64<<20 else "an-output-limit")
+    return read(path,limit)
+
+
+def process_cause(log,rc):
+    calls=[x for x in log.splitlines() if "execve(" in x and "Variane_testharness" in x]
+    if not calls:
+        return "an-exec-absent"
+    if len(calls)!=1:
+        return "an-exec-extra"
+    if "execveat(" in log:
+        return "an-exec-variant"
+    for signal,tag in (("SIGABRT","abrt"),("SIGSEGV","segv"),("SIGKILL","kill"),("SIGTERM","term")):
+        if signal in log:
+            return "an-signal-"+tag
+    if "+++ killed by" in log or "SIGALRM" in log:
+        return "an-signal-other"
+    pid=calls[0].split()[0]
+    codes=re.findall("^"+re.escape(pid)+r"\s+\+\+\+ exited with (\d+) \+\+\+$",log,re.M)
+    return "an-rc-count" if len(codes)!=1 else "an-rc-value" if int(codes[0])!=rc else "an-exit-group"
+
 TIMES=("host","dependencies","modules_tools","build_model","cache_validation","generate","add_elf",
        "add_dut","batch","reconcile","wall")
 TRAPS=("INSTR_ADDR_MISALIGNED","INSTR_ACCESS_FAULT","ILLEGAL_INSTR","BREAKPOINT","LD_ADDR_MISALIGNED",
@@ -132,7 +168,11 @@ def locations(ctx,dest,meta,spec):
         word=int(m[2],16)
         if not start<=pc<end or m[3].startswith("."):
             continue
-        if spec["op"] and m[3]!=spec["op"]:
+        if spec["op"]=="c.nop":
+            # The ratified C.NOP encoding also prints as C.ADDI x0,0.
+            if word!=0x0001 or len(m[2])!=4:
+                continue
+        elif spec["op"] and m[3]!=spec["op"]:
             continue
         if not spec["op"] and word in (0x13,1):
             continue
@@ -143,7 +183,9 @@ def locations(ctx,dest,meta,spec):
         check(len(offsets)==1 and pc not in words and
               int.from_bytes(data[offsets[0]:offsets[0]+n],"little")==word,"an-opcode")
         words[pc]=word
-    check(words,"an-opcode")
+    # B0 may substitute LI under the selected U + Zicntr combination.
+    # Run that original, but missing opcodes can never satisfy coverage.
+    check(words or spec["id"] in DISABLED,"an-opcode")
     return words
 
 
@@ -160,6 +202,8 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
     else:
         check(dasm is None,"control-unexpected-disassembly")
     i=hits=entries=pairs=intr=modes=0
+    denied=DENIED.get(p["id"])
+    faults=[]
     cycle=-1
     stores=[]
     events=[]
@@ -170,6 +214,9 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
         exc=re.fullmatch(r"([A-Z_]+) exception @ 0x([0-9a-f]+) \(0x([0-9a-f]+)\)",line)
         if exc:
             check(exc[1] in TRAPS and (code or decoded[i]==line),"an-exception")
+            addr,insn=int(exc[2],16),int(exc[3],16)
+            if denied and exc[1]=="ILLEGAL_INSTR" and pcs.get(addr)==insn and insn&0xfffff==0x022f3:
+                faults.append((addr,insn))
             counts[TRAPS.index(exc[1])]+=1
             events.append(line)
             i+=1
@@ -201,12 +248,26 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
             witness.update(struct.pack("<IIB",pc,word,mode))
         for store in re.finditer(r" mem 0x([0-9a-f]{8}) 0x([0-9a-f]{8})",m[4]):
             if int(store[1],16)==meta["tohost"]:
-                check(word==0x0012a023 and mode==3 and i+2==len(raw),"an-terminal")
+                check(word==0x0012a023,"an-final-store")
+                check(mode==3,"an-final-mode")
+                check(i+2==len(raw),"an-final-order")
                 offsets=[off+pc-a for a,_,fs,off,fl in meta["loads"] if fl&1 and a<=pc and pc+4<=a+fs]
                 check(len(offsets)==1 and struct.unpack_from("<I",elf,offsets[0])[0]==word,"terminal-elf-pc")
                 stores.append(int(store[2],16))
         i+=2
         pairs+=1
+    if denied and not code:
+        # The frozen two split files consist of inaccessible higher-mode
+        # CSR reads, not ordinary retiring ALU ops. Bind every illegal trap.
+        registers=[x for x in range(0x300,0x400)]+[x for x in range(0x700,0x800) if x!=0x7aa]
+        registers+=list(range(0xb00,0xc00))+list(range(0xf00,0x1000))
+        wanted=registers[:512] if denied==512 else registers[512:]
+        check(len(faults)==denied==counts[TRAPS.index("ILLEGAL_INSTR")] and
+              len({pc0 for pc0,_ in faults})==denied and
+              [insn>>20 for _,insn in faults]==wanted,"an-trap-match")
+        witness.update(json.dumps(faults).encode())
+        r.update(body_pc=faults[0][0],instruction=faults[0][1])
+        hits=len(faults)
     r.update(trap_counts=counts,traps=sum(counts),interrupts=intr,hits=hits,mode_mask=modes,
              events=fingerprint(events),witness=witness.hexdigest(),retired_pairs=pairs,
              terminal_cycle=cycle,terminal_pc=pc,entry_count=entries,terminal_writes=len(stores),terminal_word=word,
@@ -214,6 +275,7 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
     check(entries==1 and stores==[1+2*code],"an-raw")
     r.update(tohost_raw=stores[0],decoded=stores[0]>>1)
     if not code:
+        check(pcs or p["id"] not in DISABLED,"an-no-csr-op")
         check(hits>0,"an-retire")
         if p["id"].startswith("priv/Exceptions"):
             check(sum(counts)>0,"an-trap")
@@ -258,6 +320,9 @@ def validate_extra(r,p,sha,tree,run,model,profile,allowed):
     projected["binding"]=suite.bind(projected)
     result=suite.validate_row(projected,p,sha,tree,run,model,profile,HEADER,allowed)
     if result:
+        if p["id"] in DENIED:
+            check(r["hits"]==counts[TRAPS.index("ILLEGAL_INSTR")]==DENIED[p["id"]]
+                  and r["instruction"]&0xfffff==0x022f3,"an-trap-match")
         check(r["hits"]>=1 and r["mode_mask"]&8 and r["mode_mask"]&~11==0 and
               r["entry"]<=r["body_pc"]<0xc0000000 and r["instruction"]>0 and
               (not p["id"].startswith("priv/Exceptions") or r["traps"]>0),"an-retire")
@@ -422,8 +487,16 @@ def run(job,data,template):
         simulate.simulate(ctx,pair,info,pcs,word,model)
         times["add_dut"]=now()-before
         before=now()
-        batch(ctx,source,template,model,phase)
-        times["batch"]=now()-before
+        try:
+            batch(ctx,source,template,model,phase)
+        finally:
+            times["batch"]=now()-before
+            if len(ctx.record.get("rv32i",[]))==38:
+                ctx.failure_code="an-partial"
+                partial=project(ctx,"INCOMPLETE","rejected")
+                partial["rv32i"]=ctx.record["rv32i"]
+                phase["base"]=partial
+                del ctx.failure_code
         before=now()
         reconcile(ctx,phase,model)
         job.verify(final=True)
@@ -487,11 +560,12 @@ def validate(d,lock,sha,tree,run,ok):
                   and inner["native"]==d["native"] and inner["host_checks"]==d["host_checks"]
                   and inner["tools"]==d["tools"] and all(inner["hashes"][k]==d["hashes"][k] for k in
                   ("lock","workflow","git_trees","licenses","site","environment","supply","build_report","build_cmd"))
-                  and len(inner["cases"])==2 and len(inner["rv32i"])==38 and len(x)==281
-                  and len(s["cpu_wall_ms"])==319 and (not ok or good),"an-inventory")
+                  and len(inner["cases"])==2 and len(inner["rv32i"])==38
+                  and len(s["cpu_wall_ms"])==38+len(x) and (len(x)==281 or not ok and not good)
+                  and (not ok or good),"an-inventory")
             elfs={r["elf"] for r in inner["cases"]+inner["rv32i"] if r.get("elf")}
             check(s["hit"] is bool(pos) and suite.fp(s["cache"]) and (not pos or s["cache"]==previous),"an-cache-hit")
-            check(s["times"]["wall"]>0 and s["times"]["batch"]>0 and
+            check((s["times"]["wall"]>0 or not ok and not good) and s["times"]["batch"]>0 and
                   (not pos or not any(s["times"][k] for k in TIMES[:4])),"an-budget")
             previous=s["cache"]
         for p,r in zip(extra,x):

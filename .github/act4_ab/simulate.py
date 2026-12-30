@@ -111,15 +111,27 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
           and opts["run_name"] is None and opts["interactive_gui"] is False, "simulation-manifest")
     rec.update(report=rhash,run_manifest=rmd,observed_cook_status=rep["status"] if rep.get("status")
                in ("fail","pass") else "UNKNOWN")
-    data=read(path/"testharness.log")
-    trace=read(path/"trace_rvfi_hart_00.dasm",64<<20)
-    ps=read(pf)
-    rec.update(stdout=digest(data),rvfi=digest(trace),process=digest(ps))
+    output=matrix.evidence_file if ext else read
+    ps=output(pf,16<<20)
+    rec.update(process=digest(ps))
+    data=output(path/"testharness.log",16<<20)
+    rec.update(stdout=digest(data))
+    if ext:
+        try:
+            actual=process(ps.decode(),model,elf,meta["tohost"],rc)
+        except Reject as err:
+            if str(err) in ("exec-count","driver-exit"):
+                raise Reject(matrix.process_cause(ps.decode(),rc)) from err
+            raise
+        rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
+    trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
+    rec.update(rvfi=digest(trace))
     if spec is None:
         rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
     else:
-        actual=process(ps.decode(),model,elf,meta["tohost"],rc)
-        rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
+        if not ext:
+            actual=process(ps.decode(),model,elf,meta["tohost"],rc)
+            rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
         if rc==1 and rec["observed_cook_status"]=="fail":
             rec["raw_status"]="FAIL"
         if not ext:
@@ -130,7 +142,7 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
         rec.update(banner(data.decode(),elf,word,idx,Path(case).name))
     dasm=path/"spike_dasm.log"
     if idx==0 and not (ext and rc):
-        body=read(dasm,64<<20)
+        body=output(dasm,64<<20)
         rec["dasm"]=digest(body)
         decoded=body.decode()
     else:
