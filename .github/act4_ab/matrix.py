@@ -77,7 +77,13 @@ def generate(ctx,data,extra,phase):
             if not src.exists():
                 continue
             b=read(src)
-            check("tests/"+k not in data and digest(b)==p["source"],"an-source")
+            check("tests/"+k not in data,"an-source")
+            observed=digest(b)
+            phase["observed"][k]=observed
+            # A different digest is a different input. Keep it outside the
+            # trusted source map, record the rejection and never compile it.
+            if observed!=p["source"]:
+                continue
             data["tests/"+k]=b
             phase["generated"]+=1
 
@@ -275,7 +281,9 @@ def single(job):
     start=now()
     fatal=False
     try:
-        check("tests/"+p["id"] in data,"an-missing")
+        check("tests/"+p["id"] in data,
+              "an-source" if p["id"] in ctx.generated_ids else "an-missing")
+        check(digest(data["tests/"+p["id"]])==p["source"],"i-source")
         item,meta,points=build_add.build(sub,data,template,p)
         r.update(phase="import")
         if extended:
@@ -295,7 +303,7 @@ def single(job):
         code=reason(fault)
         fatal=isinstance(fault,Reject) and str(fault) in ("deadline","tool-drift","unsafe-file",
               "stale-import","model-or-directory","run-drift","input-drift","wrong-import",
-              "i-source","i-drift","an-source","stale-reference","manifest-readback","exec-identity")
+              "i-source","i-drift","stale-reference","manifest-readback","exec-identity")
         r.update(state="INCOMPLETE",cause=code,last_rc=sub.calls[-1].get("rc") if sub.calls else None,
                  ms=now()-start)
         if r["phase"]=="verified":
@@ -384,7 +392,7 @@ def run(job,data,template):
         times=dict.fromkeys(TIMES,0)
         if kind=="cold":
             times.update(job.pre)
-        phase=dict(kind=kind,cache=None,hit=False,generated=0,generator_rc=None,generator_log=None,
+        phase=dict(kind=kind,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
                    times=times,extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
@@ -405,6 +413,7 @@ def run(job,data,template):
         source=dict(data)
         before=now()
         generate(ctx,source,plan(job.lock)[1],phase)
+        ctx.generated_ids=frozenset(phase["observed"])
         times["generate"]=now()-before
         before=now()
         pair,info,pcs,word=build_add.build(ctx,source,template)
@@ -448,7 +457,7 @@ def validate(d,lock,sha,tree,run,ok):
     previous=None
     for pos,s in enumerate(samples):
         check(type(s) is dict and set(s)=={"kind","cache","hit","generated","generator_rc","generator_log",
-              "times","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
+              "observed","times","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
               type(s["hit"]) is bool and number(s["generated"],0,39),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
               (s["generator_rc"] is None and not ok or number(s["generator_rc"],-127,255)) and
@@ -457,6 +466,12 @@ def validate(d,lock,sha,tree,run,ok):
               all(number(ms,0,18000000) for ms in s["times"].values()),"an-budget")
         check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=319 and all(
               type(v) is list and len(v)==2 and all(number(t,0,18000000) for t in v) for v in s["cpu_wall_ms"]),"an-budget")
+        observed=s["observed"]
+        wanted={p["id"]:p["source"] for p in extra if p["generated"]}
+        check(type(observed) is dict and set(observed)<=set(wanted) and
+              all(suite.fp(v) for v in observed.values()) and
+              sum(v==wanted[k] for k,v in observed.items())==s["generated"]
+              and (not ok or observed==wanted),"an-source")
         x=s["extra"]
         check(type(x) is list and len(x)<=len(extra),"an-inventory")
         inner=s["base"]
@@ -481,6 +496,9 @@ def validate(d,lock,sha,tree,run,ok):
             previous=s["cache"]
         for p,r in zip(extra,x):
             passed=validate_extra(r,p,sha,tree,int(run),model,fingerprint(lock["profile"]),allowed[1:])
+            if p["generated"] and observed.get(p["id"])!=p["source"]:
+                check(not passed and not ok and r["cause"]==("an-source" if p["id"] in observed else "an-missing")
+                      and r["phase"]=="start" and all(r[k] is None for k in suite.DIGESTS+suite.CODES),"an-source")
             if passed:
                 check(r["elf"] not in elfs,"an-collision")
                 elfs.add(r["elf"])
