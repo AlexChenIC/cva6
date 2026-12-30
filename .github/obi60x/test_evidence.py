@@ -98,7 +98,7 @@ def trace_fixture(case, contract, mutation="ok"):
     if mutation=="missing_root_wait":
         records[100]=[v for v in records[100] if not v[1].startswith("wait4(122,")]
     for j,path in enumerate(contract.get("input_set",[])):
-        records[122].append((215+j,'openat(AT_FDCWD, "'+ab.TESTROOT+'/'+path+'", O_RDONLY|O_CLOEXEC) = 7'))
+        records[122].append((215+j,'openat(AT_FDCWD, "'+(path if case in ev.AN else ab.TESTROOT+'/'+path)+'", O_RDONLY|O_CLOEXEC) = 7'))
     records[100]+=close(360)
     stream={p:"".join("1000.%06d %s\n"%x for x in sorted(rows)).encode() for p,rows in records.items()}
     # A structural ET_REL test vector with no instructions or program entry point.
@@ -106,7 +106,7 @@ def trace_fixture(case, contract, mutation="ok"):
     vec[:7]=b"\x7fELF\x01\x01\x01"
     struct.pack_into("<HHI",vec,16,1,243,1)
     struct.pack_into("<I",vec,32,52)
-    vec[36]=int(case in ev.FIVE)
+    vec[36]=int(case in ev.ORIGINALS)
     struct.pack_into("<HH",vec,46,40,2)
     struct.pack_into("<10I",vec,92,0,2,0,0,132,16,0,0,4,16)
     return ab.trace_sources(stream,contract,root,{} if mutation=="no_input" else {obj:bytes(vec)},ev.digest(b""))
@@ -203,7 +203,7 @@ def main():
                   "duration" if k=="cycles" else "raw_result")
         trial(case+"_bool",lambda:ev.check_terminal(case,spec,False,*args[1:]),"raw_result")
         trial(case+"_other",lambda:ev.check_terminal(case,spec,*args[:4],
-              (5 if case=="C1" or case in ev.FIVE else 1),*args[5:]),"raw_result")
+              (5 if case=="C1" or case in ev.ORIGINALS else 1),*args[5:]),"raw_result")
         contract=lock["host_contract"]["commands"][case]
         assert contract["cook"] == [ab.CP,"-BSs","./cook.py",*ab.control_args(spec)]
         assert contract["run"] == [ab.CP,"-BSs","./cook.py",*ab.run_args(spec)]

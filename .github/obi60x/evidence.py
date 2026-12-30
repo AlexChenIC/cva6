@@ -103,7 +103,7 @@ def inspect_elf(b, case, spec):
 
     ident, et, em, ver, pc, ph, sh, flags, eh, pe, pn, se, sn, si = unpack_from("<16sHHIIIIIHHHHHH", b)
     need(ident[:7] == b"\x7fELF\x01\x01\x01" and (et, em, ver, pc, flags, eh, pe, se)
-         == (2, 243, 1, BASE, int(case in FIVE), 52, 32, 40) and 0 < pn <= 128 and 0 < si < sn <= 1024, "rv32i")
+         == (2, 243, 1, BASE, int(case in ORIGINALS), 52, 32, 40) and 0 < pn <= 128 and 0 < si < sn <= 1024, "rv32i")
     ranges, mem, segs = [], {}, []
     for i in range(pn):
         t, off, va, pa, fs, ms, perm, align = unpack_from("<8I", b, ph+i*pe)
@@ -120,7 +120,7 @@ def inspect_elf(b, case, spec):
                          flags="".join(k for k, mask in zip("RWX", (4, 2, 1)) if perm & mask)))
         for j, v in enumerate(part(off, fs) + bytes(ms-fs), pa):
             mem[j & ~3] = mem.get(j & ~3, 0) | (v << ((j & 3)*8))
-    need(any(lo == BASE and fl & 1 and fs >= (16 if case in FIVE else spec["reference_text"]["bytes"])
+    need(any(lo == BASE and fl & 1 and fs >= (16 if case in ORIGINALS else spec["reference_text"]["bytes"])
              for lo, hi, fl, fs in ranges) and
          any(lo <= HOST <= hi-8 and fl & 2 for lo, hi, fl, fs in ranges), "layout")
     sections = [unpack_from("<10I", b, sh+i*se) for i in range(sn)]
@@ -139,13 +139,21 @@ def inspect_elf(b, case, spec):
             need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
                  (name==b"tdat" or sections[sec][2]&4) and name.decode() not in spec["_labels"], "al_labels")
             spec["_labels"][name.decode()]=value
+        if case in AN and re.fullmatch(rb"main|_init|_exit|exit|trap_entry|handle_trap|fail[0-9_a-z]*|page_a|page_b|scratch|ret[123]_site",name):
+            need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
+                 (name in (b"page_a",b"page_b",b"scratch") or sections[sec][2]&4) and name.decode() not in spec["_labels"],"an_labels")
+            spec["_labels"][name.decode()]=value
         if name in (b"_start", b"tohost"):
             need(name not in syms and 0 < sec < sn, "symbol_duplicate")
             s = sections[sec]
             need(s[2] & 2 and s[3] <= value < s[3]+s[5], "symbol_section")
             syms[name] = value
     need(syms == {b"_start": BASE, b"tohost": HOST} and mem[HOST] == mem[HOST+4] == 0, "symbols")
-    if case in FIVE:
+    if case in AN:
+        labels=spec["_labels"]
+        need({"main","_exit","_init","trap_entry","handle_trap"}<=set(labels) and
+             BASE<labels["_init"]<labels["_exit"]<HOST<labels["main"],"an_labels")
+    elif case in FIVE:
         program_symbols(spec,spec["_labels"])
     else:
         text = b"".join(mem[BASE+i].to_bytes(4, "little") for i in range(0, spec["reference_text"]["bytes"], 4))
@@ -254,7 +262,7 @@ def check_terminal(case, spec, rc, cook, status, done, host, errors, cycles):
          (case not in ("C3", "C3b") or cycles == spec["limit"] == 2000), "duration")
     if case in ("C3", "C3b"):
         return "*** FAILED *** (obi-probe: no tohost write within 2000 cycles) after 2000 cycles"
-    marker = "SUCCESS" if case == "C1" or case in FIVE else "FAILED"
+    marker = "SUCCESS" if case == "C1" or case in ORIGINALS else "FAILED"
     return f"*** {marker} *** (tohost = {host >> 1}) after {cycles} cycles"
 
 
@@ -339,7 +347,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
     need(not regression or case == "C3", "selection")
     extra = vector_commits = vector_issues = vector_returns = 0
     last_vector = first_vector = previous_trap = None
-    prog = Program(case,spec,words) if case in FIVE else None
+    decode_op = an_decode if case in AN else decode
+    prog = Directed(case,spec,words) if case in AN else Program(case,spec,words) if case in FIVE else None
     slots, dispatched = (FetchSlots() if prog else Slots()), {}
     request_epochs = deque()
     max_gap = 0
@@ -446,13 +455,13 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                 if offset in compares:
                     need(word & 0x707f == 0x1063 and operands[(ptr, start)] == compares[offset],
                          "compare_operands")
-                need(bool(st) == (decode(word)[0]=="sw" if prog else word & 127 == 35), "store_commit")
+                need(bool(st) == (decode_op(word)[0]=="sw" if prog else word & 127 == 35), "store_commit")
                 if st:
                     need(stid == ptr, "store_id")
                     authorized.append((pc, t))
-                if (decode(word)[0]=="lw" if prog else word & 127 == 3):
+                if (decode_op(word)[0]=="lw" if prog else word & 127 == 3):
                     need((ptr, start) in values and values.pop((ptr, start)) == value
-                         and pipe[2:5] == [1, rd, value] and rd == (decode(word)[1] if prog else (word >> 7) & 31)
+                         and pipe[2:5] == [1, rd, value] and rd == (decode_op(word)[1] if prog else (word >> 7) & 31)
                          and rd > 0, "load_writeback")
                 retired.append((pc-BASE)//4)
         else:
@@ -484,7 +493,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
              and ov == rd_en and oe <= ov and not (squashed and (wr or rd_en or mask)), "buffer")
         if wr:
             need(wt in issued and wi not in buffers and issued[wt][1] < t
-                 and (decode(instruction(words,issued[wt][0]))[0]=="lw" if prog else words[issued[wt][0]] & 127 == 3), "load_issue")
+                 and (decode_op(instruction(words,issued[wt][0]))[0]=="lw" if prog else words[issued[wt][0]] & 127 == 3), "load_issue")
             buffers[wi] = (wt, issued[wt][1])
         active, failed, exp_pm, seen_fetch = [], [], [], False
         for p, label in zip(PORTS, ("fetch", "load", "store", "amo", "ptw", "zcmt")):
@@ -521,10 +530,12 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                               (f" wdata=0x{wd:08x}" if we else ""))
                 ident = None
                 if p == "L":
-                    need(aid in buffers and be == 15 and addr % 4 == 0, "load_id")
+                    need(aid in buffers and addr % 4 == 0, "load_id")
                     ident = buffers[aid]
                     need(ident[0] in issued and issued[ident[0]][1] == ident[1], "grant_owner")
                     load_pc = issued[ident[0]][0]
+                    byte=case=="mbe_ro_zero" and instruction(words,load_pc)&0x707f==0x4003
+                    need(be==(1 if byte else 15),"load_id")
                     if bad:
                         need(load_pc == BASE+4 and ident[1] < t and fault_pc is None, "fault_issue")
                         error_at = t
@@ -576,8 +587,9 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                             need(lsu[8] == 5 and not val and not data and not response, "fault_consumer")
                             response = (*ident, t)
                         else:
-                            need(data == val and ident not in values, "load_data")
-                            values[ident] = val
+                            byte=case=="mbe_ro_zero" and instruction(words,issued[ident[0]][0])&0x707f==0x4003
+                            need(data == (val&255 if byte else val) and ident not in values, "load_data")
+                            values[ident] = data
             if p == "L":
                 need(rd_en == (rv & ready), "read_buffer")
         need(d["P_MEM"] == exp_pm, "grant_memory")
@@ -694,7 +706,7 @@ class FetchSlots(Slots):
 
     def issue(self, tick, pc, tid, tap, case, fault):
         slot_pc, slot_tid, bits, small = tap
-        need(pc % 2 == 0 and (slot_pc, slot_tid)==(pc, tid) and case in FIVE, "slot_identity")
+        need(pc % 2 == 0 and (slot_pc, slot_tid)==(pc, tid) and case in ORIGINALS, "slot_identity")
         def take(a):
             need(self.words[a], "al_delivery")
             generation, when, half = self.words[a].popleft()
@@ -996,3 +1008,132 @@ class Program:
         return dict(points=self.counts,add_forms=self.forms,startup_csr=self.exceptions,operations=len(self.ops),operation_pc=self.ops,
                     control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
                     path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)
+
+AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred")
+ORIGINALS = FIVE + AN
+
+def an_decode(w):
+    if w&3==3:
+        if w&127==103:
+            return "jalr",w>>7&31,w>>15&31,0,signed(w>>20,12)
+        if w&0x707f==0x4003:
+            return "lw",w>>7&31,w>>15&31,0,signed(w>>20,12)
+        if w&127 not in (3,35,99,111,115):
+            return "other",0,0,0,0
+    else:
+        f,q=w>>13,w&3
+        if q==2 and f==4 and not (w>>2&31) and w>>7&31:
+            return "jalr",w>>12&1,w>>7&31,0,0
+        if (q,f) not in ((1,1),(1,5),(1,6),(1,7),(0,2),(0,6),(2,2),(2,6)):
+            return "other",0,0,0,0
+    return decode(w)
+
+def an_marks(key, cmp, cs, hits):
+    checks={
+        "false_4k_alias":[0x13579bdf],
+        "mcause_warl":[0x8000001f,0],
+        "alu_chain_test":[320,7,102,5,10,10,0,8,16,12,4,12,9,2],
+        "mbe_ro_zero":[0,0,120],
+        "mstatus_wpri":[0,0,0],
+        "minstret-write":[5,MASK32,256],
+        "ras_empty_younger_pred":list(range(31,-1,-1))*3+[96]}
+    beq={"alu_chain_test":[7],"mstatus_wpri":[1],"ras_empty_younger_pred":[96]}.get(key,[])
+    need(len(cmp)==len(checks[key]),"an_count")
+    for j,(op,x,y,taken) in enumerate(cmp):
+        eq=j in beq
+        need(x==checks[key][j] and y==(0 if key=="ras_empty_younger_pred" and j<96 else x)
+             and op==("beq" if eq else "bne") and taken==((x==y)==eq),"an_compare")
+    need(hits==([32]*3 if key=="ras_empty_younger_pred" else [0]*3),"an_ras")
+    csr_map={"mbe_ro_zero":[784,784,768,768],"mstatus_wpri":[768]*4+[784]*4,
+             "mcause_warl":[834]*6,"minstret-write":[2946,2818,2818,2946,2818,2946,2818,2818,2946,2818]}
+    need([c[0] for c in cs]==csr_map.get(key,[]),"an_csr")
+    if key=="mcause_warl":
+        need(cs[1][1]==MASK32 and cs[2][2]==0x8000001f and cs[3][1]==0x7fe0 and
+             cs[4][2]==0 and cs[5][1]==cs[0][2],"an_csr")
+    if key=="mstatus_wpri":
+        need(all(cs[j+1][1]==MASK32 and cs[j+3][1]==cs[j][2] for j in (0,4))
+             and not cs[2][2]&0x7f800015 and not cs[6][2]&0xffffffcf,"an_csr")
+    if key=="mbe_ro_zero":
+        need(cs[0][1]==48 and not cs[1][2]&48 and cs[2][1]==64 and not cs[3][2]&64,"an_csr")
+    if key=="minstret-write":
+        need([c[2] for c in cs if c[2]!=None]==checks[key],"an_csr")
+
+class Directed:
+    """Fixed assembly bodies, original crt.S weak startup, no syscall library."""
+    def __init__(self,key,spec,words):
+        self.key,self.sym,self.words=key,spec["_labels"],words
+        self.diag=spec["_progress"]
+        self.pc=BASE
+        self.reg=[0]*32
+        self.hist=Counter()
+        self.body=False
+        self.events,self.cmp,self.cs,self.rd,self.wr=[],[],[],[],[]
+        self.diag.update(retirements=0,comparisons=0)
+
+    def commit(self,t,pc,w,args,pipe,rd,val,ex,cause,csr,post,flush):
+        s=self.sym
+        need(not ex and pc==self.pc and w==instruction(self.words,pc),"an_path")
+        need(pc not in (s.get("trap_entry"),s.get("handle_trap")) and
+             not any(pc==v for k,v in s.items() if k.startswith("fail")),"an_failure")
+        self.hist[pc]+=1
+        self.events.append([t,pc,w,rd,val])
+        self.diag["retirements"]+=1
+        if pc==s["main"]:
+            need(self.hist[s["_init"]]==1 and not self.body,"an_start")
+            self.body=True
+        if pc==s["_exit"]:
+            need(self.body and self.reg[10]==0,"an_exit")
+            self.body=False
+        op,d,a,b,k=an_decode(w)
+        x,y=self.reg[a],self.reg[b]
+        seq=pc+(4 if w&3==3 else 2)
+        nxt=seq
+        if op in ("beq","bne","blt","bge","bltu","bgeu"):
+            need(args==[x,y],"an_operands")
+            taken=dict(beq=x==y,bne=x!=y,bltu=x<y,bgeu=x>=y,
+                       blt=signed(x,32)<signed(y,32),bge=signed(x,32)>=signed(y,32))[op]
+            if self.body:
+                self.cmp.append([op,x,y,taken])
+                self.diag.update(comparisons=len(self.cmp),lhs=x,rhs=y)
+            if taken:
+                nxt=pc+k
+        elif op in ("jal","jalr"):
+            nxt=pc+k if op=="jal" else (x+k)&0xfffffffe
+            need(not d or pipe[2:5]==[1,d,seq],"an_link")
+        elif op=="system" and self.body:
+            need((w>>12)&7 in (1,2) and (not d or pipe[2:5]==[1,d,val]),"an_system")
+            self.cs.append([k,x,val if d else None])
+        elif op=="lw":
+            self.rd.append(((x+k)&MASK32,val,pc))
+        elif op=="sw":
+            self.wr.append(((x+k)&MASK32,15,y,pc))
+        if pipe[2] and pipe[3]:
+            need(pipe[3:5]==[rd,val],"an_write")
+            self.reg[rd]=val
+        self.pc=nxt
+
+    def finish(self,loads,stores):
+        s=self.sym
+        need(all(self.hist[s[k]]==1 for k in ("main","_exit","_init")) and not self.body
+             and stores==self.wr and stores[-1][:3]==(HOST,15,1) and
+             s["_exit"]<=stores[-1][3]<s["_exit"]+24,"an_end")
+        hit=[self.hist[s.get("ret%d_site"%i)] for i in (1,2,3)]
+        an_marks(self.key,self.cmp,self.cs,hit)
+        m=[x[:3] for x in stores[:-1]]
+        if self.key=="false_4k_alias":
+            a,b=s["page_a"],s["page_b"]
+            need(b-a==4096 and not a%4096 and m==[(b+24,15,0x13579bdf),(a+24,15,0x55667788)]
+                 and len(loads)==1 and loads==self.rd and loads[0][:2]==(b+24,0x13579bdf),"an_alias")
+        elif self.key=="mbe_ro_zero":
+            need(m==[(s["scratch"],15,0x12345678)] and len(loads)==len(self.rd)==1
+                 and loads[0]==(s["scratch"],0x12345678,self.rd[0][2]) and
+                 self.rd[0][:2]==(s["scratch"],120),"an_byte")
+        elif self.key=="ras_empty_younger_pred":
+            need(len(m)==len(loads)==3 and loads==self.rd and
+                 m==[(m[0][0]+j*4,15,v) for j,(_,v,_) in enumerate(loads)] and
+                 [i[0] for i in m]==[i[0] for i in loads],"an_stack")
+        else:
+            need(not self.rd and not loads and not m,"an_side_effect")
+        return dict(passed_body=True,retired=len(self.events),main_pc=s["main"],exit_pc=s["_exit"],
+                    comparison_count=len(self.cmp),body_csr=self.cs,return_sites=hit,
+                    comparisons_digest=digest(str(self.cmp).encode()),execution_digest=digest(str(self.events).encode()))

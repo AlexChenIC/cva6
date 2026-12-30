@@ -47,15 +47,15 @@ CONFIG = """probe-llvm18:
 """
 LIMIT = 760
 
-IDS = ("C1", "C2", "C3b", "C3", *ev.FIVE)
-PREVIOUS = "fab1ebf52c76a0feb8f98d34d5a6ba06e3c05de2"
-PREVIOUS_TREE = "ed077bf42b069fc8a470f5bc2691874f8237c008"
+IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
+PREVIOUS = "ccf7d9d89d9d42260760eed3c8a6f5f49464bbe9"
+PREVIOUS_TREE = "f0e661074cc34fc6c01103a8f691643e37966569"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
 EXPECTED = {"C1": (0, 0, "pass", 1, 0), "C2": (2, 1, "fail", 5, 2),
             "C3": (2, 1, "fail", None, None), "C3b": (2, 1, "fail", None, None)}
-EXPECTED.update(dict.fromkeys(ev.FIVE,EXPECTED["C1"]))
+EXPECTED.update(dict.fromkeys(ev.ORIGINALS,EXPECTED["C1"]))
 ISA = "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
 
 
@@ -87,7 +87,7 @@ def initial():
                 run_id=None, attempt=None, model_sha256=None, dut_sha=None,
                 status="INCOMPLETE", first_error=None, build="NOT_RUN", tools={},
                 stages=[], steps=[], writers_stopped=False, release_credit=False,
-                originals={k:"NOT_RUN" for k in ("ADD","LW","SW","BEQ","JAL")},
+                originals={k:"NOT_RUN" for k in ev.ORIGINALS},
                 cases=[dict(id=k, expected=list(EXPECTED[k]), executed=False,
                             raw_verdict="NOT_RUN", expectation_met=False,
                             evidence_status="NOT_RUN", reason="not_started") for k in IDS])
@@ -109,7 +109,7 @@ def batch(doc):
 
 
 def finish_controls(doc):
-    need(batch(doc)==9 and doc["writers_stopped"] is True and not doc["first_error"] and
+    need(batch(doc)==len(IDS) and doc["writers_stopped"] is True and not doc["first_error"] and
          doc["actual_parent"]==PREVIOUS and doc["checkout_after"]==doc["source_sha"]
          and doc["checkout_tree_after"]==doc["tree"] and doc["build"]=="CHECKED"
          and exact(doc["build_rc"],0) and exact(doc["cook_dependencies_rc"],0) and
@@ -119,7 +119,7 @@ def finish_controls(doc):
         got = (row["driver_rc"],row["cook_rc"],row["cook_status"],obs["raw_tohost"],obs["decoded"])
         need(row["expectation_met"] is (key != "C3") and exact(row["sw_rc"],0) and
              all(exact(v,w) for v,w in zip(got, EXPECTED[key])) and
-             row["raw_verdict"] == ("PASS" if key=="C1" or key in ev.FIVE else "FAIL") and
+             row["raw_verdict"] == ("PASS" if key=="C1" or key in ev.ORIGINALS else "FAIL") and
              row["compiler"]["all_zero"] is True and obs["useful_fetch"]>0 and
              row["compiler"]["git_prefix"]["count"]==6 and row["compiler"]["git_prefix"]["all_zero"] is True and
              row["launch_pid_verified"] is True and
@@ -151,12 +151,19 @@ def finish_controls(doc):
                  and obs["err"]==0 and obs["data_queues_empty"] and row["compiler"]["pid_tree_and_waits"] is True
                  and hex_digest(row["compiler"]["input_set_sha256"]) and hex_digest(row["preprocessed_sha256"])
                  and row["compiler"]["archive_count"]==0 and doc["originals"][key]=="MATCHED","al_gate")
-    need(len({r["capture_sha256"] for r in doc["cases"]})==9,"mixed_identity")
-    doc["status"]="THREE_PLUS_FIVE_MATCHED"
+        if key in ev.AN:
+            need(row["selection"]==key and row["run_key"]==key+"_0" and
+                 obs["passed_body"] is True and obs["retired"]>0 and obs["comparison_count"]>0 and
+                 hex_digest(obs["execution_digest"]) and obs["err"]==0 and obs["data_queues_empty"] and
+                 row["compiler"]["pid_tree_and_waits"] is True and hex_digest(row["compiler"]["input_set_sha256"])
+                 and hex_digest(row["preprocessed_sha256"]) and row["compiler"]["archive_count"]==0
+                 and doc["originals"][key]=="MATCHED","an_gate")
+    need(len({r["capture_sha256"] for r in doc["cases"]})==len(IDS),"mixed_identity")
+    doc["status"]="AN_DIRECTED_MATCHED"
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'b3ed246add2bc4fddaf90dfcd94ebddcfff7a91cce5b635ff9cfd9d6f1d175b1')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '62108bfabcbf8aa63f624fba8f2e32049980d5e99e32857c906b6fc5293ed631')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -186,7 +193,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -313,7 +320,7 @@ VERSIONS = {
 }
 # Stage ceilings are additionally subject to one monotonic 760-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
-              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3b=145, C3=145, **dict.fromkeys(ev.FIVE,145))
+              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3b=145, C3=145, **dict.fromkeys(ev.ORIGINALS,145))
 
 
 def safe_atom(value):
@@ -539,7 +546,7 @@ def inventory_linux(candidate, inventory=False):
         check_tool_output(k, out, tools)
     query = lock["host_contract"]["commands"]["C1"]["query"]
     fq=[v.replace("-march=rv32i","-march="+ISA) for v in query]
-    need(all(x["query"] == (fq if k in ev.FIVE else query)
+    need(all(x["query"] == (fq if k in ev.ORIGINALS else query)
              for k,x in lock["host_contract"]["commands"].items()),"rtlib_query")
     extra,_=candidate.call(fq,6,candidate.root,capture=True)
     tools["five_rtlib_sha256"]=validate_rtlib(extra,candidate.root)
@@ -1172,7 +1179,12 @@ def load_five(job):
                            "    asm_tests: "+spec["source"].replace("verif/tests","<path_var>")],"selection")
 
 
+AN_OPTS=FIVE_OPTS[:5]+["Iverif/tests/custom/env","Iverif/tests/custom/common","includebuild/an-crt.h","fuse-ld=lld"]
+AN_HEADER=b'#include "crt.S"\n.text\n'
+
 def check_opens(events, owners, expected, base):
+    custom=expected["key"] in {k+"_0" for k in ev.AN}
+    folder=base if custom else base/TESTROOT
     required=set(expected["input_set"])
     seen=set()
     for pid,lines in events.items():
@@ -1184,11 +1196,11 @@ def check_opens(events, owners, expected, base):
                 continue
             p=Path(os.path.normpath(base/m[1]))
             if p.suffix in (".h",".S"):
-                need(base/TESTROOT in p.parents and p.resolve()==p and owners[pid]!="link","al_extra")
-                name=str(p.relative_to(base/TESTROOT))
+                need(folder in p.parents and p.resolve()==p and owners[pid]!="link","al_extra")
+                name=str(p.relative_to(folder))
                 need(name in required,"al_extra")
                 seen.add(name)
-    need(seen==required and len(seen)==5,"al_open")
+    need(seen==required and len(seen)==(4 if custom else 5),"al_open")
     return digest(json.dumps(sorted(seen)).encode())
 
 
@@ -1204,7 +1216,7 @@ def control_args(spec):
     orig = "selector" in spec
     args = ["sw-compile", "-t", TARGET, "-c", LABEL, "--linker", LINK, "--march", ISA if orig else "rv32i",
             "--mabi", "ilp32"]
-    for o in (FIVE_OPTS if orig else OPTS):
+    for o in (AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS):
         args.extend(["--options", o])
     args.extend(["--out", spec["key"]])
     for d in spec["defines"]:
@@ -2195,7 +2207,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=17" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=18" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2234,7 +2246,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "db7e2de779d61157aaee47af59d158c7536c36ff", "bender_preimage")
+             "fc022b4ad860d6a598220b06d1a5af754996fdaa", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2426,11 +2438,18 @@ class Candidate:
     def control(self, row):
         case = row["id"]
         spec = dict(self.lock["controls"][case])
-        orig = case in ev.FIVE
+        orig = case in ev.ORIGINALS
         if orig:
             need(fixed_sources(self,True)==self.doc["five_inputs"]["after"],"al_source")
             row.update(selection=spec["selector"],run_key=spec["key"],progress={})
             spec.update(_labels={},_progress=row["progress"])
+        if case in ev.AN:
+            path=self.base/"build"/"an-crt.h"
+            if case==ev.AN[0]:
+                plain(self.root,path,fresh=True)
+                with path.open("xb") as f:
+                    f.write(AN_HEADER)
+            need(raw(self.root,path)==AN_HEADER and spec["adapter"]==digest(AN_HEADER),"an_header")
         key = spec["key"]
         out = self.base/"build"/TARGET
         comp = out/"compile"/key
@@ -2459,10 +2478,15 @@ class Candidate:
             args += [driver[-1],"-E","-P"]
             pp,_=self.call(args,15,capture=True)
             indices=[int(x) for x in re.findall(r"\btest_([0-9]+)\s*:",pp)]
-            need(indices==[p["num"] for p in spec["points"]] and "tohost" in pp,"al_preprocess")
+            if case in ev.AN:
+                need(all(pp.count(k)==1 for k in ("_start:", "main:", "_init:", "_exit:", "\ntohost:")),"an_preprocess")
+            else:
+                need(indices==[p["num"] for p in spec["points"]] and "tohost" in pp,"al_preprocess")
             row["preprocessed_sha256"]=digest(pp.encode())
             row["preprocessed_numbers"]=len(indices)
         rc, _ = self.cook(control_args(spec), 45, sw=sw)
+        if case in ev.AN:
+            need(raw(self.root,path)==AN_HEADER,"an_header")
         if rc and orig:
             al_diagnostic(self,row)
         row["sw_rc"] = rc
@@ -2485,7 +2509,7 @@ class Candidate:
         need(rep["recipe"] == swm["recipe"] == "sw-compile" and rep["status"] == "pass",
              "software_report")
         expected = dict(target=TARGET, test_name=key, toolchain=LABEL, march=ISA if orig else "rv32i", mabi="ilp32",
-                        linker_file=LINK, preprocessor_directives=spec["defines"], options=FIVE_OPTS if orig else OPTS,
+                        linker_file=LINK, preprocessor_directives=spec["defines"], options=AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
                         src_files=[spec["source"]])
         opts = swm["options"]
         need(all(opts[k] == v for k, v in expected.items()) and
@@ -2643,6 +2667,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
+an_alias an_byte an_compare an_count an_csr an_end an_exit an_failure an_gate an_header an_link an_operands an_path an_preprocess an_ras an_side_effect an_stack an_start an_system an_write an_labels
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
@@ -2777,7 +2802,8 @@ def project(doc):
         result["cases"].append(view)
     result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"][:3])
     result["legacy_regression_hit"] = doc["cases"][3].get("regression_hit") is True
-    result["matched_originals"]=sum(r["expectation_met"] is True for r in doc["cases"][4:])
+    result["matched_originals"]=sum(r["expectation_met"] is True for r in doc["cases"][4:9])
+    result["matched_extension"]=sum(r["expectation_met"] is True for r in doc["cases"][9:])
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
     return result
 
@@ -2785,8 +2811,8 @@ def project(doc):
 def publish(doc, out, summary):
     result=project(doc)
     payload=json.dumps(result,sort_keys=True,allow_nan=False,indent=2).encode()+b"\n"
-    need(len(payload)<256<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
-    lines=["### cv32a60x · AL · "+doc["status"], "",
+    need(len(payload)<480<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
+    lines=["### cv32a60x · AN · "+doc["status"], "",
            "Commit \x60"+(doc["source_sha"] or "unconfirmed")+"\x60. Experimental controls and LLVM 18 engineering cases.",
            "", "| Control | Driver | Cook | Raw verdict | Expectation matched |",
            "|---|---:|---:|---|---|"]
@@ -2840,7 +2866,7 @@ def main():
             doc["writers_stopped"]=False
     doc["elapsed_seconds"]=round(time.monotonic()-started,3)
     publish(doc,out,summary)
-    return 0 if doc["status"]=="THREE_PLUS_FIVE_MATCHED" and not doc["first_error"] else 1
+    return 0 if doc["status"]=="AN_DIRECTED_MATCHED" and not doc["first_error"] else 1
 
 
 if __name__=="__main__":

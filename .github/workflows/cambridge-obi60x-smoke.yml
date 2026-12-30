@@ -28,12 +28,12 @@ jobs:
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 17
+          fetch-depth: 18
           submodules: false
           persist-credentials: false
           clean: false
           lfs: false
-      - name: Build once, check C1 C2 C3b, legacy C3 and five RV32UI programs
+      - name: Build once, check control and directed programs with legacy C3 diagnosis
         shell: bash
         timeout-minutes: 14
         env:
