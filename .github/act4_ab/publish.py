@@ -12,6 +12,7 @@ from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, diges
                     read, check, parse, finish)
 from profile_emit import HEADER
 import engineering
+import suite
 import supply
 from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS, CM_HOST, MODE_BITS
 
@@ -68,6 +69,8 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "cmake-jobs","cmake-source","cmake-bind","lock-binding","abi-internal","abi-order")+tuple("abi-"+r for r in HOST_REASONS)
 
 
+DIRECT+=("i-check",)
+REASONS+=suite.ERRORS
 DIRECT+=engineering.STEPS+("spike-headers",)
 REASONS+=engineering.REASONS+("spike-header",)
 
@@ -279,7 +282,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -323,6 +326,12 @@ def validate(d,lock,sha,tree,run,ok):
               all(cases[0][k] is None for k in ("diagnostic","mutation","original")), "proof-control")
 
 
+def validate_all(d,lock,sha,tree,run,ok):
+    check(type(d) is dict and "rv32i" in d,"i-reconcile")
+    validate({k:v for k,v in d.items() if k!="rv32i"},lock,sha,tree,run,ok)
+    suite.verify_extension(d,lock,ok,REASONS[1:])
+
+
 def emit():
     root=Path(os.environ["AB_TEMP"])
     stage=root/"ab04-stage"
@@ -331,28 +340,29 @@ def emit():
         check(folder.resolve(strict=True)==folder and folder.is_dir() and folder.stat().st_uid==os.getuid()
               and stat.S_IMODE(folder.stat().st_mode)==0o700, "proof-directory")
     check(sorted(p.name for p in stage.iterdir())==["proof.json"] and not list(out.iterdir()),"proof-scope")
-    body=read(stage/"proof.json",49152)
+    body=read(stage/"proof.json",262144)
     d=parse(body)
     check(body==(json.dumps(d,ensure_ascii=True,allow_nan=False,sort_keys=True)+"\n").encode(),"proof-canonical")
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30"
+    check(digest(lock)=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609"
           and digest(read(Path(__file__).resolve().parent/"engineering.py"))==pins["engineering_source"]
+          and digest(read(Path(__file__).resolve().parent/"suite.py"))==pins["suite_source"]
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "736266492443bc8f9be7c15acd14db7671b9d79acae53e3940a2e681872f2d42","proof-code")
+          "144ce5f64ecf574c1215cf45422c166a2d2325b8a669b0b706ff52c3fff776a5","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"
-    validate(d,parse(lock),os.environ["JOB_SHA"],os.environ["JOB_TREE"],os.environ["JOB_ID"],ok)
+    validate_all(d,parse(lock),os.environ["JOB_SHA"],os.environ["JOB_TREE"],os.environ["JOB_ID"],ok)
     for k,raw in (("lock",lock),("workflow",wf)):
         check(d["hashes"][k]==digest(raw) or (not ok and d["hashes"][k] is None),"proof-recheck")
     dst=out/"proof.json"
     with dst.open("xb") as f:
         check(f.write(body)==len(body),"proof-write")
-    check(list(out.iterdir())==[dst] and read(dst,49152)==body,"proof-final")
+    check(list(out.iterdir())==[dst] and read(dst,262144)==body,"proof-final")
 
 
 if __name__=="__main__":

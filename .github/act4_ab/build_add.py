@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Single-test adaptation of B0 build_plan.py. Real Sail first, always."""
+"""Per-file adaptation of B0 build_plan.py. Real Sail first, always."""
 import re
 from pathlib import Path
 from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, check, digest, read, parse,
@@ -15,7 +15,13 @@ def write_once(path, data):
     check(read(path)==data, "readback")
 
 
-def build(ctx, source, udbtext):
+def build(ctx, source, udbtext, spec=None):
+    from suite import labels as suite_labels
+    from publish import fingerprint
+    testcase=ID if spec is None else spec["id"]
+    expected_source=SRC if spec is None else spec["source"]
+    filename=Path(testcase).name
+    stem=Path(testcase).stem
     profile = ctx.temp/"profile"
     envdir = ctx.temp/"tests"/"env"
     work = ctx.temp/"act"
@@ -27,12 +33,12 @@ def build(ctx, source, udbtext):
     for k,data in source.items():
         if k.startswith("tests/env/") and k.endswith(".h"):
             write_once(envdir/Path(k).name,data)
-    program = ctx.temp/"tests"/ID
-    write_once(program,source["tests/"+ID])
-    labels = source_labels(read(program))
+    program = ctx.temp/"tests"/testcase
+    write_once(program,source["tests/"+testcase])
+    labels = source_labels(read(program)) if spec is None else suite_labels(read(program),spec)
     head = config_header(recipe,udbtext)
     write_once(work/"rvtest_config.h",head)
-    ctx.record["source"] = dict(id=ID,bytes=program.stat().st_size,sha256=SRC,
+    ctx.record["source"] = dict(id=testcase,bytes=program.stat().st_size,sha256=expected_source,
         label_count=len(labels),profile={n:digest(read(profile/n)) for n in cfg},
         header=digest(head),config_method="fixed-UDB-header-reconstruction",full_udb_validation=False)
     devices = parse(cfg["sail.json"])["platform"]
@@ -41,29 +47,34 @@ def build(ctx, source, udbtext):
         device = devices[k]
         check(device["supported"] is True and type(device["base"]) is int,"sail-platform")
         flags.append("-DSAIL_"+k.upper()+"_BASE_ADDRESS="+hex(device["base"]))
-    intermediate = work/"I-add-00.sig.elf"
-    sig = work/"I-add-00.sig"
-    result = work/"I-add-00.results"
-    final = work/"I-add-00.elf"
+    intermediate = work/(stem+".sig.elf")
+    sig = work/(stem+".sig")
+    result = work/(stem+".results")
+    final = work/(stem+".elf")
     negative = work/"control.elf"
     prefix = [cc,"-Wl,--no-warn-rwx-segments","-I"+str(profile),"-T"+str(profile/"link.ld"),
               "-O0","-g","-mcmodel=medany","-nostdlib","-I"+str(envdir),"-I"+str(work)]
     isa = ["-march=rv32i","-Xassembler","-march="+MARCH,"-mabi=ilp32"]
-    suffix = ["-DTEST_FLEN=32",'-DTEST_FILE="I-add-00.S"',program]
+    suffix = ["-DTEST_FLEN=32",f'-DTEST_FILE="{filename}"',program]
     readelf = cc.with_name("riscv64-unknown-elf-readelf")
     def compile_elf(dest,mode,extra):
-        check(not dest.exists() and digest(read(program))==SRC, "fresh-build")
+        if spec is not None:
+            ctx.row["phase"]=mode
+        check(not dest.exists() and digest(read(program))==expected_source, "fresh-build")
         ctx.call("gcc-"+mode,prefix+["-o",dest]+isa+extra+suffix,60,cwd=work)
         attrs = ctx.call("attributes-"+mode,[readelf,"-A",dest],15,cwd=work)
-        info,pcs = layout(read(dest),attrs,labels)
+        info,pcs = layout(read(dest),attrs,labels,spec)
         ctx.record[mode] = dict(sha256=digest(read(dest)),bytes=dest.stat().st_size,
                                 assembly=MARCH,**info)
         return info,pcs
     mid,_ = compile_elf(intermediate,"intermediate",["-DSIGNATURE",*flags])
+    if spec is not None:
+        ctx.row.update(phase="sail",intermediate=digest(read(intermediate)),header=digest(head),
+                       profile=fingerprint(ctx.record["source"]["profile"]))
     check(not sig.exists() and not result.exists(), "stale-reference")
     output = ctx.call("sail",[sail,"--config",profile/"sail.json","--test-signature="+str(sig),
                       "--signature-granularity","4",intermediate],100,cwd=work)
-    banner = 'RVCP-SUMMARY: TEST SIGRUN - Test File "I-add-00.S"'
+    banner = f'RVCP-SUMMARY: TEST SIGRUN - Test File "{filename}"'
     check(output.count("RVCP-SUMMARY")==1 and banner in output.splitlines()
           and output.splitlines().count("SUCCESS")==1
           and not re.search("FAILED|fatal|error|timeout|TEST PASSED",output,re.I), "sail-verdict")
@@ -72,21 +83,35 @@ def build(ctx, source, udbtext):
         values = re.findall("^"+field+r"\s+(0x[0-9a-fA-F]+)$",output,re.M)
         check(len(values)==1 and int(values[0],16)==mid[key], "sail-elf-map")
     sigdata = read(sig)
-    asm,expected = signature(sigdata)
+    asm,expected = signature(sigdata,spec is None)
     check(len(expected)==mid["end"]-mid["begin"], "signature-bounds")
     write_once(result,asm)
     ctx.record["sail_reference"] = dict(signature=digest(sigdata),results=digest(asm),
         words=len(expected)//4,entry=mid["entry"],output=digest(output.encode()),rc=0)
+    if spec is not None:
+        ctx.row.update(sail_rc=0,sail_log=digest(output.encode()),words=len(expected)//4,
+                       signature=digest(sigdata),results=digest(asm))
     meta,pcs = compile_elf(final,"selfcheck",["-DRVTEST_SELFCHECK",
                    '-DSIGNATURE_FILE="'+str(result)+'"',"-DXLEN=32"])
     for key in ("entry","begin","end","tohost","fromhost"):
         check(meta[key]==mid[key], "selfcheck-address")
     original = read(final)
+    if spec is not None:
+        off=meta["sigoff"]
+        check(len(expected)==meta["end"]-meta["begin"] and len(expected)>=4
+              and original[off:off+len(expected)]==expected,"embedded-signature")
+        check(read(program)==source["tests/"+testcase] and digest(read(work/"rvtest_config.h"))==HEADER
+              and read(sig)==sigdata and read(result)==asm and all(read(profile/n)==v for n,v in cfg.items()),
+              "input-drift")
+        ctx.record["registered"]=[dict(id=testcase,sha256=digest(original),expected="PASS",march=MARCH,abi="ilp32")]
+        ctx.row.update(elf=digest(original),pc_map=fingerprint(list(pcs.items())),
+                       **{k:meta[k] for k in ("begin","end","tohost","fromhost","entry","sigoff","flags")})
+        return (testcase,final),meta,pcs
     changed, word = control(original,meta,expected)
     write_once(negative,changed)
     attrs = ctx.call("attributes-control",[readelf,"-A",negative],15,cwd=work)
     check(layout(read(negative),attrs,labels)==(meta,pcs) and read(final)==original
-          and read(program)==source["tests/"+ID] and digest(read(work/"rvtest_config.h"))==HEADER
+          and read(program)==source["tests/"+testcase] and digest(read(work/"rvtest_config.h"))==HEADER
           and read(sig)==sigdata and read(result)==asm
           and all(read(profile/n)==v for n,v in cfg.items()),"input-drift")
     ctx.record["registered"] = [

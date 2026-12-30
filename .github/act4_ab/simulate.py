@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Consume the exact Cook processes and files, retaining the control's raw failure."""
+from pathlib import Path
 import datetime
 import json
 import re
@@ -65,12 +66,20 @@ def external(ctx, idx, test, source, meta):
     return elf,md
 
 
-def one(ctx, model, item, idx, meta, pcs, word):
+def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     case,source=item
     test = "ab04-" + ("canary-" if idx else "original-") + ctx.sha[:12]
+    if spec is not None:
+        import suite
+        check(idx==0 and case==spec["id"] and case!=ID,"i-row")
+        test=suite.case_key(spec["op"],ctx.sha)
     path = ctx.repo/"build"/TARGET/"simulation"/MODE/test
     rec = dict(id=case,target=TARGET,key=test,sha=ctx.sha,tree=ctx.tree,march=MARCH,source=SRC,
                raw_status="INCOMPLETE",elf=digest(read(source)),model=digest(read(model,768<<20)))
+    if spec is not None:
+        check(ctx.row["elf"]==rec["elf"],"i-drift")
+        rec=ctx.row
+        rec.update(model=digest(read(model,768<<20)))
     ctx.record["cases"].append(rec)
     check(rec["model"]==ctx.record["model"]["sha256"] and not path.exists(), "model-or-directory")
     elf,md = external(ctx,idx,test,source,meta)
@@ -79,9 +88,13 @@ def one(ctx, model, item, idx, meta, pcs, word):
     check(not pf.exists(),"stale-exec")
     cmd=[ctx.strace,"-f","-s","4096","-e","trace=execve,execveat,exit_group","-o",pf,ctx.python,
          "-SB","cook.py","verilator-testharness-run","-t",TARGET,"-n",test,"--quiet"]
+    if spec is not None:
+        rec["phase"]="cook"
     rc,log=ctx.call("cook-"+str(idx),cmd,530,expected=None)
     rec.update(cook_rc=rc,cook_output=digest(log.encode()))
     check(rc in (0,1), "abnormal-tool-exit")
+    if spec is not None:
+        rec["phase"]="evidence"
     ctx.step="evidence-"+str(idx)
     no_errors(log)
     check(not re.search(r"RVCP-SUMMARY|\*\*\* (?:SUCCESS|FAILED) \*\*\*",log), "second-channel")
@@ -98,8 +111,15 @@ def one(ctx, model, item, idx, meta, pcs, word):
     trace=read(path/"trace_rvfi_hart_00.dasm",64<<20)
     ps=read(pf)
     rec.update(stdout=digest(data),rvfi=digest(trace),process=digest(ps))
-    rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
-    rec.update(banner(data.decode(),elf,word,idx))
+    if spec is None:
+        rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
+    else:
+        actual=process(ps.decode(),model,elf,meta["tohost"],rc)
+        rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
+        if rc==1 and rec["observed_cook_status"]=="fail":
+            rec["raw_status"]="FAIL"
+        check(rc==0,"i-terminal")
+    rec.update(banner(data.decode(),elf,word,idx,Path(case).name))
     dasm=path/"spike_dasm.log"
     if idx==0:
         body=read(dasm,64<<20)
@@ -108,7 +128,10 @@ def one(ctx, model, item, idx, meta, pcs, word):
     else:
         check(not dasm.exists(), "negative-dasm")
         decoded=None
-    rec.update(retire(trace.decode(),meta["tohost"],pcs,idx,decoded,meta,read(elf)))
+    retired=retire(trace.decode(),meta["tohost"],pcs,idx,decoded,meta,read(elf),spec)
+    if spec is not None:
+        retired["retired_labels"]=retired.pop("retired_add_labels")
+    rec.update(retired)
     rec.update(cook(rep,test,rc,idx))
     rec.update(after=digest(read(elf)),model_after=digest(read(model,768<<20)))
     check(rec["elf"]==rec["after"]==digest(read(source)) and rec["model"]==rec["model_after"]

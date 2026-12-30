@@ -64,8 +64,8 @@ def source_labels(data):
             for name,(rd,a,b) in zip(labels,triples,strict=True)}
 
 
-def signature(data):
-    check(digest(data) == SIG and re.fullmatch(rb"(?:[a-f0-9]{8}\n)+", data), "sail-signature")
+def signature(data, fixed=True):
+    check((not fixed or digest(data) == SIG) and re.fullmatch(rb"(?:[a-f0-9]{8}\n)+", data), "sail-signature")
     words = data.decode("ascii").splitlines()
     # B0 framework/src/act/sig_modify.py, XLEN 32. Never use a DUT trace here.
     lines = []
@@ -78,7 +78,7 @@ def signature(data):
         if word == "d3a91f6c":
             lines.append("trap_sigptr:")
     results = ("\n".join(lines) + "\n").encode()
-    check(digest(results) == RESULTS, "sail-results")
+    check(not fixed or digest(results) == RESULTS, "sail-results")
     return results, b"".join(struct.pack("<I", int(w, 16)) for w in words)
 
 
@@ -88,7 +88,7 @@ def abi_flags(value):
     return value
 
 
-def layout(data, attrs, labels):
+def layout(data, attrs, labels, spec=None):
     # Use the pinned pyelftools only inside the Linux experiment.
     from io import BytesIO
     from elftools.elf.elffile import ELFFile
@@ -133,11 +133,18 @@ def layout(data, attrs, labels):
     sigoff = offset(begin, end-begin, 2)
     pcs = {}
     for name in labels:
+        if spec is not None:
+            addr = symbol(name[0])+name[1]
+            insn, = struct.unpack_from("<I", data, offset(addr, 4, 1))
+            mask,bits=labels[name]
+            check(addr not in pcs and insn & mask==bits,"i-opcode")
+            pcs[addr]=insn
+            continue
         addr = symbol(name)
         insn, = struct.unpack_from("<I", data, offset(addr, 4, 1))
         check(addr not in pcs and insn == labels[name] and insn & 0xfe00707f == 0x33, "elf-add-opcode")
         pcs[addr] = insn
-    check(len(pcs) == 392, "elf-add-count")
+    check(len(pcs) == (392 if spec is None else spec["checkpoints"]), "elf-add-count")
     return dict(entry=entry, begin=begin, end=end, sigoff=sigoff, tohost=tohost,
                 fromhost=fromhost, loads=loads, march=MARCH, arch=ARCH, abi="ilp32", flags=e['e_flags']), pcs
 
@@ -174,7 +181,7 @@ def process(log, model, elf, host, code):
     return {"pid":int(m[1]), "driver_rc":int(codes[0]), "core":args[8].split("=")[1]}
 
 
-def retire(trace, address, pcs, code, dasm, meta, elf_bytes):
+def retire(trace, address, pcs, code, dasm, meta, elf_bytes, spec=None):
     writes, retired, entries = [], [], 0
     no_errors(trace)
     lines = trace.splitlines()
@@ -220,7 +227,8 @@ def retire(trace, address, pcs, code, dasm, meta, elf_bytes):
                     writes.append(int(w[2],16))
         else:
             raise Reject("mixed-hart-mode")
-    check(entries == 1 and len(pcs)==392 and retired == ([] if code else list(pcs)), "retired-add-set")
+    check(entries == 1 and len(pcs)==(392 if spec is None else spec["checkpoints"])
+          and retired == ([] if code else list(pcs)), "retired-add-set" if spec is None else "i-retire")
     check(writes == [1+code*2] and writes[0] >> 1 == code, "unique-raw-tohost")
     return {"retired_pairs":len(lines)//2, "terminal_cycle":cycle, "terminal_pc":pc,
             "terminal_word":word, "entry_count":entries, "retired_add_labels":len(retired), "terminal_writes":len(writes),
@@ -234,10 +242,10 @@ def no_errors(text):
                         r"\[FAILED\]|Traceback \(most recent", text, re.I), "mixed-or-axi-error")
 
 
-def banner(log, elf, word, code):
+def banner(log, elf, word, code, filename="I-add-00.S"):
     no_errors(log)
     token = "FAILED" if code else "PASSED"
-    summary = f'RVCP-SUMMARY: TEST {token} - Test File "I-add-00.S"'
+    summary = f'RVCP-SUMMARY: TEST {token} - Test File "{filename}"'
     check(log.count("RVCP-SUMMARY") == log.count("TestHarness initialized; starting execution")
           == log.count("(tohost") == 1 and summary in log.splitlines(), "uart-unique")
     driver = "FAILED" if code else "SUCCESS"

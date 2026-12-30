@@ -107,6 +107,7 @@ jobs:
               if os.environ["GITHUB_EVENT_NAME"]=="push":
                   # AI6 only. The new tip and its tree come from the actual checked-out event.
                   chain = (
+                      ("b8d31cf057d54c97923067332328175cd4f4d9a6","6ea979deb00941dbaa8a6c4dc239bba8f7abb9e3"),
                       ("27384dea1b42db42edc75f51f4142cad20419820","00876a0dc928c2fcf6194ce217897509034f0f8b"),
                       ("a78b56d6f717c854b68bedfd5030d5bacc554e63","ed1acf6d842b59f9067b4b291bc1ec9d0263bcf0"),
                       ("8298cf59b912a8ffd54b43f289905d532dcd90c4","c57ec871e96b1a3572cddfb2bfdfd0c5d180f95a"),
@@ -125,7 +126,7 @@ jobs:
                   need(event["ref"]==P["ref"] and event["after"]==head and event["before"]==chain[0][0])
                   need(all(event[key] is False for key in ("created","deleted","forced")))
                   if before_checkout:
-                      return 10
+                      return 11
                   need(head==rev(root,"HEAD"))
                   tree=rev(root,"HEAD^{tree}")
                   need(re.fullmatch("[0-9a-f]{40}",tree))

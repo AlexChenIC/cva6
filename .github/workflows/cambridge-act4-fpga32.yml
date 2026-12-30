@@ -34,27 +34,27 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == 27384dea1b42db42edc75f51f4142cad20419820 ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == b8d31cf057d54c97923067332328175cd4f4d9a6 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 10
+          fetch-depth: 11
           fetch-tags: false
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Build, run and reconcile original and canary
+      - name: Build one model and reconcile RV32I originals and ADD canary
         id: smoke
         shell: bash
         timeout-minutes: 36
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 27384dea1b42db42edc75f51f4142cad20419820" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 00876a0dc928c2fcf6194ce217897509034f0f8b ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA b8d31cf057d54c97923067332328175cd4f4d9a6" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 6ea979deb00941dbaa8a6c4dc239bba8f7abb9e3 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"
@@ -80,7 +80,7 @@ jobs:
           echo "### ENGINEERING_ONLY (no release credit) ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           /usr/bin/python3 -ISB -c 'import json,sys; v=json.load(open(sys.argv[1])); print("Native",v["native"],"· official phases",len(v["bound"]),"· DUT",v["dut"])' "$RUNNER_TEMP/ab04-public/proof.json" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" == success ]]; then
-            echo 'I-add PASS. Canary FAIL (expected). One original, one diagnostic.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'RV32I originals 39/39 PASS. ADD canary FAIL (expected, separate).' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Incomplete or failed. No approval.' >> "$GITHUB_STEP_SUMMARY"
           fi

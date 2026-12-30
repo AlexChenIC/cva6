@@ -23,6 +23,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("b8d31cf057d54c97923067332328175cd4f4d9a6","6ea979deb00941dbaa8a6c4dc239bba8f7abb9e3"),
     ("27384dea1b42db42edc75f51f4142cad20419820","00876a0dc928c2fcf6194ce217897509034f0f8b"),
     ("a78b56d6f717c854b68bedfd5030d5bacc554e63","ed1acf6d842b59f9067b4b291bc1ec9d0263bcf0"),
     ("8298cf59b912a8ffd54b43f289905d532dcd90c4","c57ec871e96b1a3572cddfb2bfdfd0c5d180f95a"),
@@ -136,7 +137,8 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="7b2b188d7c448d04f7c7b89f4377d32d1ce7413de571408e4574d2cc44a85a30"
+        check(digest(read(CODE/"lock.json"))=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609"
+              and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
         check(t["base"]==BASE and t["target"]==TARGET and t["source"]==ID
@@ -160,16 +162,20 @@ class Job:
                   and self.git(root,"rev-parse",parent+"^{tree}").strip()==ptree,"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={
+            ".github/act4_ab/build_add.py",
+            ".github/act4_ab/checks.py",
             ".github/act4_ab/lock.json",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
-            ".github/act4_ab/supply.py",
+            ".github/act4_ab/simulate.py",
+            ".github/act4_ab/suite.py",
             ".github/workflows/bender-up-to-date.yml",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}
+        permitted.add(".github/act4_ab/suite.py")
         permitted.update(".github/act4_ab/"+n for n in
           ("runner.py","checks.py","supply.py","profile_emit.py","profile_recipe.json","build_add.py",
            "publish.py","simulate.py","engineering.py","lock.json","README.md","test_ab.py"))
@@ -207,6 +213,8 @@ class Job:
         supply.native_tools(self)
         self.stage="dut"
         simulate.simulate(self,pair,info,pcs,word)
+        import suite
+        suite.run(self,data,template)
         self.stage="post"
         self.verify(final=True)
         self.stage="complete"
@@ -233,6 +241,7 @@ def main():
     finally:
         signal.alarm(0)
     payload=project(job,status,failure)
+    payload["rv32i"]=job.record.get("rv32i",[])
     target=Path(os.environ["STAGED_REPORT"])
     check(target.parent.resolve()==target.parent and target.name=="proof.json"
           and not list(target.parent.iterdir()),"receipt-dir")
