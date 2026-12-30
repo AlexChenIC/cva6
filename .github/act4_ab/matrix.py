@@ -33,6 +33,10 @@ REASONS+=("an-empty-output","an-trace-limit","an-output-limit","an-exec-absent",
           "an-final-mode","an-final-store","an-final-order","an-final-pc","an-trap-match")
 PHASES=("cold","warm")
 DENIED={"priv/S/S_scsr_insufficient_priv-00.S":512,"priv/S/S_scsr_insufficient_priv-01.S":511}
+DENIED.update({"priv/U/U_ucsr-%02d.S"%i:512 for i in range(6)})
+U_REGISTERS=[j for start in (0x100,0x500,0x900,0xd00) for j in range(start,start+0x300)]
+HINTS=("none","signal","sim-assert","axi-response","dpi","atomic","terminate","abort","sim-error",
+       "sail-config","sail-limit","sail-exit","sail-exception","sail-memory","sail-assert","sail-other")
 DISABLED=("rv32i/Zicsr/Zicsr-csrrw-00.S","rv32i/Zicsr/Zicsr-csrrwi-00.S")
 
 
@@ -71,7 +75,7 @@ TRAPS=("INSTR_ADDR_MISALIGNED","INSTR_ACCESS_FAULT","ILLEGAL_INSTR","BREAKPOINT"
        "ENV_CALL_MMODE","INSTR_PAGE_FAULT","LOAD_PAGE_FAULT","STORE_PAGE_FAULT")
 MORE_FP=("arch_id","events","witness")
 MORE_NUM=("traps","interrupts","mode_mask","hits","elf_ms","exec_ms","check_ms")
-EXT_FIELDS=suite.FIELDS|set(MORE_FP+MORE_NUM)|{"trap_counts","instruction","body_pc"}
+EXT_FIELDS=suite.FIELDS|set(MORE_FP+MORE_NUM)|{"trap_counts","instruction","body_pc","probe","hint"}
 def now():
     return time.monotonic_ns()//1000000
 
@@ -203,6 +207,7 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
         check(dasm is None,"control-unexpected-disassembly")
     i=hits=entries=pairs=intr=modes=0
     denied=DENIED.get(p["id"])
+    user_denied=p["id"].startswith("priv/U/U_ucsr-")
     faults=[]
     cycle=-1
     stores=[]
@@ -215,7 +220,8 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
         if exc:
             check(exc[1] in TRAPS and (code or decoded[i]==line),"an-exception")
             addr,insn=int(exc[2],16),int(exc[3],16)
-            if denied and exc[1]=="ILLEGAL_INSTR" and pcs.get(addr)==insn and insn&0xfffff==0x022f3:
+            mask,bits=(0xff07f,0x2073) if user_denied else (0xfffff,0x022f3)
+            if denied and exc[1]=="ILLEGAL_INSTR" and pcs.get(addr)==insn and insn&mask==bits:
                 faults.append((addr,insn))
             counts[TRAPS.index(exc[1])]+=1
             events.append(line)
@@ -257,11 +263,15 @@ def trace_rows(trace,dasm,meta,elf,pcs,p,code,r):
         i+=2
         pairs+=1
     if denied and not code:
-        # The frozen two split files consist of inaccessible higher-mode
+        # The frozen S and U split files consist of inaccessible higher-mode
         # CSR reads, not ordinary retiring ALU ops. Bind every illegal trap.
         registers=[x for x in range(0x300,0x400)]+[x for x in range(0x700,0x800) if x!=0x7aa]
         registers+=list(range(0xb00,0xc00))+list(range(0xf00,0x1000))
         wanted=registers[:512] if denied==512 else registers[512:]
+        if user_denied:
+            start=int(p["id"][-4:-2])*512
+            wanted=U_REGISTERS[start:start+512]
+            check(modes&1,"an-mode")
         check(len(faults)==denied==counts[TRAPS.index("ILLEGAL_INSTR")] and
               len({pc0 for pc0,_ in faults})==denied and
               [insn>>20 for _,insn in faults]==wanted,"an-trap-match")
@@ -291,6 +301,40 @@ def diagnostic(log,elf,filename):
     return dict(uart="FAILED",driver="FAILED",rvcp_count=1,cycles=int(match[0]))
 
 
+def sim_hint(data):
+    for token,value in ((b"r response errored","axi-response"),(b"b response errored","axi-response"),
+                        (b"assert","sim-assert"),(b"atomic","atomic"),(b"dpi","dpi"),
+                        (b"terminate called","terminate"),(b"abort","abort"),(b"%error","sim-error")):
+        if token in data.lower():
+            return value
+    return "signal"
+
+
+def sail_hint(log):
+    for token,value in (("config","config"),("instruction limit","limit"),("timeout","limit"),
+                        ("assert","assert"),("exception","exception"),("memory","memory"),("exit","exit")):
+        if token in log.lower():
+            return "sail-"+value
+    return "sail-other"
+
+
+def entry_witness(rec,trace,model,elf,meta):
+    # Diagnostic entry proof alone must never validate an abnormal exit.
+    code=read(elf)
+    stamp=digest(read(model,768<<20))
+    check(stamp==rec["model"] and digest(code)==rec["elf"]==rec["imported"],"run-drift")
+    rec.update(rvfi=digest(trace),model_after=stamp,after=digest(code))
+    entry=meta["entry"]
+    offsets=[off+entry-a for a,_,fs,off,fl in meta["loads"] if fl&1 and a<=entry and entry+4<=a+fs]
+    check(len(offsets)==1,"an-elf")
+    word=struct.unpack_from("<I",code,offsets[0])[0]
+    if word&3!=3:
+        word&=0xffff
+    hits=re.findall(rb"^3 0x([a-f0-9]+) \(0x([a-f0-9]+)\)",trace,re.M)
+    if any(int(pc,16)==entry and int(insn,16)==word for pc,insn in hits):
+        rec["probe"]="ENTRY"
+
+
 def gcc_reason(log):
     for token,reason in (("architecture","arch"),("extension","arch"),("unrecognized opcode","op"),
                          ("relocation","relocation"),("no such file","include"),("ld:","link")):
@@ -309,6 +353,12 @@ def validate_extra(r,p,sha,tree,run,model,profile,allowed):
     for k,v in fixed(p,sha,tree,run).items():
         check(type(r[k]) is type(v) and r[k]==v,"an-binding")
     ok=r["state"]=="VERIFIED"
+    check(r["probe"] in ("NONE","ARGV","ENTRY") and r["hint"] in HINTS,"an-binding")
+    if ok:
+        check(r["probe"]=="ENTRY" and r["hint"]=="none","an-binding")
+    if r["probe"]=="ENTRY":
+        check(all(suite.fp(r[k]) for k in ("process","rvfi","stdout","manifest","imported","elf","model","model_after"))
+              and r["model"]==model==r["model_after"] and r["imported"]==r["elf"]==r["after"],"an-binding")
     for k in MORE_FP:
         check(suite.fp(r[k]) or (not ok and r[k] is None),"an-binding")
     for k in MORE_NUM+("instruction","body_pc"):
@@ -321,8 +371,11 @@ def validate_extra(r,p,sha,tree,run,model,profile,allowed):
     result=suite.validate_row(projected,p,sha,tree,run,model,profile,HEADER,allowed)
     if result:
         if p["id"] in DENIED:
+            user=p["id"].startswith("priv/U/U_ucsr-")
+            mask,bits=(0xff07f,0x2073) if user else (0xfffff,0x022f3)
+            check(not user or r["mode_mask"]&1,"an-mode")
             check(r["hits"]==counts[TRAPS.index("ILLEGAL_INSTR")]==DENIED[p["id"]]
-                  and r["instruction"]&0xfffff==0x022f3,"an-trap-match")
+                  and r["instruction"]&mask==bits,"an-trap-match")
         check(r["hits"]>=1 and r["mode_mask"]&8 and r["mode_mask"]&~11==0 and
               r["entry"]<=r["body_pc"]<0xc0000000 and r["instruction"]>0 and
               (not p["id"].startswith("priv/Exceptions") or r["traps"]>0),"an-retire")
@@ -343,6 +396,8 @@ def single(job):
     r=sub.row=dict.fromkeys(EXT_FIELDS if extended else suite.FIELDS)
     run=int(os.environ["RUN_ID"])
     r.update(suite.fixed(p,ctx.sha,ctx.tree,run),phase="start",state="INCOMPLETE",raw_status="INCOMPLETE")
+    if extended:
+        r.update(probe="NONE",hint="none")
     start=now()
     fatal=False
     try:

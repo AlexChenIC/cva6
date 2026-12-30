@@ -117,15 +117,23 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     data=output(path/"testharness.log",16<<20)
     rec.update(stdout=digest(data))
     if ext:
+        from checks import launch
+        launch(ps.decode(),model,elf,meta["tohost"])
+        rec["probe"]="ARGV"
         try:
             actual=process(ps.decode(),model,elf,meta["tohost"],rc)
         except Reject as err:
             if str(err) in ("exec-count","driver-exit"):
+                rec["hint"]=matrix.sim_hint(data)
+                trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
+                matrix.entry_witness(rec,trace,model,elf,meta)
                 raise Reject(matrix.process_cause(ps.decode(),rc)) from err
             raise
         rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
     trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
     rec.update(rvfi=digest(trace))
+    if ext:
+        matrix.entry_witness(rec,trace,model,elf,meta)
     if spec is None:
         rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
     else:

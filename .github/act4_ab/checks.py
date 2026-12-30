@@ -166,11 +166,9 @@ def control(original, meta, expected):
     return result, int.from_bytes(expected[:4], "little")
 
 
-def process(log, model, elf, host, code):
-    # Only a successfully exec'd exact driver, with the exact loaded file and a normal exit.
+def launch(log,model,elf,host):
     runs = [s for s in log.splitlines() if "execve(" in s and "Variane_testharness" in s]
-    check(len(runs) == 1 and "+++ killed by" not in log and "SIGKILL" not in log
-          and "SIGALRM" not in log and "SIGTERM" not in log and "execveat(" not in log, "exec-count")
+    check(len(runs)==1 and "execveat(" not in log,"exec-count")
     m = re.fullmatch(r'(\d+)\s+execve\("([^"]+)", (\[.*\]), .*\)\s+= 0', runs[0])
     check(m is not None and m[2] == str(model), "exec-identity")
     args = parse(m[3])
@@ -180,6 +178,15 @@ def process(log, model, elf, host, code):
           and args[8]=="+core_name=cv32a6"
           and args[9:] == ["+signature=signature_output", "+UVM_TESTNAME=uvmt_cva6_firmware_test_c",
                            "+report_file=testharness.log.yaml", f"+tohost_addr={host:x}"], "exec-argv")
+    return m,args
+
+
+def process(log, model, elf, host, code):
+    # Only a successfully exec'd exact driver, with the exact loaded file and a normal exit.
+    runs = [s for s in log.splitlines() if "execve(" in s and "Variane_testharness" in s]
+    check(len(runs) == 1 and "+++ killed by" not in log and "SIGKILL" not in log
+          and "SIGALRM" not in log and "SIGTERM" not in log and "execveat(" not in log, "exec-count")
+    m,args=launch(log,model,elf,host)
     codes = re.findall("^"+m[1]+r"\s+\+\+\+ exited with (\d+) \+\+\+$", log, re.M)
     check(codes == [str(code)] and re.findall("^"+m[1]+r"\s+exit_group\((\d+)\)", log, re.M) == codes,
           "driver-exit")

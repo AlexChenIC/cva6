@@ -80,8 +80,16 @@ def build(ctx, source, udbtext, spec=None):
         ctx.row.update(phase="sail",intermediate=digest(read(intermediate)),header=digest(head),
                        profile=fingerprint(ctx.record["source"]["profile"]))
     check(not sig.exists() and not result.exists(), "stale-reference")
-    output = ctx.call("sail",[sail,"--config",profile/"sail.json","--test-signature="+str(sig),
-                      "--signature-granularity","4",intermediate],100,cwd=work)
+    cmd=[sail,"--config",profile/"sail.json","--test-signature="+str(sig),
+         "--signature-granularity","4",intermediate]
+    if ext:
+        rc,output=ctx.call("sail",cmd,100,cwd=work,expected=None)
+        ctx.row.update(sail_rc=rc,sail_log=digest(output.encode()))
+        if rc!=0:
+            ctx.row["hint"]=matrix.sail_hint(output)
+            check(False,"nonzero-exit")
+    else:
+        output=ctx.call("sail",cmd,100,cwd=work)
     banner = f'RVCP-SUMMARY: TEST SIGRUN - Test File "{filename}"'
     check(output.count("RVCP-SUMMARY")==1 and banner in output.splitlines()
           and output.splitlines().count("SUCCESS")==1
