@@ -2395,7 +2395,7 @@
         "g",
         "fno-inline",
         "funroll-all-loops",
-        "ffunction-sections",
+        "fno-function-sections",
         "fdata-sections",
         "Wl,-gc-sections",
         "falign-functions=16"
@@ -2993,7 +2993,7 @@
     "verif/tests/custom/cook_rv32i_selfcheck/rv32i_obi_fault_resident.S": "6cf3248c0867d447fbe1bd9d655e02247f63dcdaaf4af90d8bdcf64d5bb30a8c"
   },
   "combined": "a8882032f81eedd462ff3bde0c4a90a8b87750623000b230694ce08e7bc082f8",
-  "workflow": "a814526629d6087ec5930abb4052a85894a4c2730af2f8c66e2d9c6ffd4df93b",
+  "workflow": "d8c3f2e5b1f266f048182ad806b8321e77cebb318e6a74acc6afec0b2de2bc66",
   "host_contract": {
     "files": {
       "/usr/bin/autoconf": {
@@ -6898,7 +6898,7 @@
           "--options",
           "funroll-all-loops",
           "--options",
-          "ffunction-sections",
+          "fno-function-sections",
           "--options",
           "fdata-sections",
           "--options",
@@ -6986,7 +6986,7 @@
           "--options",
           "funroll-all-loops",
           "--options",
-          "ffunction-sections",
+          "fno-function-sections",
           "--options",
           "fdata-sections",
           "--options",
@@ -7063,7 +7063,7 @@
           "-g",
           "-fno-inline",
           "-funroll-all-loops",
-          "-ffunction-sections",
+          "-fno-function-sections",
           "-fdata-sections",
           "-Wl,-gc-sections",
           "-falign-functions=16",
@@ -7149,14 +7149,14 @@
   "ci_sources": {
     ".github/obi60x/evidence.py": "93a38001f2d6c14a1f3c968cdca8dff8c0871a7137ef281bd918335d7c1959bb",
     ".github/obi60x/test_evidence.py": "191b904d1f58756893e2abdde5f925779258aa6594b3b7654b8a3e5623e89bbf",
-    ".github/obi60x/runner.py": "4bf81b3d0d98120ed5688fd8d6de249b2539d40f196e5df0d67e91a71142f2ce"
+    ".github/obi60x/runner.py": "71f186e4f8739afe78495ec0839ba10d57758bfd1231eeab66f248a5543a66f5"
   },
   "bender_change": {
     "path": ".github/workflows/bender-up-to-date.yml",
     "status": "M",
     "mode": "100644",
     "before": "728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f",
-    "after": "6954290f7fe0f055c3bb1ce3c75b0df923b7fa55826737ff49e875cc265ba384"
+    "after": "63d5b5c9fce9bad8d62ec13f5e14169c25af6a64181a7988704bcd18a55942eb"
   },
   "experimental": {
     "reference_image_only": true,

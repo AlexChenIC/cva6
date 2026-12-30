@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "870b1f8a05ca774a18af57794501a4e8b628316f"
-PREVIOUS_TREE = "702a295041dc93596bfbb4dea9c5bfd218140835"
+PREVIOUS = "85db4162d487ebbe39783d0621545141ebbe5ddc"
+PREVIOUS_TREE = "7fd3ba049e04e5bf50f2729e3dc4c7697452cf35"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -177,7 +177,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '6954290f7fe0f055c3bb1ce3c75b0df923b7fa55826737ff49e875cc265ba384')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '63d5b5c9fce9bad8d62ec13f5e14169c25af6a64181a7988704bcd18a55942eb')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -207,7 +207,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
+    need(rows == ['M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -2319,7 +2319,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=23" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=24" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2358,7 +2358,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "ca2418ebef937a2fe57a7ff299fa3d2ee82c83dc", "bender_preimage")
+             "d05b9e40d462d956627be23282b214e5b4a83107", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2636,8 +2636,13 @@ class Candidate:
                         linker_file=LINK, preprocessor_directives=spec["defines"], options=spec["options"] if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
                         src_files=spec.get("units",[spec["source"]]))
         opts = swm["options"]
-        need(all(opts[k] == v for k, v in expected.items()) and
-             int(opts["symbols"]["tohost"], 16) == ev.HOST, "software_manifest")
+        mismatch=sum(1<<j for j,(k,v) in enumerate(expected.items()) if opts.get(k)!=v)
+        addr=int(opts["symbols"]["tohost"],16)
+        if case in ev.BENCH:
+            row["progress"].update(manifest_mask=mismatch,
+                    host_page=(addr-ev.BASE)//4096 if ev.BASE<=addr<ev.BAD and not addr%4096 else -1)
+        need(mismatch==0,"software_manifest")
+        need(addr==ev.HOST,"bm_host_address")
         elf_path = comp/(key+".elf")
         b = raw(self.root, elf_path)
         if orig:
@@ -2791,7 +2796,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
-an_alias an_byte an_calls an_cdata an_chain an_cload an_compare an_count an_cpath an_csr an_cstore an_end an_exit an_failure an_format an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_return an_side_effect an_stack an_start an_system an_tls an_trap an_write an_labels bm_label bm_pc bm_ready bm_end bm_frame bm_response bm_window bm_count bm_state bm_crc bm_params bm_exception bm_stop bm_bus bm_header bm_field bm_store bm_range bm_host an_pair an_hello an_abi an_undefined an_mask an_labels an_stall an_local an_cancel an_misaligned an_stim an_token an_word an_hook
+an_alias an_byte an_calls an_cdata an_chain an_cload an_compare an_count an_cpath an_csr an_cstore an_end an_exit an_failure an_format an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_return an_side_effect an_stack an_start an_system an_tls an_trap an_write an_labels bm_host_address bm_label bm_pc bm_ready bm_end bm_frame bm_response bm_window bm_count bm_state bm_crc bm_params bm_exception bm_stop bm_bus bm_header bm_field bm_store bm_range bm_host an_pair an_hello an_abi an_undefined an_mask an_labels an_stall an_local an_cancel an_misaligned an_stim an_token an_word an_hook
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot
