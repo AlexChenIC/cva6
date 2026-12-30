@@ -17,12 +17,14 @@ CODE=Path(__file__).resolve().parent
 sys.path.insert(0,str(CODE))
 from checks import BASE, ID, TARGET, check, digest, parse, read, Reject
 import supply
+import matrix
 import build_add
 import simulate
 from publish import project, reason
 
 
 ANCESTORS=(
+    ("47ccfc52a1c4a9c20a81a22d5be0b8e427051af5","99eb2c2adc520d0780febd1da643672cdf6d0ab4"),
     ("b8d31cf057d54c97923067332328175cd4f4d9a6","6ea979deb00941dbaa8a6c4dc239bba8f7abb9e3"),
     ("27384dea1b42db42edc75f51f4142cad20419820","00876a0dc928c2fcf6194ce217897509034f0f8b"),
     ("a78b56d6f717c854b68bedfd5030d5bacc554e63","ed1acf6d842b59f9067b4b291bc1ec9d0263bcf0"),
@@ -54,6 +56,9 @@ def system_binary(path):
 
 class Job:
     def __init__(self):
+        self.boot=matrix.now()
+        self.samples=[]
+        self.actual={}
         self.repo=Path.cwd()
         self.code=CODE
         self.temp=Path(os.environ["TMPDIR"])
@@ -79,7 +84,7 @@ class Job:
     def call(self, step, args, timeout, cwd=None, expected=0):
         self.step=step
         started=time.monotonic()
-        seconds=min(timeout,2040-(started-self.start))
+        seconds=min(timeout,16200-(started-self.start))
         check(seconds>1,"deadline")
         args=list(map(str,args))
         path=self.temp/("command-%04d.log"%len(self.calls))
@@ -126,6 +131,7 @@ class Job:
         self.step="version-post-"+key
         check(version.strip() and path.resolve(strict=True)==real and
               os.path.samestat(before,real.stat()) and initial==measure(),"tool-drift")
+        vars(self).setdefault("actual",{})[key]=(path,real)
         self.tools[key]={"file":initial,"version":digest(version.encode())}
         return version
 
@@ -137,7 +143,8 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609"
+        check(digest(read(CODE/"lock.json"))=="2cdee31047aafabde15e6132dd9d69f18c693aa920016b6b86ccdcdd8f42eed2"
+              and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
               and digest(read(root/t["identity"]["workflow"]))==t["workflow_sha256"],"lock-binding")
@@ -165,16 +172,17 @@ class Job:
             ".github/act4_ab/build_add.py",
             ".github/act4_ab/checks.py",
             ".github/act4_ab/lock.json",
+            ".github/act4_ab/matrix.py",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
             ".github/act4_ab/simulate.py",
             ".github/act4_ab/suite.py",
-            ".github/workflows/bender-up-to-date.yml",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
         changed=self.git(root,"diff","--name-only","--no-renames",BASE,"HEAD").splitlines()
         permitted={t["identity"]["workflow"],t["side_file"]}
+        permitted.add(".github/act4_ab/matrix.py")
         permitted.add(".github/act4_ab/suite.py")
         permitted.update(".github/act4_ab/"+n for n in
           ("runner.py","checks.py","supply.py","profile_emit.py","profile_recipe.json","build_add.py",
@@ -197,6 +205,8 @@ class Job:
         for name in ("python3","git","gcc","g++","autoconf","make","flex","bison","perl","dpkg-deb"):
             self.tool("host-"+name,Path("/usr/bin")/name,["--version"])
         supply.host_evidence(self,self.lock["cmake"],"early")
+        self.pre={"host":matrix.now()-getattr(self,"boot",matrix.now())}
+        before=matrix.now()
         self.stage="sources"
         data,template=supply.act_inputs(self)
         self.stage="python"
@@ -205,18 +215,14 @@ class Job:
         supply.system_libraries(self)
         self.stage="cross"
         supply.binaries(self)
-        self.stage="compile"
-        pair,info,pcs,word=build_add.build(self,data,template)
+        self.pre["dependencies"]=matrix.now()-before
+        before=matrix.now()
         self.stage="modules"
         supply.modules(self)
         self.stage="tools"
         supply.native_tools(self)
-        self.stage="dut"
-        simulate.simulate(self,pair,info,pcs,word)
-        import suite
-        suite.run(self,data,template)
-        self.stage="post"
-        self.verify(final=True)
+        self.pre["modules_tools"]=matrix.now()-before
+        matrix.run(self,data,template)
         self.stage="complete"
 
 
@@ -229,7 +235,7 @@ def main():
     status="INCOMPLETE"
     failure="none"
     signal.signal(signal.SIGALRM,alarm)
-    signal.alarm(2070)
+    signal.alarm(16230)
     try:
         job.execute()
         status="MATCH"
@@ -240,8 +246,12 @@ def main():
         print(type(fault).__name__,job.step,file=sys.stderr)
     finally:
         signal.alarm(0)
-    payload=project(job,status,failure)
-    payload["rv32i"]=job.record.get("rv32i",[])
+    if status=="MATCH":
+        payload=dict(job.samples[0]["base"])
+    else:
+        payload=project(job,status,failure)
+        payload["rv32i"]=[]
+    payload.update(samples=job.samples,workers=matrix.WORKERS,plan=job.lock["an_plan"])
     target=Path(os.environ["STAGED_REPORT"])
     check(target.parent.resolve()==target.parent and target.name=="proof.json"
           and not list(target.parent.iterdir()),"receipt-dir")

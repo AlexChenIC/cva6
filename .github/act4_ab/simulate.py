@@ -55,8 +55,8 @@ def external(ctx, idx, test, source, meta):
     check(sd==ctx.record["registered"][idx]["sha256"],"wrong-import")
     write_once(elf,data)
     options=dict(target=TARGET,test_name=test,toolchain=None,pk_dir=None,
-                 imported_from=str(source),imported_sha256=sd,elf_arch_attribute=ARCH,
-                 march=MARCH,mabi="ilp32",symbols={"tohost":format(meta["tohost"],"x")})
+                 imported_from=str(source),imported_sha256=sd,elf_arch_attribute=meta["arch"],
+                 march=meta["march"],mabi="ilp32",symbols={"tohost":format(meta["tohost"],"x")})
     manifest=dict(recipe="external-elf-import",
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),options=options)
     f = path/"cook_manifest.yml"
@@ -67,12 +67,14 @@ def external(ctx, idx, test, source, meta):
 
 
 def one(ctx, model, item, idx, meta, pcs, word, spec=None):
+    import matrix
+    ext=spec is not None and "slot" in spec
     case,source=item
     test = "ab04-" + ("canary-" if idx else "original-") + ctx.sha[:12]
     if spec is not None:
         import suite
         check(idx==0 and case==spec["id"] and case!=ID,"i-row")
-        test=suite.case_key(spec["op"],ctx.sha)
+        test=suite.fixed(spec,ctx.sha,ctx.tree,int(ctx.row["run"]))["key"]
     path = ctx.repo/"build"/TARGET/"simulation"/MODE/test
     rec = dict(id=case,target=TARGET,key=test,sha=ctx.sha,tree=ctx.tree,march=MARCH,source=SRC,
                raw_status="INCOMPLETE",elf=digest(read(source)),model=digest(read(model,768<<20)))
@@ -91,6 +93,8 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     if spec is not None:
         rec["phase"]="cook"
     rc,log=ctx.call("cook-"+str(idx),cmd,530,expected=None)
+    if ext:
+        rec.update(exec_ms=ctx.calls[-1]["ms"])
     rec.update(cook_rc=rc,cook_output=digest(log.encode()))
     check(rc in (0,1), "abnormal-tool-exit")
     if spec is not None:
@@ -118,24 +122,33 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
         rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
         if rc==1 and rec["observed_cook_status"]=="fail":
             rec["raw_status"]="FAIL"
-        check(rc==0,"i-terminal")
-    rec.update(banner(data.decode(),elf,word,idx,Path(case).name))
+        if not ext:
+            check(rc==0,"i-terminal")
+    if ext and rc==1:
+        rec.update(matrix.diagnostic(data.decode(),elf,Path(case).name))
+    else:
+        rec.update(banner(data.decode(),elf,word,idx,Path(case).name))
     dasm=path/"spike_dasm.log"
-    if idx==0:
+    if idx==0 and not (ext and rc):
         body=read(dasm,64<<20)
         rec["dasm"]=digest(body)
         decoded=body.decode()
     else:
         check(not dasm.exists(), "negative-dasm")
         decoded=None
-    retired=retire(trace.decode(),meta["tohost"],pcs,idx,decoded,meta,read(elf),spec)
-    if spec is not None:
-        retired["retired_labels"]=retired.pop("retired_add_labels")
-    rec.update(retired)
-    rec.update(cook(rep,test,rc,idx))
+    if ext:
+        rec.update(cook(rep,test,rc,rc))
+        matrix.trace_rows(trace.decode(),decoded,meta,read(elf),pcs,spec,rc,rec)
+    else:
+        retired=retire(trace.decode(),meta["tohost"],pcs,idx,decoded,meta,read(elf),spec)
+        if spec is not None:
+            retired["retired_labels"]=retired.pop("retired_add_labels")
+        rec.update(retired)
+        rec.update(cook(rep,test,rc,idx))
     rec.update(after=digest(read(elf)),model_after=digest(read(model,768<<20)))
     check(rec["elf"]==rec["after"]==digest(read(source)) and rec["model"]==rec["model_after"]
           and rec["manifest"]==digest(read(elf.parent/"cook_manifest.yml")),"run-drift")
+    check(not ext or rc==0,"an-selfcheck")
     rec["raw_status"]="FAIL" if idx else "PASS"
     if idx:
         rec.update(diagnostic="EXPECTED_CANARY_FAILURE",mutation="begin_signature[0] xor 1",
@@ -143,10 +156,11 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     return test
 
 
-def simulate(ctx,pair,meta,pcs,word):
+def simulate(ctx,pair,meta,pcs,word,model=None):
     check([k for k,_ in pair]==[ID,NEG] and [r["id"] for r in ctx.record["registered"]]==[ID,NEG],
           "selection")
-    model=native_model(ctx)
+    if model is None:
+        model=native_model(ctx)
     ctx.record["cases"]=[]
     keys=[]
     for i,case in enumerate(pair):

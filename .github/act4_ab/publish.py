@@ -13,6 +13,7 @@ from checks import (ID, NEG, ARCH, SRC, MARCH, TARGET, BASE, SIG, RESULTS, diges
 from profile_emit import HEADER
 import engineering
 import suite
+import matrix
 import supply
 from supply import HOST_PHASES, HOST_KEYS, HOST_REASONS, CM_HOST, MODE_BITS
 
@@ -69,8 +70,8 @@ REASONS=("none","other","missing-file","timeout","tool-exit","malformed","os-err
          "cmake-jobs","cmake-source","cmake-bind","lock-binding","abi-internal","abi-order")+tuple("abi-"+r for r in HOST_REASONS)
 
 
-DIRECT+=("i-check",)
-REASONS+=suite.ERRORS
+DIRECT+=("i-check","an-generate","an-disasm")
+REASONS+=suite.ERRORS+matrix.REASONS
 DIRECT+=engineering.STEPS+("spike-headers",)
 REASONS+=engineering.REASONS+("spike-header",)
 
@@ -242,7 +243,7 @@ def validate(d,lock,sha,tree,run,ok):
           and (d["stage"]=="complete")==ok, "proof-stage")
     check(d["cause"] in (("none",) if ok else REASONS[1:]),"proof-cause")
     check(d["error"] in (("none",) if ok else ("timeout","tool-or-input","rejected"))
-          and number(d["elapsed_ms"],0,2160000) and number(d["module_count"],0,12)
+          and number(d["elapsed_ms"],0,18000000) and number(d["module_count"],0,12)
           and (d["last_rc"] is None or number(d["last_rc"],-127,255))
           and (d["last_log"] is None or fp(d["last_log"])),"proof-time")
     hint=d["build_hint"]
@@ -282,7 +283,7 @@ def validate(d,lock,sha,tree,run,ok):
               and all(fp(cm[k]) for k in ("mapped","platform","archive")),"proof-cmake")
     if ok:
         check(d["tools"].get("cmake",{}).get("file")==spec["executable"]["sha256"]
-              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609",
+              and hashes["workflow"]==lock["workflow_sha256"] and hashes["lock"]=="2cdee31047aafabde15e6132dd9d69f18c693aa920016b6b86ccdcdd8f42eed2",
               "proof-cmake-binding")
     info=d["elf"]
     check(type(info) is dict and set(info)=={"begin","end","sigoff","tohost","fromhost","entry","flags"}
@@ -340,29 +341,30 @@ def emit():
         check(folder.resolve(strict=True)==folder and folder.is_dir() and folder.stat().st_uid==os.getuid()
               and stat.S_IMODE(folder.stat().st_mode)==0o700, "proof-directory")
     check(sorted(p.name for p in stage.iterdir())==["proof.json"] and not list(out.iterdir()),"proof-scope")
-    body=read(stage/"proof.json",262144)
+    body=read(stage/"proof.json",3600000)
     d=parse(body)
     check(body==(json.dumps(d,ensure_ascii=True,allow_nan=False,sort_keys=True)+"\n").encode(),"proof-canonical")
     lock=read(Path(__file__).resolve().parent/"lock.json")
     wf=read(Path.cwd()/".github/workflows/cambridge-act4-fpga32.yml")
     pins=parse(lock)
-    check(digest(lock)=="73e2361e69010c11e1efd60140d33d852f42c64f0651c4fef268670b22957609"
+    check(digest(lock)=="2cdee31047aafabde15e6132dd9d69f18c693aa920016b6b86ccdcdd8f42eed2"
           and digest(read(Path(__file__).resolve().parent/"engineering.py"))==pins["engineering_source"]
+          and digest(read(Path(__file__).resolve().parent/"matrix.py"))==pins["matrix_source"]
           and digest(read(Path(__file__).resolve().parent/"suite.py"))==pins["suite_source"]
           and digest(wf)==pins["workflow_sha256"]
           and digest(read(Path.cwd()/pins["side_file"]))==pins["side"]
           and digest(read(Path(__file__).resolve().parent/"runner.py"))==
-          "144ce5f64ecf574c1215cf45422c166a2d2325b8a669b0b706ff52c3fff776a5","proof-code")
+          "1b6bbc4da80be27018f0f16b24b7d7c60d45e5958cbdc0dd930437c57cc1bbd5","proof-code")
     outcome=os.environ["OUTCOME"]
     check(outcome in ("success","failure"),"proof-outcome")
     ok=outcome=="success"
-    validate_all(d,parse(lock),os.environ["JOB_SHA"],os.environ["JOB_TREE"],os.environ["JOB_ID"],ok)
+    matrix.validate(d,parse(lock),os.environ["JOB_SHA"],os.environ["JOB_TREE"],os.environ["JOB_ID"],ok)
     for k,raw in (("lock",lock),("workflow",wf)):
         check(d["hashes"][k]==digest(raw) or (not ok and d["hashes"][k] is None),"proof-recheck")
     dst=out/"proof.json"
     with dst.open("xb") as f:
         check(f.write(body)==len(body),"proof-write")
-    check(list(out.iterdir())==[dst] and read(dst,262144)==body,"proof-final")
+    check(list(out.iterdir())==[dst] and read(dst,3600000)==body,"proof-final")
 
 
 if __name__=="__main__":

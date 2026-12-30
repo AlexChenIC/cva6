@@ -12,7 +12,7 @@ jobs:
   add:
     name: ACT4 I-add on FPGA32 AXI
     runs-on: ubuntu-24.04
-    timeout-minutes: 37
+    timeout-minutes: 280
     steps:
       - name: Require this fork and its one dedicated first push attempt
         shell: bash
@@ -34,27 +34,27 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == b8d31cf057d54c97923067332328175cd4f4d9a6 ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == 47ccfc52a1c4a9c20a81a22d5be0b8e427051af5 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 11
+          fetch-depth: 12
           fetch-tags: false
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Build one model and reconcile RV32I originals and ADD canary
+      - name: Run pinned FPGA32 profile cold and warm with one model
         id: smoke
         shell: bash
-        timeout-minutes: 36
+        timeout-minutes: 277
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA b8d31cf057d54c97923067332328175cd4f4d9a6" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 6ea979deb00941dbaa8a6c4dc239bba8f7abb9e3 ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 47ccfc52a1c4a9c20a81a22d5be0b8e427051af5" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 99eb2c2adc520d0780febd1da643672cdf6d0ab4 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"
@@ -80,7 +80,7 @@ jobs:
           echo "### ENGINEERING_ONLY (no release credit) ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           /usr/bin/python3 -ISB -c 'import json,sys; v=json.load(open(sys.argv[1])); print("Native",v["native"],"· official phases",len(v["bound"]),"· DUT",v["dut"])' "$RUNNER_TEMP/ab04-public/proof.json" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" == success ]]; then
-            echo 'RV32I originals 39/39 PASS. ADD canary FAIL (expected, separate).' >> "$GITHUB_STEP_SUMMARY"
+            echo '320/320 originals twice. ADD canary FAIL twice (expected, separate).' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Incomplete or failed. No approval.' >> "$GITHUB_STEP_SUMMARY"
           fi

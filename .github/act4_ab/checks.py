@@ -95,7 +95,9 @@ def layout(data, attrs, labels, spec=None):
     e = ELFFile(BytesIO(data))
     check(e.elfclass == 32 and e.little_endian and e["e_machine"] == "EM_RISCV"
           and e["e_type"] == "ET_EXEC" and abi_flags(e["e_flags"]) == e["e_flags"], "elf-header")
-    check(re.findall(r'Tag_RISCV_arch:\s*"([^"]+)"', attrs) == [ARCH], "elf-attributes")
+    import matrix
+    ext=spec is not None and "slot" in spec
+    arch=matrix.attributes(attrs,spec)
     loads = []
     for seg in e.iter_segments():
         check(seg["p_type"] not in ("PT_INTERP", "PT_DYNAMIC"), "dynamic-elf")
@@ -144,9 +146,12 @@ def layout(data, attrs, labels, spec=None):
         insn, = struct.unpack_from("<I", data, offset(addr, 4, 1))
         check(addr not in pcs and insn == labels[name] and insn & 0xfe00707f == 0x33, "elf-add-opcode")
         pcs[addr] = insn
-    check(len(pcs) == (392 if spec is None else spec["checkpoints"]), "elf-add-count")
+    if not ext:
+        check(len(pcs) == (392 if spec is None else spec["checkpoints"]), "elf-add-count")
     return dict(entry=entry, begin=begin, end=end, sigoff=sigoff, tohost=tohost,
-                fromhost=fromhost, loads=loads, march=MARCH, arch=ARCH, abi="ilp32", flags=e['e_flags']), pcs
+                fromhost=fromhost, loads=loads, march=spec["march"] if ext else MARCH,
+                arch=arch, abi="ilp32", flags=e['e_flags'],
+                **({"bounds":[symbol("rvtest_code_begin"),symbol("rvtest_code_end")]} if ext else {})), pcs
 
 
 def control(original, meta, expected):

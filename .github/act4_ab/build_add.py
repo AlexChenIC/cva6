@@ -35,7 +35,10 @@ def build(ctx, source, udbtext, spec=None):
             write_once(envdir/Path(k).name,data)
     program = ctx.temp/"tests"/testcase
     write_once(program,source["tests/"+testcase])
-    labels = source_labels(read(program)) if spec is None else suite_labels(read(program),spec)
+    import matrix
+    ext=spec is not None and "slot" in spec
+    march=spec["march"] if ext else MARCH
+    labels = {} if ext else source_labels(read(program)) if spec is None else suite_labels(read(program),spec)
     head = config_header(recipe,udbtext)
     write_once(work/"rvtest_config.h",head)
     ctx.record["source"] = dict(id=testcase,bytes=program.stat().st_size,sha256=expected_source,
@@ -54,18 +57,23 @@ def build(ctx, source, udbtext, spec=None):
     negative = work/"control.elf"
     prefix = [cc,"-Wl,--no-warn-rwx-segments","-I"+str(profile),"-T"+str(profile/"link.ld"),
               "-O0","-g","-mcmodel=medany","-nostdlib","-I"+str(envdir),"-I"+str(work)]
-    isa = ["-march=rv32i","-Xassembler","-march="+MARCH,"-mabi=ilp32"]
+    isa = ["-march=rv32i","-Xassembler","-march="+march,"-mabi=ilp32"]
     suffix = ["-DTEST_FLEN=32",f'-DTEST_FILE="{filename}"',program]
     readelf = cc.with_name("riscv64-unknown-elf-readelf")
     def compile_elf(dest,mode,extra):
         if spec is not None:
             ctx.row["phase"]=mode
         check(not dest.exists() and digest(read(program))==expected_source, "fresh-build")
-        ctx.call("gcc-"+mode,prefix+["-o",dest]+isa+extra+suffix,60,cwd=work)
+        args=prefix+["-o",dest]+isa+extra+suffix
+        if ext:
+            rc,log=ctx.call("gcc-"+mode,args,60,cwd=work,expected=None)
+            check(rc==0,matrix.gcc_reason(log))
+        else:
+            ctx.call("gcc-"+mode,args,60,cwd=work)
         attrs = ctx.call("attributes-"+mode,[readelf,"-A",dest],15,cwd=work)
         info,pcs = layout(read(dest),attrs,labels,spec)
         ctx.record[mode] = dict(sha256=digest(read(dest)),bytes=dest.stat().st_size,
-                                assembly=MARCH,**info)
+                                assembly=march,**info)
         return info,pcs
     mid,_ = compile_elf(intermediate,"intermediate",["-DSIGNATURE",*flags])
     if spec is not None:
@@ -95,6 +103,10 @@ def build(ctx, source, udbtext, spec=None):
                    '-DSIGNATURE_FILE="'+str(result)+'"',"-DXLEN=32"])
     for key in ("entry","begin","end","tohost","fromhost"):
         check(meta[key]==mid[key], "selfcheck-address")
+    if ext:
+        check(mid["arch"]==meta["arch"],"an-attributes")
+        ctx.row["arch_id"]=digest(meta["arch"].encode())
+        pcs=matrix.locations(ctx,final,meta,spec)
     original = read(final)
     if spec is not None:
         off=meta["sigoff"]
@@ -103,7 +115,7 @@ def build(ctx, source, udbtext, spec=None):
         check(read(program)==source["tests/"+testcase] and digest(read(work/"rvtest_config.h"))==HEADER
               and read(sig)==sigdata and read(result)==asm and all(read(profile/n)==v for n,v in cfg.items()),
               "input-drift")
-        ctx.record["registered"]=[dict(id=testcase,sha256=digest(original),expected="PASS",march=MARCH,abi="ilp32")]
+        ctx.record["registered"]=[dict(id=testcase,sha256=digest(original),expected="PASS",march=march,abi="ilp32")]
         ctx.row.update(elf=digest(original),pc_map=fingerprint(list(pcs.items())),
                        **{k:meta[k] for k in ("begin","end","tohost","fromhost","entry","sigoff","flags")})
         return (testcase,final),meta,pcs

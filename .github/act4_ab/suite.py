@@ -120,6 +120,9 @@ FIELDS=set(DIGESTS+NUMBERS+CODES+FIXED+("cause","binding"))|set(TAGS)
 
 
 def fixed(p,sha,tree,run):
+    if "slot" in p:
+        import matrix
+        return matrix.fixed(p,sha,tree,run)
     return dict(id=p["id"],key=case_key(p["op"],sha),sha=sha,tree=tree,source=p["source"],target=TARGET,
                 march=MARCH,attempt=1,run=run,checkpoints=p["checkpoints"])
 
