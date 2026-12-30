@@ -47,14 +47,15 @@ CONFIG = """probe-llvm18:
 """
 LIMIT = 760
 
-IDS = ("C1", "C2", "C3b", "C3")
-PREVIOUS = "b56d7ac38f3d09ff3d79376f7357878156c7a36d"
-PREVIOUS_TREE = "6e05a475845e9ad2a5ac4547238186707537c3cc"
+IDS = ("C1", "C2", "C3b", "C3", *ev.FIVE)
+PREVIOUS = "ef7b47df35bc7fd42eb7151eec3c0e1dee669187"
+PREVIOUS_TREE = "c3c1cc0ba1537c3ebafd25dbf8c72940d9f2a5e5"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
 EXPECTED = {"C1": (0, 0, "pass", 1, 0), "C2": (2, 1, "fail", 5, 2),
             "C3": (2, 1, "fail", None, None), "C3b": (2, 1, "fail", None, None)}
+EXPECTED.update(dict.fromkeys(ev.FIVE,EXPECTED["C1"]))
 ISA = "rv32imc_zicsr_zifencei_zba_zbb_zbs_zbc_zcb"
 
 
@@ -108,7 +109,7 @@ def batch(doc):
 
 
 def finish_controls(doc):
-    need(batch(doc)==4 and doc["writers_stopped"] is True and not doc["first_error"] and
+    need(batch(doc)==9 and doc["writers_stopped"] is True and not doc["first_error"] and
          doc["actual_parent"]==PREVIOUS and doc["checkout_after"]==doc["source_sha"]
          and doc["checkout_tree_after"]==doc["tree"] and doc["build"]=="CHECKED"
          and exact(doc["build_rc"],0) and exact(doc["cook_dependencies_rc"],0) and
@@ -118,7 +119,7 @@ def finish_controls(doc):
         got = (row["driver_rc"],row["cook_rc"],row["cook_status"],obs["raw_tohost"],obs["decoded"])
         need(row["expectation_met"] is (key != "C3") and exact(row["sw_rc"],0) and
              all(exact(v,w) for v,w in zip(got, EXPECTED[key])) and
-             row["raw_verdict"] == ("PASS" if key=="C1" else "FAIL") and
+             row["raw_verdict"] == ("PASS" if key=="C1" or key in ev.FIVE else "FAIL") and
              row["compiler"]["all_zero"] is True and obs["useful_fetch"]>0 and
              row["compiler"]["git_prefix"]["count"]==6 and row["compiler"]["git_prefix"]["all_zero"] is True and
              row["launch_pid_verified"] is True and
@@ -142,11 +143,20 @@ def finish_controls(doc):
                 need(row.get("legacy_rejection") == "trap" and row.get("regression_hit") is True
                      and obs["regression_only"] and obs["vector_illegal_events"] > 0
                      and obs["compressed_highs"] > 0 and not obs["vector_commits"], "legacy_missing")
-    doc["status"]="THREE_EXPECTATIONS_MATCHED"
+        if key in ev.FIVE:
+            count,ops={"ADD":(37,52),"BEQ":(20,39),"JAL":(2,2),"LW":(18,24),"SW":(22,34)}[key]
+            need(row["selection"]=="rv32ui-p-"+key.lower() and row["run_key"]==row["selection"]+"_0"
+                 and obs["passed_body"] is True and [p[0] for p in obs["points"]]==list(range(2,count+2))
+                 and sum(p[1] for p in obs["points"])==obs["operations"]==len(obs["operation_pc"])==ops
+                 and obs["err"]==0 and obs["data_queues_empty"] and row["compiler"]["pid_tree_and_waits"] is True
+                 and hex_digest(row["compiler"]["input_set_sha256"]) and hex_digest(row["preprocessed_sha256"])
+                 and row["compiler"]["archive_count"]==0 and doc["originals"][key]=="MATCHED","al_gate")
+    need(len({r["capture_sha256"] for r in doc["cases"]})==9,"mixed_identity")
+    doc["status"]="THREE_PLUS_FIVE_MATCHED"
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'f6bf5164f67fa9341c3819fcfcf4ec64360d77ea415fb5160a088be32beac6e2')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '1e52ffefade777c2e05ba6aa67e03302fad3ce422f38692389558fd1b738dbbe')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -176,7 +186,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml'], "delta")
 
 
 def name_status(entries):
@@ -303,7 +313,7 @@ VERSIONS = {
 }
 # Stage ceilings are additionally subject to one monotonic 760-second deadline.
 BUDGET = dict(host=70, checkout=245, fixed_materials=160, cook_dependencies=70,
-              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3b=145, C3=145)
+              verilator=730, build=710, control_tools=35, C1=145, C2=145, C3b=145, C3=145, **dict.fromkeys(ev.FIVE,145))
 
 
 def safe_atom(value):
@@ -528,7 +538,11 @@ def inventory_linux(candidate, inventory=False):
         out, _ = candidate.call(cmd, 6, candidate.root, capture=True)
         check_tool_output(k, out, tools)
     query = lock["host_contract"]["commands"]["C1"]["query"]
-    need(all(x["query"] == query for x in lock["host_contract"]["commands"].values()), "rtlib_query")
+    fq=[v.replace("-march=rv32i","-march="+ISA) for v in query]
+    need(all(x["query"] == (fq if k in ev.FIVE else query)
+             for k,x in lock["host_contract"]["commands"].items()),"rtlib_query")
+    extra,_=candidate.call(fq,6,candidate.root,capture=True)
+    tools["five_rtlib_sha256"]=validate_rtlib(extra,candidate.root)
     text, _ = candidate.call(query, 6, candidate.root, capture=True)
     tools["rtlib_absent_path_sha256"] = validate_rtlib(text, candidate.root)
     need(not os.path.lexists(LLVM+"size") and not os.path.lexists(LLVM+"git"), "size_shadow")
@@ -1096,10 +1110,101 @@ def run_args(spec):
             "--sim-timeout", "65"]
 
 
+
+TESTROOT = "verif/tests/riscv-tests"
+SUITES = ("https://github.com/riscv-software-src/riscv-tests.git", "https://github.com/riscv/riscv-test-env.git")
+FIVE_OPTS = ["static", "mcmodel=medany", "fvisibility=hidden", "nostdlib", "nostartfiles",
+             *["I"+TESTROOT+"/"+p for p in ("isa/macros/scalar/", "env/p/", "riscv-target/spike/")],
+             "fuse-ld=lld"]
+
+
+def fixed_sources(job, post):
+    root, b, lock = job.root, job.base, job.lock["five"]
+    for path, want in lock["base_files"].items():
+        need(digest(raw(root,b/path))==want,"al_base")
+    inventory={}
+    for path,item in lock["files"].items():
+        body=raw(root,b/TESTROOT/path)
+        prefix="post_" if post else ""
+        need(len(body)==item[prefix+"bytes"] and digest(body)==item[prefix+"sha256"] and
+             git_oid("blob", body)==item[prefix+"blob"],"al_source")
+        inventory[path]=digest(body)
+    need(len(inventory)==25 and inventory["LICENSE"]==inventory["env/LICENSE"]==
+         "43b7309213293b4323d65301a90e05472579abcd51feb260a850354bcb49ff8f","license")
+    return ev.table(inventory)
+
+
+def load_five(job):
+    lock=job.lock["five"]
+    b=job.base
+    suite=b/TESTROOT
+    info=job.doc["five_inputs"]=dict(pins=lock["pins"],trees=lock["trees"],engine="LLVM18_ENGINEERING",
+                                     native_llvm22="NOT_RUN",phase="tests")
+    for j,key in enumerate(("tests","env")):
+        info["phase"]=key
+        if j:
+            need(job.g(suite,"ls-tree","HEAD","env")=="160000 commit "+lock["pins"]["env"]+"\tenv"
+                 and job.g(suite,"config","--file",".gitmodules","--get","submodule.env.url")==SUITES[1],"gitlink")
+        job.repo(suite/"env" if j else suite, SUITES[j], lock["pins"][key], lock["trees"][key])
+    info["before"]=fixed_sources(job,False)
+    for j,path in enumerate(lock["patch_order"]):
+        info["phase"]="patch"+str(j+1)
+        folder=suite/"env" if j else suite
+        # The top-level -dirty annotation is metadata. Pin the gitlink and patch env itself next.
+        body=raw(job.root,b/path).decode()
+        if not j:
+            marker="Subproject commit "+lock["pins"]["env"]
+            need(("-"+marker+"\n+"+marker+"-dirty\n") in body,"gitlink")
+        job.g(folder,"apply","--whitespace=nowarn","--exclude=env",str(b/path))
+        names=sorted(n[4:] if j else n for n,item in lock["files"].items() if item["patch"]==path)
+        need(len(names)==(4 if j else 6) and
+             sorted(job.g(folder,"diff","--ignore-submodules=all","--name-only").splitlines())==names,"al_patch")
+    info.update(after=fixed_sources(job,True),phase="checked")
+    need(not os.path.exists(suite/"riscv-target/spike"), "al_extra")
+    rows=raw(job.root,b/"verif/tests/base_rv32_p.yaml").decode().splitlines()
+    for k in ev.FIVE:
+        spec=job.lock["controls"][k]
+        x=spec["line"]-1
+        need(spec["selector"]=="rv32ui-p-"+k.lower() and spec["iteration"]==0 and
+             spec["key"]==spec["selector"]+"_0" and
+             rows.count("  - test: "+spec["selector"])==1 and
+             rows[x:x+4]==["  - test: "+spec["selector"],"    iterations: 1","    <<: *common_test_config",
+                           "    asm_tests: "+spec["source"].replace("verif/tests","<path_var>")],"selection")
+
+
+def check_opens(events, owners, expected, base):
+    required=set(expected["input_set"])
+    seen=set()
+    for pid,lines in events.items():
+        if owners.get(pid) not in ("compile","backend","link"):
+            continue
+        for line in lines:
+            m=re.fullmatch(r'openat\(AT_FDCWD, "([^"]+)", O_RDONLY[^)]*\)\s+= [0-9]+',line)
+            if not m:
+                continue
+            p=Path(os.path.normpath(base/m[1]))
+            if p.suffix in (".h",".S"):
+                need(base/TESTROOT in p.parents and p.resolve()==p and owners[pid]!="link","al_extra")
+                name=str(p.relative_to(base/TESTROOT))
+                need(name in required,"al_extra")
+                seen.add(name)
+    need(seen==required and len(seen)==5,"al_open")
+    return digest(json.dumps(sorted(seen)).encode())
+
+
+def al_diagnostic(job, row):
+    body=bounded_log(job.root,job.root/("log-"+str(len(job.doc["steps"])-1)),32<<20)
+    row["software_diagnostic"]={k:body.count(x) for k,x in {
+        "unsupported":b"unsupported","isa":b"invalid arch","argument":b"argument",
+        "assembler":b"invalid operand","include":b"file not found","opcode":b"unrecognized",
+        "undefined":b"undefined symbol","relocation":b"relocation","lld":b"ld.lld:",
+        "error":b"error:","options":b"No such option","traceback":b"Traceback"}.items()}
+
 def control_args(spec):
-    args = ["sw-compile", "-t", TARGET, "-c", LABEL, "--linker", LINK, "--march", "rv32i",
+    orig = "selector" in spec
+    args = ["sw-compile", "-t", TARGET, "-c", LABEL, "--linker", LINK, "--march", ISA if orig else "rv32i",
             "--mabi", "ilp32"]
-    for o in OPTS:
+    for o in (FIVE_OPTS if orig else OPTS):
         args.extend(["--options", o])
     args.extend(["--out", spec["key"]])
     for d in spec["defines"]:
@@ -1199,7 +1304,7 @@ class ObjectCapture:
                 need(wd>=0 and not mask & 0xC000 and pos+size<=len(packet), "object_watch")
                 name = packet[pos:pos+size].split(b"\0",1)[0].decode("ascii")
                 pos += size
-                if not re.fullmatch(r"rv32i_(selfcheck|unsupported_access|obi_fault_resident)-[a-zA-Z0-9_]+\.o", name):
+                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw)-[a-zA-Z0-9_]+\.o", name):
                     continue
                 need(len(self.fds)<12, "object_watch")
                 path = self.root/name
@@ -1243,12 +1348,12 @@ class ObjectCapture:
             os.close(fd)
 
 
-def object_evidence(body):
+def object_evidence(body, orig=False):
     need(52<=len(body)<=1<<20 and body[:7]==b"\x7fELF\x01\x01\x01" and
          struct.unpack_from("<HHI",body,16)==(1,243,1), "object_abi")
     sh, flags = struct.unpack_from("<II",body,32)
     width, count = struct.unpack_from("<HH",body,46)
-    need(flags==0 and width==40 and 0<count<1024 and 52<=sh<=len(body)-40*count, "object_abi")
+    need(flags==int(orig) and width==40 and 0<count<1024 and 52<=sh<=len(body)-40*count, "object_abi")
     sections = [struct.unpack_from("<10I",body,sh+i*40) for i in range(count)]
     syms = [s for s in sections if s[1]==2]
     need(len(syms)==1 and syms[0][9]==16, "object_symbols")
@@ -1256,7 +1361,10 @@ def object_evidence(body):
     need(16<=size and size%16==0 and off+size<=len(body), "object_symbols")
     for pos in range(off,off+size,16):
         info, _, sec = struct.unpack_from("<BBH",body,pos+12)
-        need(sec or not info>>4, "undefined")
+        if not sec and info>>4:
+            strings=sections[syms[0][6]]
+            at=strings[4]+struct.unpack_from("<I",body,pos)[0]
+            need(orig and info>>4==2 and body[at:body.find(b"\0",at)] in ev.WEAK,"undefined")
     return digest(body)
 
 
@@ -1567,7 +1675,9 @@ def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
             stdout+=part
     need(validate_rtlib(stdout, base)==rt_digest,"rtlib_disagreement")
     need(set(objects)=={obj}, "object_missing")
-    obj_hash = object_evidence(objects[obj])
+    if "input_set" in expected:
+        report["input_set_sha256"]=check_opens(events,by_exec,expected,base)
+    obj_hash = object_evidence(objects[obj],"input_set" in expected)
     puts, reads = [], []
     for pid, rows in events.items():
         for line in rows:
@@ -2082,10 +2192,10 @@ class Candidate:
             plain(self.root, d, fresh=True).mkdir()
         self.g(d,"init","--template=","--initial-branch=abi-local","-q")
         if not source:
-            need(re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
+            need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=15" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=16" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2124,7 +2234,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "e85cd5a2bee7d4fd624b5ab7799631e1c29461c0", "bender_preimage")
+             "5dd437b3f8a2cc1a97778573efa7f890fc9f8bf8", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2315,7 +2425,12 @@ class Candidate:
 
     def control(self, row):
         case = row["id"]
-        spec = self.lock["controls"][case]
+        spec = dict(self.lock["controls"][case])
+        orig = case in ev.FIVE
+        if orig:
+            need(fixed_sources(self,True)==self.doc["five_inputs"]["after"],"al_source")
+            row.update(selection=spec["selector"],run_key=spec["key"],progress={})
+            spec.update(_labels={},_progress=row["progress"])
         key = spec["key"]
         out = self.base/"build"/TARGET
         comp = out/"compile"/key
@@ -2336,7 +2451,20 @@ class Candidate:
         need(attested["source_sha256"]==digest(raw(self.root,self.base/spec["source"])) and
              [CP,"-BSs","./cook.py",*control_args(spec)]==attested["cook"] and
              [CP,"-BSs","./cook.py",*run_args(spec)]==attested["run"], "control_command")
+        if orig:
+            # Hash the actual preprocessor output from a separate fixed invocation.
+            # The traced Cook invocation below must also open exactly the locked source set.
+            driver=attested["driver"]
+            args=[v for v in driver[:driver.index("-o")] if not v.startswith(("-T","-fuse-ld="))]
+            args += [driver[-1],"-E","-P"]
+            pp,_=self.call(args,15,capture=True)
+            indices=[int(x) for x in re.findall(r"\btest_([0-9]+)\s*:",pp)]
+            need(indices==[p["num"] for p in spec["points"]] and "tohost" in pp,"al_preprocess")
+            row["preprocessed_sha256"]=digest(pp.encode())
+            row["preprocessed_numbers"]=len(indices)
         rc, _ = self.cook(control_args(spec), 45, sw=sw)
+        if rc and orig:
+            al_diagnostic(self,row)
         row["sw_rc"] = rc
         need(rc == 0, "software")
         traces = {}
@@ -2346,7 +2474,7 @@ class Candidate:
             traces[int(f.suffix[1:])] = raw(self.root, f, 4<<20)
             need(sum(map(len,traces.values()))<=8<<20, "compiler_chain")
         row["compiler"] = trace_sources(traces, self.lock["host_contract"]["commands"][case], self.base,
-                                       self.objects, self.doc["tools"]["rtlib_absent_path_sha256"], row)
+                                       self.objects, self.doc["tools"]["five_rtlib_sha256" if orig else "rtlib_absent_path_sha256"], row)
         verify_host(self.lock, True)
         row["compiler"]["trace_sha256"] = digest(json.dumps(
             {k:digest(v) for k,v in traces.items()}, sort_keys=True).encode())
@@ -2356,14 +2484,17 @@ class Candidate:
         swm = load_yaml(comp/"cook_manifest.yml", self.root)
         need(rep["recipe"] == swm["recipe"] == "sw-compile" and rep["status"] == "pass",
              "software_report")
-        expected = dict(target=TARGET, test_name=key, toolchain=LABEL, march="rv32i", mabi="ilp32",
-                        linker_file=LINK, preprocessor_directives=spec["defines"], options=OPTS,
+        expected = dict(target=TARGET, test_name=key, toolchain=LABEL, march=ISA if orig else "rv32i", mabi="ilp32",
+                        linker_file=LINK, preprocessor_directives=spec["defines"], options=FIVE_OPTS if orig else OPTS,
                         src_files=[spec["source"]])
         opts = swm["options"]
         need(all(opts[k] == v for k, v in expected.items()) and
              int(opts["symbols"]["tohost"], 16) == ev.HOST, "software_manifest")
         elf_path = comp/(key+".elf")
         b = raw(self.root, elf_path)
+        if orig:
+            row["elf_sha256"]=digest(b)
+            row["progress"]["elf_flags"]=struct.unpack_from("<I",b,36)[0]
         mem, image, segments = ev.inspect_elf(b, case, spec)
         if case == "C3b":
             dump = raw(self.root, comp/(key+".dump"), 4<<20)
@@ -2410,15 +2541,33 @@ class Candidate:
         need(report["recipe"] == manifest["recipe"] == SIM and
              report["context"]["test_name"] == key and report["context"]["target"] == TARGET
              and manifest["options"] == dict(target=TARGET, test_name=key, elf_sha256=hashes[1])
-             and report.get("fail_kind") == ("test" if case != "C1" else None), "simulation_report")
+             and report.get("fail_kind") == ("test" if case != "C1" and rc else None), "simulation_report")
         row["capture_sha256"] = digest(token.encode("ascii"))
         row["launch_pid_verified"] = True
         need(report["status"] in ("pass", "fail"), "simulation_report")
         row["cook_status"] = report["status"]
-        row["observation"] = checked_observation(row, case, spec, mem, run, log, bus, stderr, rc, report["status"], sim)
+        if orig:
+            need(fixed_sources(self,True)==self.doc["five_inputs"]["after"],"al_source")
+            try:
+                row["observation"]=ev.judge(case,spec,mem,run,log,bus,stderr,rc,report["status"],sim)
+            except ValueError as exc:
+                # A rejected proof stays red. Continue with a fresh program only after rechecking ownership.
+                reason=dict(stage=case,**fault(exc))
+                row.update(reason=reason["code"],evidence_status="OBSERVED_MISMATCH",rejected=reason)
+                if self.doc["first_error"] is None:
+                    self.doc["first_error"]=reason
+                self.doc["originals"][case]="REJECTED"
+        else:
+            row["observation"] = checked_observation(row, case, spec, mem, run, log, bus, stderr, rc, report["status"], sim)
         self.assert_heads()
         check_projection(self.root, self.base, self.lock, True)
         batch(self.doc)
+        if orig:
+            if "rejected" in row:
+                return
+            self.doc["originals"][case]="MATCHED"
+            row.update(reason="matched_original",expectation_met=True,evidence_status="OBSERVED_MATCH_REVIEW_REQUIRED")
+            return
         if case == "C3":
             need(row.get("regression_hit") is True, "legacy_missing")
             row.update(reason="original_rejected", expectation_met=False,
@@ -2439,6 +2588,7 @@ class Candidate:
         need(doc["tools"]["host"]=="EXPERIMENTAL_MATCH", "host_inventory")
         self.stage("checkout")
         self.snapshot()
+        load_five(self)
         self.ok()
         self.stage("fixed_materials")
         site, vsrc = materials(self.root, lock, self.stop_at)
@@ -2479,6 +2629,8 @@ class Candidate:
             self.stage(row["id"])
             self.control(row)
             self.ok()
+            if "rejected" in row:
+                self.doc["stages"][-1]["status"]="FAILED"
         self.assert_heads()
         verify_host(lock, False)
         verify_host(lock, True)
@@ -2546,6 +2698,8 @@ wheel wheel_link witness
 )
 
 
+REVIEWED_CODES |= frozenset(['al_access', 'al_add', 'al_base', 'al_branch', 'al_comparison', 'al_delivery', 'al_discard', 'al_duplicate', 'al_early', 'al_edges', 'al_end', 'al_exception', 'al_extra', 'al_fail', 'al_gate', 'al_hart', 'al_host', 'al_jump', 'al_labels', 'al_link', 'al_load', 'al_map', 'al_missing', 'al_mret', 'al_opcode', 'al_open', 'al_operands', 'al_order', 'al_patch', 'al_pc', 'al_preprocess', 'al_raw', 'al_readback', 'al_skip', 'al_source', 'al_split', 'al_spurious', 'al_store', 'al_system', 'al_tail', 'al_waw', 'al_width', 'al_writeback'])
+
 def fault(exc):
     # Avoid free-form diagnostics. Retain the last candidate frame for triage.
     tb = exc.__traceback__
@@ -2582,7 +2736,7 @@ def stop(doc, exc):
 
 
 def project(doc):
-    tool_keys = ("versions","control","verilator","source","launcher","backend","host_cxx","flex","image",
+    tool_keys = ("five_rtlib_sha256","versions","control","verilator","source","launcher","backend","host_cxx","flex","image",
                  "image_drift","image_os","abi","host","lock_sha256","inherited_seccomp",
                  "rtlib_absent_path_sha256","difference","materials","capability")
     result = {k:v for k,v in doc.items() if k not in ("tools","steps","cases")}
@@ -2607,6 +2761,7 @@ def project(doc):
         view={k:v for k,v in row.items() if k in (
             "id","expected","executed","expectation_met","reason","raw_verdict","evidence_status",
             "source_sha","tree","run_id","attempt","sw_rc","cook_rc","driver_rc","cook_status",
+            "selection","run_key","progress","rejected","preprocessed_numbers","software_diagnostic",
             "stop_diagnostic","compiler","observation","launch_pid_verified") or k.endswith("_sha256")}
         if "trace_failure" in row:
             view["trace_failure"] = trace_view(row["trace_failure"])
@@ -2621,7 +2776,8 @@ def project(doc):
                 view["c3_transition"] = edge_view(row["c3_transition"])
         result["cases"].append(view)
     result["matched_controls"]=sum(r["expectation_met"] is True for r in doc["cases"][:3])
-    result["legacy_regression_hit"] = doc["cases"][-1].get("regression_hit") is True
+    result["legacy_regression_hit"] = doc["cases"][3].get("regression_hit") is True
+    result["matched_originals"]=sum(r["expectation_met"] is True for r in doc["cases"][4:])
     result["primary_pair_matched"]=all(r["expectation_met"] is True for r in doc["cases"][:2])
     return result
 
@@ -2629,9 +2785,9 @@ def project(doc):
 def publish(doc, out, summary):
     result=project(doc)
     payload=json.dumps(result,sort_keys=True,allow_nan=False,indent=2).encode()+b"\n"
-    need(len(payload)<128<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
-    lines=["### cv32a60x · AK · "+doc["status"], "",
-           "Commit \x60"+(doc["source_sha"] or "unconfirmed")+"\x60. Experimental controls only.",
+    need(len(payload)<256<<10 and b"/home/" not in payload and b"/Users/" not in payload, "projection_size")
+    lines=["### cv32a60x · AL · "+doc["status"], "",
+           "Commit \x60"+(doc["source_sha"] or "unconfirmed")+"\x60. Experimental controls and LLVM 18 engineering cases.",
            "", "| Control | Driver | Cook | Raw verdict | Expectation matched |",
            "|---|---:|---:|---|---|"]
     for row in doc["cases"]:
@@ -2640,7 +2796,7 @@ def publish(doc, out, summary):
     if doc["first_error"]:
         a=doc["first_error"]
         lines.extend(["","Stopped in \x60"+a["stage"]+"\x60 at \x60"+a["code"]+"\x60."])
-    lines.extend(["","C2 and C3b retain FAIL. C3 stays rejected. Legacy regression confirmed = "+str(result["legacy_regression_hit"])+". Five original programs were not run.",
+    lines.extend(["","C2 and C3b retain FAIL. C3 stays rejected. Legacy regression confirmed = "+str(result["legacy_regression_hit"])+". Originals reported separately. Native LLVM 22 not run.",
                   "Receipt SHA-256 \x60"+digest(payload)+"\x60.",""])
     with (out/"result.json").open("xb") as f:
         f.write(payload)
@@ -2684,7 +2840,7 @@ def main():
             doc["writers_stopped"]=False
     doc["elapsed_seconds"]=round(time.monotonic()-started,3)
     publish(doc,out,summary)
-    return 0 if doc["status"]=="THREE_EXPECTATIONS_MATCHED" and not doc["first_error"] else 1
+    return 0 if doc["status"]=="THREE_PLUS_FIVE_MATCHED" and not doc["first_error"] else 1
 
 
 if __name__=="__main__":

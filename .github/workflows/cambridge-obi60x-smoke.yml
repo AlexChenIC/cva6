@@ -28,12 +28,12 @@ jobs:
         timeout-minutes: 5
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 15
+          fetch-depth: 16
           submodules: false
           persist-credentials: false
           clean: false
           lfs: false
-      - name: Build once and compare C1 C2 C3b and verify original C3 rejection
+      - name: Build once, check C1 C2 C3b, legacy C3 and five RV32UI programs
         shell: bash
         timeout-minutes: 14
         env:

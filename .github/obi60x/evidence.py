@@ -103,7 +103,7 @@ def inspect_elf(b, case, spec):
 
     ident, et, em, ver, pc, ph, sh, flags, eh, pe, pn, se, sn, si = unpack_from("<16sHHIIIIIHHHHHH", b)
     need(ident[:7] == b"\x7fELF\x01\x01\x01" and (et, em, ver, pc, flags, eh, pe, se)
-         == (2, 243, 1, BASE, 0, 52, 32, 40) and 0 < pn <= 128 and 0 < si < sn <= 1024, "rv32i")
+         == (2, 243, 1, BASE, int(case in FIVE), 52, 32, 40) and 0 < pn <= 128 and 0 < si < sn <= 1024, "rv32i")
     ranges, mem, segs = [], {}, []
     for i in range(pn):
         t, off, va, pa, fs, ms, perm, align = unpack_from("<8I", b, ph+i*pe)
@@ -120,7 +120,7 @@ def inspect_elf(b, case, spec):
                          flags="".join(k for k, mask in zip("RWX", (4, 2, 1)) if perm & mask)))
         for j, v in enumerate(part(off, fs) + bytes(ms-fs), pa):
             mem[j & ~3] = mem.get(j & ~3, 0) | (v << ((j & 3)*8))
-    need(any(lo == BASE and fl & 1 and fs >= spec["reference_text"]["bytes"]
+    need(any(lo == BASE and fl & 1 and fs >= (16 if case in FIVE else spec["reference_text"]["bytes"])
              for lo, hi, fl, fs in ranges) and
          any(lo <= HOST <= hi-8 and fl & 2 for lo, hi, fl, fs in ranges), "layout")
     sections = [unpack_from("<10I", b, sh+i*se) for i in range(sn)]
@@ -133,19 +133,26 @@ def inspect_elf(b, case, spec):
     for i in range(sym[4], sym[4]+sym[5], 16):
         ix, value, _, info, _, sec = unpack_from("<IIIBBH", b, i)
         end = names.find(b"\0", ix)
-        need(end >= ix and (sec or info >> 4 == 0), "undefined")
+        need(end >= ix and (sec or info >> 4 == 0 or (case in FIVE and info >> 4 == 2 and names[ix:end] in WEAK)), "undefined")
         name = names[ix:end]
+        if case in FIVE and re.fullmatch(rb"test_[0-9]+|fail|pass|linkaddr_2|target_2|tdat",name):
+            need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
+                 (name==b"tdat" or sections[sec][2]&4) and name.decode() not in spec["_labels"], "al_labels")
+            spec["_labels"][name.decode()]=value
         if name in (b"_start", b"tohost"):
             need(name not in syms and 0 < sec < sn, "symbol_duplicate")
             s = sections[sec]
             need(s[2] & 2 and s[3] <= value < s[3]+s[5], "symbol_section")
             syms[name] = value
     need(syms == {b"_start": BASE, b"tohost": HOST} and mem[HOST] == mem[HOST+4] == 0, "symbols")
-    text = b"".join(mem[BASE+i].to_bytes(4, "little") for i in range(0, spec["reference_text"]["bytes"], 4))
-    need(digest(text) == spec["reference_text"]["sha256"], "control_program")
-    if case not in ("C3", "C3b"):
-        need(mem[DATA] == 0xc0def00d and [mem[RW+i] for i in (0, 4, 8, 12)]
-             == [0xdeadbeef, 0xdeadbeef, 0x11223344, 0], "control_data")
+    if case in FIVE:
+        program_symbols(spec,spec["_labels"])
+    else:
+        text = b"".join(mem[BASE+i].to_bytes(4, "little") for i in range(0, spec["reference_text"]["bytes"], 4))
+        need(digest(text) == spec["reference_text"]["sha256"], "control_program")
+        if case not in ("C3", "C3b"):
+            need(mem[DATA] == 0xc0def00d and [mem[RW+i] for i in (0, 4, 8, 12)]
+                 == [0xdeadbeef, 0xdeadbeef, 0x11223344, 0], "control_data")
     lines, prev = [], -8
     for addr in sorted(mem):
         if addr != prev + 4:
@@ -247,7 +254,7 @@ def check_terminal(case, spec, rc, cook, status, done, host, errors, cycles):
          (case not in ("C3", "C3b") or cycles == spec["limit"] == 2000), "duration")
     if case in ("C3", "C3b"):
         return "*** FAILED *** (obi-probe: no tohost write within 2000 cycles) after 2000 cycles"
-    marker = "SUCCESS" if case == "C1" else "FAILED"
+    marker = "SUCCESS" if case == "C1" or case in FIVE else "FAILED"
     return f"*** {marker} *** (tohost = {host >> 1}) after {cycles} cycles"
 
 
@@ -332,7 +339,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
     need(not regression or case == "C3", "selection")
     extra = vector_commits = vector_issues = vector_returns = 0
     last_vector = first_vector = previous_trap = None
-    slots, dispatched = Slots(), {}
+    prog = Program(case,spec,words) if case in FIVE else None
+    slots, dispatched = (FetchSlots() if prog else Slots()), {}
     request_epochs = deque()
     max_gap = 0
     if case == "C3b":
@@ -396,12 +404,19 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
             if trap_count:
                 need(not d["L"][0] and not d["L"][7], "extra_load")
         if ack or ex:
+            if prog:
+                prog.diag.update(frame=t, commit_pc=pc-BASE if BASE<=pc<BAD else -1)
             need(ptr in issued and issued[ptr][0] == pc and issued[ptr][1] < t, "commit_owner")
             addr, start = issued.pop(ptr)
             generation, delivery, original = dispatched.pop((ptr, start))
             need(delivery < start < t, "slot_time")
             need(not drop and not (ack and ex), "retire")
-            if ex:
+            if prog:
+                need(valid or ex, "retire")
+                prog.commit(t,pc,original,operands[(ptr,start)],pipe,rd,value,ex,cause,csr,post,flush)
+            if ex and prog:
+                need(not st and not drop, "al_exception")
+            elif ex:
                 if regression and trap_count:
                     need(case == "C3" and previous_trap+1 < t and valid and flush and
                          pc == VECTOR and cause == 2 and original == 0 and
@@ -425,19 +440,19 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                         first_vector = t
                     max_gap = max(max_gap, t - (last_vector if last_vector is not None else trap))
                     last_vector = t
-                need(valid and pc in words, "retire")
-                word = words[pc]
+                need(valid and (pc & ~3 if prog else pc) in words, "retire")
+                word = original if prog else words[pc]
                 offset = (pc-BASE)//4
                 if offset in compares:
                     need(word & 0x707f == 0x1063 and operands[(ptr, start)] == compares[offset],
                          "compare_operands")
-                need(bool(st) == (word & 127 == 35), "store_commit")
+                need(bool(st) == (decode(word)[0]=="sw" if prog else word & 127 == 35), "store_commit")
                 if st:
                     need(stid == ptr, "store_id")
                     authorized.append((pc, t))
-                if word & 127 == 3:
+                if (decode(word)[0]=="lw" if prog else word & 127 == 3):
                     need((ptr, start) in values and values.pop((ptr, start)) == value
-                         and pipe[2:5] == [1, rd, value] and rd == (word >> 7) & 31
+                         and pipe[2:5] == [1, rd, value] and rd == (decode(word)[1] if prog else (word >> 7) & 31)
                          and rd > 0, "load_writeback")
                 retired.append((pc-BASE)//4)
         else:
@@ -449,6 +464,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
         if kill or flush:
             slots.purge()
         if ia and not (kill or flush):
+            if prog:
+                prog.diag.update(issue=t,issue_offset=ipc-BASE if BASE<=ipc<BAD else -1)
             need(dv and tid not in issued, "accepted_issue")
             token = slots.issue(t, ipc, tid, d["R_SLOT"], case, trap)
             dispatched[tid, t] = token
@@ -467,7 +484,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
              and ov == rd_en and oe <= ov and not (squashed and (wr or rd_en or mask)), "buffer")
         if wr:
             need(wt in issued and wi not in buffers and issued[wt][1] < t
-                 and words[issued[wt][0]] & 127 == 3, "load_issue")
+                 and (decode(instruction(words,issued[wt][0]))[0]=="lw" if prog else words[issued[wt][0]] & 127 == 3), "load_issue")
             buffers[wi] = (wt, issued[wt][1])
         active, failed, exp_pm, seen_fetch = [], [], [], False
         for p, label in zip(PORTS, ("fetch", "load", "store", "amo", "ptw", "zcmt")):
@@ -512,12 +529,12 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                         need(load_pc == BASE+4 and ident[1] < t and fault_pc is None, "fault_issue")
                         error_at = t
                         fault_pc = load_pc
-                    loads.append((addr, word if not bad else 0, (load_pc-BASE)//4))
+                    loads.append((addr, word if not bad else 0, load_pc if prog else (load_pc-BASE)//4))
                 if p == "S":
                     need(authorized and be, "store_owner")
                     store_pc, stime = authorized.popleft()
                     need(stime <= t, "early_store")
-                    stores.append((addr, be, wd, (store_pc-BASE)//4))
+                    stores.append((addr, be, wd, store_pc if prog else (store_pc-BASE)//4))
                     mask32 = sum(255 << (8*i) for i in range(4) if be >> i & 1)
                     mem[addr & ~3] = word & ~mask32 | wd & mask32
                     if addr & ~3 == HOST:
@@ -540,8 +557,8 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
                         pending, giveup, useful_rsp, replay, lost, valid_f, inflight, flushing, _, fr2 = front
                         need(valid_f and useful_rsp == 1-pending and bits == 32 and fr2 == fr, "front")
                         if fv and fr and not fe and not any((pending, giveup, replay, lost, flushing, *side[:2])):
-                            need(inflight and fpc == old_addr and fpc % 4 == 0
-                                 and ins == val == words.get(fpc, 0), "fetch_word")
+                            need(inflight and (fpc & ~3 if prog else fpc)==old_addr and fpc % (2 if prog else 4)==0
+                                 and ins == val == words.get(old_addr, 0), "fetch_word")
                             if not (kill or flush):
                                 need(grant_epoch == slots.epoch, "stale_fetch")
                                 slots.offer(t, fpc, ins)
@@ -577,8 +594,10 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
              and close == [pre_done, raw_host, err_count], "pre_done")
     need(next(buslog, None) is None and useful and not q["S"] and not q["L"] and
          not authorized and not values and not buffers and all(p == "F" for p, _ in waits), "drain")
-    path = control_path(case)
-    if case == "C3b":
+    path = [] if prog else control_path(case)
+    if prog:
+        full=prog.finish(loads,stores)
+    elif case == "C3b":
         need(trap_count == 1 and not extra and retired == [0] + [16]*vector_commits
              and vector_returns >= vector_issues >= vector_commits >= 2
              and trap < first_vector <= last_vector and max(max_gap,t-last_vector) < 32
@@ -592,7 +611,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
     if case in ("C3", "C3b"):
         need(loads == [(BAD, 0, 1)] and not stores and trap_count == 1 and trap >= response[2]
              and not seen, "error_chain")
-    else:
+    elif not prog:
         want = [(DATA, 0xc0def00d, 2), (RW, 0x5a5ac3c3, 17)]
         if case == "C1":
             want += [(RW+4, 0x0f1e2d3c, 21), (RW+8, 0x1122a544, 24)]
@@ -602,7 +621,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
             and stores[2][3] == 16 and mem[RW+8] == 0x1122a544 and
             stores[3] == (HOST, 15, raw_host, path[-1]) and not trap_count, "self_check")
     marker = check_terminal(case, spec, rc, cook, status, *close, t+1)
-    return dict(reset_vector_verified=bool(case == "C3b" or regression), max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
+    return dict(**(full if prog else {}),reset_vector_verified=bool(case == "C3b" or regression), max_resident_gap=max_gap, vector_returns=vector_returns, vector_issues=vector_issues,
                 vector_commits=vector_commits, first_vector=first_vector, last_vector=last_vector,
                 compressed_highs=slots.highs, compressed_lows=slots.low_pairs, generations=slots.epoch,
                 fault_events=trap_count, vector_illegal_events=extra, regression_only=regression,
@@ -647,3 +666,306 @@ def judge(case, spec, mem, run, log, bus, stderr, cook, status, sim, *, regressi
     need(Counter(l for l in lines if l.startswith("[obi-probe] ")) ==
          Counter(["[obi-probe] "+r for r in required]+faults), "driver_report")
     return stats
+
+# Fixed RV32UI body checks. ELF symbols designate regions, never a pass oracle.
+FIVE = ("ADD", "BEQ", "JAL", "LW", "SW")
+MASK32 = (1 << 32)-1
+WEAK = (b"stvec_handler", b"mtvec_handler")
+
+
+def signed(v, n):
+    return v - (1 << n) if v >> (n-1) else v
+
+
+def instruction(mem, pc):
+    def half(a):
+        return mem.get(a & ~3, 0) >> (16 if a & 2 else 0) & 65535
+    lo = half(pc)
+    return lo if lo & 3 != 3 else lo | half(pc+2) << 16
+
+
+class FetchSlots(Slots):
+    """Match literal RV32IMC instruction halves, including a split across responses."""
+    def offer(self, tick, pc, word):
+        need(pc % 2 == 0 and 0 <= word < 2**32, "fetch_word")
+        if not pc & 2:
+            self.words[pc].append((self.epoch, tick, word & 65535))
+        self.words[pc | 2].append((self.epoch, tick, word >> 16))
+
+    def issue(self, tick, pc, tid, tap, case, fault):
+        slot_pc, slot_tid, bits, small = tap
+        need(pc % 2 == 0 and (slot_pc, slot_tid)==(pc, tid) and case in FIVE, "slot_identity")
+        def take(a):
+            need(self.words[a], "al_delivery")
+            generation, when, half = self.words[a].popleft()
+            need(generation==self.epoch and when<tick, "slot_time")
+            return when,half
+        start,raw = take(pc)
+        need(small==int(raw & 3 != 3), "al_width")
+        if small:
+            self.highs += int(bool(pc & 2))
+            self.low_pairs += int(not pc & 2)
+        else:
+            end,hi = take(pc+2)
+            need(end>start if pc&2 else end==start, "al_split")
+            raw |= hi << 16
+        need(raw == bits, "al_raw")
+        return self.epoch,start,raw
+
+
+def decode(w):
+    # Return (operation, destination, rs1, rs2, immediate), x0 for unused regs.
+    if w & 3 == 3:
+        op,rd,f,a,b = w&127, w>>7&31, w>>12&7, w>>15&31, w>>20&31
+        imm = signed(w>>20,12)
+        if op==99:
+            off = signed((w>>31)<<12 | (w>>7&1)<<11 | (w>>25&63)<<5 | (w>>8&15)<<1,13)
+            need(f in (0,1,4,5,6,7), "al_branch")
+            return ("beq","bne","","","blt","bge","bltu","bgeu")[f],0,a,b,off
+        if op==111:
+            return "jal",rd,0,0,signed((w>>31)<<20 | (w&0xff000) | (w>>20&1)<<11 | (w>>21&1023)<<1,21)
+        if op==51 and not f and not w>>25:
+            return "add",rd,a,b,0
+        if op==19 and f==0:
+            return "addi",rd,a,0,imm
+        if op==19 and f==1 and not w>>25:
+            return "slli",rd,a,0,b
+        if op==19 and f==4:
+            return "xori",rd,a,0,imm
+        if op in (55,23):
+            return ("lui" if op==55 else "auipc"),rd,0,0,w&~4095
+        if op==3 and f==2:
+            return "lw",rd,a,0,imm
+        if op==35 and f==2:
+            return "sw",0,a,b,signed((w>>25)<<5 | rd,12)
+        if op==15 and f==0:
+            return "fence",0,0,0,0
+        if op==115:
+            return "system",rd,a,0,w>>20
+    else:
+        f, q, d, b = w>>13, w&3, w>>7&31, w>>2&31
+        k = signed((w>>12&1)<<5|b,6)
+        if q==1 and f in (1,5):
+            off = (w>>12&1)<<11|(w>>11&1)<<4|(w>>9&3)<<8|(w>>8&1)<<10|(w>>7&1)<<6|(w>>6&1)<<7|(w>>3&7)<<1|(w>>2&1)<<5
+            return "jal",int(f==1),0,0,signed(off,12)
+        if q==1 and f in (6,7):
+            off = (w>>12&1)<<8|(w>>10&3)<<3|(w>>5&3)<<6|(w>>3&3)<<1|(w>>2&1)<<5
+            return ("beq" if f==6 else "bne"),0,8+(d&7),0,signed(off,9)
+        if q==1 and f in (0,2):
+            return "addi",d,d if f==0 else 0,0,k
+        if q==1 and f==3 and d not in (0,2):
+            return "lui",d,0,0,(k<<12)&MASK32
+        if q==2 and f==0 and k>0:
+            return "slli",d,d,0,k
+        if q==2 and f==4 and d and b:
+            return "add",d,d if w>>12&1 else 0,b,0
+        if q==2 and f==2 and d:
+            return "lw",d,2,0,(w>>12&1)<<5|(w>>4&7)<<2|(w>>2&3)<<6
+        if q==2 and f==6:
+            return "sw",0,2,b,(w>>9&15)<<2|(w>>7&3)<<6
+        if q==0 and f in (2,6):
+            offset=(w>>10&7)<<3|(w>>6&1)<<2|(w>>5&1)<<6
+            return ("lw" if f==2 else "sw"),8+(b&7) if f==2 else 0,8+(d&7),8+(b&7) if f==6 else 0,offset
+    raise ValueError("al_opcode")
+
+
+def program_symbols(spec, sym):
+    pts=spec["points"]
+    need([p["num"] for p in pts]==list(range(2,len(pts)+2)) and
+         spec["count"]==len(pts) and sum(p["repeats"] for p in pts)==spec["operations"], "al_map")
+    labels={int(k[5:]):v for k,v in sym.items() if re.fullmatch(r"test_[0-9]+",k)}
+    need(sorted(labels)==[p["num"] for p in pts] and
+         all(BASE<pc<sym["fail"]<sym["pass"]<HOST for pc in labels.values()) and
+         [labels[n] for n in sorted(labels)]==sorted(set(labels.values())), "al_labels")
+    spec["_sym"]=sym
+
+
+class Program:
+    def __init__(self, case, spec, words):
+        self.case,self.spec, self.sym = case, spec, spec["_sym"]
+        self.words=words
+        self.labels={self.sym["test_"+str(p["num"])]:p for p in spec["points"]}
+        self.p=None
+        self.reg=[0]*32
+        self.pc=BASE
+        self.counts=[]
+        self.edges=[]
+        self.ops=[]
+        self.rds=[]
+        self.wrs=[]
+        self.events=[]
+        self.traps=[]
+        self.passed=self.entered=self.host=False
+        self.diag=spec["_progress"]
+        self.diag.update(retirements=0, completed=0, ops=0)
+        self.start=self.sym["test_2"]
+        self.end=self.sym["pass"]
+
+    def complete(self):
+        p=self.p
+        if p is None:
+            return
+        need(self.n==p["repeats"] and self.num_marked==1, "al_missing")
+        if self.case=="BEQ":
+            need(self.direction==p["edges"] and self.cmp==int(p["num"]==21), "al_edges")
+        elif self.case=="JAL":
+            need(self.cmp==1 and self.direction==["JUMP"], "al_link")
+        else:
+            need(self.cmp==p["compares"], "al_comparison")
+        if self.case=="SW":
+            need(self.read==self.n, "al_readback")
+        if self.case=="LW" and p["num"] in (18,19):
+            need(self.waw, "al_waw")
+        self.counts.append([p["num"],self.n,self.cmp])
+        self.diag["completed"]=len(self.counts)
+        self.p=None
+
+    def commit(self,t,pc,w,args,pipe,rd,val,ex,cause,csr,post,flush):
+        self.diag.update(at=t,offset=pc-BASE if BASE<=pc<BAD else -1)
+        need(pc==self.pc and pc%2==0 and w==instruction(self.words,pc),"al_pc")
+        seq=pc+(4 if w&3==3 else 2)
+        self.events.append([t,pc,w,ex])
+        if ex:
+            need(not self.entered and w&127==115 and w>>20 in (0x180,0x3a0,0x3b0,0x302,0x303)
+                 and cause==2 and flush and post[:2]==[pc,2] and pc<csr[2]<self.start
+                 and pc not in self.traps,"al_exception")
+            self.traps.append(pc)
+            self.pc=csr[2]
+            return
+        self.diag["retirements"]+=1
+        if pc in self.labels:
+            self.complete()
+            p=self.labels[pc]
+            need(self.entered and p["num"]==len(self.counts)+2 and not self.passed,"al_order")
+            self.p=p
+            self.n=self.cmp=self.read=self.num_marked=0
+            self.direction=[]
+            self.waw=False
+            self.diag["number"]=p["num"]
+        if pc==self.end:
+            self.complete()
+            need(len(self.counts)==len(self.labels) and not self.passed,"al_early")
+            self.passed=True
+        need(pc!=self.sym["fail"] and (pc<self.start if not self.entered else pc>=self.start),"al_fail")
+        op,d,a,b,k=decode(w)
+        x,y=self.reg[a],self.reg[b]
+        p=self.p
+        self.pc=seq
+        write=None
+        if op=="system":
+            need(not self.entered,"al_system")
+            if w==0x30200073:
+                need(csr[0]==self.start,"al_mret")
+                self.pc=csr[0]
+                self.entered=True
+            elif d:
+                need(k==0xf14 and val==0,"al_hart")
+                write=0
+        elif op=="jal":
+            write=seq
+            self.pc=pc+k
+            if p:
+                need(self.case=="JAL","al_jump")
+                if p["num"]==2:
+                    need(d==4 and seq==self.sym["linkaddr_2"] and self.pc==self.sym["target_2"],"al_link")
+                else:
+                    need(not d and x==0 and self.reg[1]==1,"al_discard")
+                    self.skip(seq,self.pc)
+                self.edges.append([p["num"],pc,self.pc,seq,d])
+                self.direction.append("JUMP")
+                self.hit(pc)
+            elif self.passed:
+                need(self.host and d==0 and self.pc==pc,"al_tail")
+        elif op.startswith("b"):
+            need(args==[x,y],"al_operands")
+            take={"beq":x==y,"bne":x!=y,"blt":signed(x,32)<signed(y,32),
+                  "bge":signed(x,32)>=signed(y,32),"bltu":x<y,"bgeu":x>=y}[op]
+            self.pc=pc+k if take else seq
+            if p:
+                if op=="beq":
+                    need(self.case=="BEQ","al_branch")
+                    if p["num"]==21:
+                        need(take and a==b==0 and self.reg[1]==1,"al_skip")
+                        self.skip(seq,self.pc)
+                    self.direction.append("T" if take else "NT")
+                    self.edges.append([p["num"],pc,pc+k,self.pc,int(take)])
+                    self.hit(pc)
+                elif self.pc==self.end:
+                    need(op=="bne" and (a,b)==(0,3) and take and self.num_marked==1,"al_end")
+                elif pc+k==self.sym["fail"] and self.case!="BEQ" or (p["num"]==21 and self.case=="BEQ" and pc+k==self.sym["fail"]):
+                    reg=int(p.get("compare_reg","x1")[1:])
+                    expected=p.get("expected",3)
+                    other=7
+                    if self.case=="JAL" and p["num"]==2:
+                        reg,other,expected=2,4,self.sym["linkaddr_2"]
+                    need(op=="bne" and (a,b)==(reg,other) and x==y==expected and
+                         not take and self.reg[3]==p["num"],"al_comparison")
+                    self.cmp+=1
+        elif op=="sw":
+            address=(x+k)&MASK32
+            if p:
+                need(self.case=="SW" and self.read==self.n and
+                     address==self.sym["tdat"]+p["offset"] and y==p["word"],"al_store")
+                self.hit(pc)
+            else:
+                need(self.passed and not self.host and address==HOST and b==3 and y==1,"al_host")
+                self.host=True
+            self.wrs.append([address,15,y,pc])
+        elif op=="lw":
+            address=(x+k)&MASK32
+            need(p and self.case in ("LW","SW") and address==self.sym["tdat"]+p["read_offset"],"al_load")
+            if self.case=="LW":
+                self.hit(pc)
+            else:
+                need(self.read+1==self.n,"al_readback")
+                self.read+=1
+            write=p["word"]
+            self.rds.append([address,write,pc])
+        elif op=="add":
+            write=(x+y)&MASK32
+            if p and self.case=="ADD" and [a,b,d]==[int(p[n][1:]) for n in ("rs1","rs2","rd")]:
+                need(args==[x,y] and [x,y,write]==[p[n] for n in ("lhs","rhs","low_sum")],"al_add")
+                self.hit(pc)
+        elif op=="addi":
+            write=(x+k)&MASK32
+        elif op=="slli":
+            write=(x<<k)&MASK32
+        elif op=="xori":
+            write=(x^k)&MASK32
+        elif op=="auipc":
+            write=(pc+k)&MASK32
+        elif op=="lui":
+            write=k
+        else:
+            need(op=="fence","al_opcode")
+        if write is not None and d:
+            need(rd==d and pipe[2:5]==[1,d,write] and val==write,"al_writeback")
+            self.reg[d]=write
+            if p and d==3 and write==p["num"]:
+                self.num_marked+=1
+            if p and self.case=="LW" and p["num"] in (18,19) and self.n and d==2 and op=="addi" and write==2:
+                self.waw=True
+        else:
+            need(not pipe[2] or pipe[3]==0,"al_spurious")
+        self.reg[0]=0
+
+    def hit(self,pc):
+        self.n+=1
+        need(self.n<=self.p["repeats"],"al_duplicate")
+        self.ops.append(pc)
+        self.diag["ops"]=len(self.ops)
+
+    def skip(self,start,end):
+        for _ in range(4):
+            w=instruction(self.words,start)
+            need(decode(w)==("addi",1,1,0,1),"al_skip")
+            start+=4 if w&3==3 else 2
+        need(start==end,"al_skip")
+
+    def finish(self,loads,stores):
+        need(self.passed and self.host and not self.p and len(self.ops)==self.spec["operations"],"al_early")
+        need([list(x) for x in loads]==self.rds and [list(x) for x in stores]==self.wrs,"al_access")
+        need([p[0] for p in self.counts]==list(range(2,self.spec["count"]+2)),"al_missing")
+        return dict(points=self.counts,operations=len(self.ops),operation_pc=self.ops,
+                    control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
+                    path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)
