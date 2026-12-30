@@ -48,8 +48,8 @@ CONFIG = """probe-llvm18:
 LIMIT = 760
 
 IDS = ("C1", "C2", "C3b", "C3", *ev.ORIGINALS)
-PREVIOUS = "cd9ebf0228229fa65cedaafa685156206a77a469"
-PREVIOUS_TREE = "6bd1dc6c6ca1afe0541675c6507085548a5bed7f"
+PREVIOUS = "9b3d7fb04e563894933a09b519894989b2c1de3f"
+PREVIOUS_TREE = "9a7c1805b42c8fd767efc2bdea33c4f3b5c424b0"
 IS_FIRST = False
 ZERO = "0"*40
 REPO_ID = "1128911372"
@@ -177,7 +177,7 @@ def finish_controls(doc):
 
 
 BENDER = ".github/workflows/bender-up-to-date.yml"
-BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', 'd3c630c8e12331d54143e37cdb5e5f9091a61b42736a544ad8b6d44c24c3dba6')
+BENDER_PAIR = ('728690ca88584384a0ee62a1418bbfa6755068e5b46c66db094005950339889f', '3025cb5fecd17ac49621f6370fa38f9fbeb0a59aec29f36e0a11107d9fe53336')
 LOCK_PATH = ".github/obi60x/lock.json"
 PATHS = frozenset([
     ".github/obi60x/evidence.py", ".github/obi60x/lock.json",
@@ -207,7 +207,7 @@ def expected_delta(lock, lock_sha):
 
 
 def verify_direct(rows):
-    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/obi60x/test_evidence.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_port.sv', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv'], "delta")
+    need(rows == ['M\t.github/obi60x/evidence.py', 'M\t.github/obi60x/lock.json', 'M\t.github/obi60x/runner.py', 'M\t.github/workflows/bender-up-to-date.yml', 'M\t.github/workflows/cambridge-obi60x-smoke.yml', 'M\tverif/tb/obi_probe/cva6_obi_probe_main.cpp', 'M\tverif/tb/obi_probe/cva6_obi_probe_tb.sv', 'M\tverif/tb/obi_probe/n_observe.svh', 'M\tverif/tb/obi_probe/n_taps.sv'], "delta")
 
 
 def name_status(entries):
@@ -1193,7 +1193,7 @@ def load_five(job):
                            "    asm_tests: "+spec["source"].replace("verif/tests","<path_var>")],"selection")
 
 
-ABI_FILES={'stdint.h': '#pragma once\ntypedef __SIZE_TYPE__ size_t;\ntypedef __UINTPTR_TYPE__ uintptr_t;\ntypedef __INTPTR_TYPE__ intptr_t;\ntypedef unsigned char uint8_t;\ntypedef signed char int8_t;\ntypedef unsigned short uint16_t;\ntypedef short int16_t;\ntypedef unsigned int uint32_t;\ntypedef int int32_t;\ntypedef unsigned long long uint64_t;\ntypedef long long int64_t;\n#define NULL ((void*)0)\n', 'string.h': '#pragma once\n#include <stdint.h>\nvoid *memcpy(void *,const void *,size_t);\nvoid *memset(void *,int,size_t);\nint strcmp(const char *,const char *);\nchar *strcpy(char *,const char *);\nsize_t strlen(const char *);\nsize_t strnlen(const char *,size_t);\n', 'stdarg.h': '#pragma once\ntypedef __builtin_va_list va_list;\n#define va_start __builtin_va_start\n#define va_end __builtin_va_end\n#define va_arg __builtin_va_arg\n', 'stdio.h': '#pragma once\n#include <stdint.h>\nint printf(const char *,...);\nint sprintf(char *,const char *,...);\nint putchar(int);\nint puts(const char *);\n', 'limits.h': '#define CHAR_BIT __CHAR_BIT__\n', 'sys/signal.h': '#define SIGABRT 6\n', 'abi.c': '// Verification-side RV32I ABI support for the formatter in common/syscalls.c.\n// Unsigned 64-bit shift and subtract. No input/output or firmware endpoints.\ntypedef unsigned long long u64;\nstatic u64 divide(u64 a, u64 b, u64 *r) {\n    u64 d=b,mask=1,q=0;\n    if (!d) { *r=a; return ~(u64)0; }\n    while ((d <= (a >> 1)) && !(d >> 63)) { d <<= 1; mask <<= 1; }\n    while (mask) {\n        if (a>=d) { a-=d; q|=mask; }\n        d >>= 1;\n        mask >>= 1;\n    }\n    *r=a;\n    return q;\n}\nu64 __udivdi3(u64 a,u64 b) { u64 r; return divide(a,b,&r); }\nu64 __umoddi3(u64 a,u64 b) { u64 r; divide(a,b,&r); return r; }\n'}
+ABI_FILES={'stdint.h': '#pragma once\ntypedef __SIZE_TYPE__ size_t;\ntypedef __UINTPTR_TYPE__ uintptr_t;\ntypedef __INTPTR_TYPE__ intptr_t;\ntypedef unsigned char uint8_t;\ntypedef signed char int8_t;\ntypedef unsigned short uint16_t;\ntypedef short int16_t;\ntypedef unsigned int uint32_t;\ntypedef int int32_t;\ntypedef unsigned long long uint64_t;\ntypedef long long int64_t;\n#define NULL ((void*)0)\n', 'string.h': '#pragma once\n#include <stdint.h>\nvoid *memcpy(void *,const void *,size_t);\nvoid *memset(void *,int,size_t);\nint strcmp(const char *,const char *);\nchar *strcpy(char *,const char *);\nsize_t strlen(const char *);\nsize_t strnlen(const char *,size_t);\n', 'stdarg.h': '#pragma once\ntypedef __builtin_va_list va_list;\n#define va_start __builtin_va_start\n#define va_end __builtin_va_end\n#define va_arg __builtin_va_arg\n', 'stdio.h': '#pragma once\n#include <stdint.h>\nint printf(const char *,...);\nint sprintf(char *,const char *,...);\nint putchar(int);\nint puts(const char *);\n', 'limits.h': '#define CHAR_BIT __CHAR_BIT__\n', 'sys/signal.h': '#define SIGABRT 6\n', 'abi.c': '// Verification-side RV32I ABI support for the formatter in common/syscalls.c.\n// Unsigned 64-bit shift and subtract. No input/output or firmware endpoints.\ntypedef unsigned long long u64;\nstatic u64 divide(u64 a, u64 b, u64 *r) {\n    u64 d=b,mask=1,q=0;\n    if (!d) { *r=a; return ~(u64)0; }\n    while ((d <= (a >> 1)) && !(d >> 63)) { d <<= 1; mask <<= 1; }\n    while (mask) {\n        if (a>=d) { a-=d; q|=mask; }\n        d >>= 1;\n        mask >>= 1;\n    }\n    *r=a;\n    return q;\n}\nu64 __udivdi3(u64 a,u64 b) { u64 r; return divide(a,b,&r); }\nu64 __umoddi3(u64 a,u64 b) { u64 r; divide(a,b,&r); return r; }\n', 'stddef.h': '#pragma once\n#include <stdint.h>\n#define offsetof(t,n) __builtin_offsetof(t,n)\n', 'alloca.h': '#pragma once\n#define alloca(n) __builtin_alloca(n)\n'}
 HELLO_OPTS=FIVE_OPTS[:5]+["nostdinc","ffreestanding","fno-builtin","O0","Ibuild/abi","Iverif/tests/custom/env","Iverif/tests/custom/common","fuse-ld=lld"]
 
 def verify_abi(job,spec,create=False):
@@ -1251,7 +1251,7 @@ def control_args(spec):
     orig = "selector" in spec
     args = ["sw-compile", "-t", TARGET, "-c", LABEL, "--linker", LINK, "--march", ISA if orig else "rv32i",
             "--mabi", "ilp32"]
-    for o in (HELLO_OPTS if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS):
+    for o in (spec["options"] if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS):
         args.extend(["--options", o])
     args.extend(["--out", spec["key"]])
     for d in spec["defines"]:
@@ -1352,7 +1352,7 @@ class ObjectCapture:
                 need(wd>=0 and not mask & 0xC000 and pos+size<=len(packet), "object_watch")
                 name = packet[pos:pos+size].split(b"\0",1)[0].decode("ascii")
                 pos += size
-                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw|alu_chain_test|false_4k_alias|hello_world|syscalls|abi|crt|irq_mtval_zero|load_bus_error|mbe_ro_zero|mcause_warl|minstret-write-rv32|mstatus_wpri|ras_empty_younger_pred)-[a-zA-Z0-9_]+\.o", name):
+                if not re.fullmatch(r"(rv32i_(selfcheck|unsupported_access|obi_fault_resident)|add|beq|jal|lw|sw|alu_chain_test|false_4k_alias|dhrystone_main|dhrystone|coremark_main|core_portme|core_list_join|core_matrix|core_state|core_util|uart|hello_world|syscalls|abi|crt|irq_mtval_zero|load_bus_error|mbe_ro_zero|mcause_warl|minstret-write-rv32|mstatus_wpri|ras_empty_younger_pred)-[a-zA-Z0-9_]+\.o", name):
                     continue
                 need(len(self.fds)<12, "object_watch")
                 path = self.root/name
@@ -1396,7 +1396,22 @@ class ObjectCapture:
             os.close(fd)
 
 
-def object_evidence(body, orig=False, custom=False, unit=None):
+def defined_symbols(body):
+    sh=struct.unpack_from("<I",body,32)[0]
+    count=struct.unpack_from("<H",body,48)[0]
+    sections=[struct.unpack_from("<10I",body,sh+i*40) for i in range(count)]
+    sym,=[s for s in sections if s[1]==2]
+    off=sections[sym[6]][4]
+    names=set()
+    for pos in range(sym[4],sym[4]+sym[5],16):
+        ix,_,_,info,_,sec=struct.unpack_from("<IIIBBH",body,pos)
+        if sec and info>>4 in (1,2):
+            end=body.find(b"\0",off+ix)
+            need(end>off+ix,"object_symbols")
+            names.add(body[off+ix:end])
+    return names
+
+def object_evidence(body, orig=False, custom=False, unit=None, bundled=None):
     need(52<=len(body)<=1<<20 and body[:7]==b"\x7fELF\x01\x01\x01" and
          struct.unpack_from("<HHI",body,16)==(1,243,1), "object_abi")
     sh, flags = struct.unpack_from("<II",body,32)
@@ -1414,6 +1429,9 @@ def object_evidence(body, orig=False, custom=False, unit=None):
             at=strings[4]+struct.unpack_from("<I",body,pos)[0]
             name=body[at:body.find(b"\0",at)]
             # Only the locked target linker script defines these CRT addresses.
+            if bundled is not None:
+                need(info>>4 in (1,2) and name in bundled,"an_undefined")
+                continue
             if unit is not None:
                 externals={
                     "hello_world": {b"printf"},
@@ -1739,11 +1757,16 @@ def trace_sources(traces, expected, base, objects, rt_digest, diag=None):
     if "input_set" in expected:
         report["input_set_sha256"]=check_opens(events,by_exec,expected,base)
     units=expected.get("units")
+    bundled=None
+    if expected["key"] in ("coremark_0","dhrystone_0"):
+        bundled={b"__global_pointer$",b"_end",b"_tdata_begin",b"_tdata_end",b"_tbss_end"}
+        for path in bound:
+            bundled.update(defined_symbols(objects[path]))
     outputs=[]
     for j,path in enumerate(bound):
         outputs.append(object_evidence(objects[path],"input_set" in expected,
                        expected["key"] in {k+"_0" for k in ev.AN},
-                       Path(units[j]).stem if units else None))
+                       Path(units[j]).stem if units else None,bundled))
     writes,reads=set(),set()
     for pid,rows in events.items():
         for line in rows:
@@ -2278,7 +2301,7 @@ class Candidate:
             need(url in SUITES or re.fullmatch("https://github.com/(openhwfoundation|pulp-platform)/[A-Za-z0-9._-]+", url),
                  "dependency_origin")
         self.g(d, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-               "--depth=21" if source else "--depth=1", url, head, protocol="file" if source else "https")
+               "--depth=22" if source else "--depth=1", url, head, protocol="file" if source else "https")
         need(self.g(d, "rev-parse", head+"^{tree}") == tree and not self.g(d, "remote"), "git_tree")
         need(self.g(d,"rev-parse","--verify",head+"^{commit}")==head, "git_commit")
         self.g(d,"fsck","--strict","--no-reflogs","--no-dangling",head)
@@ -2317,7 +2340,7 @@ class Candidate:
                         "--no-renames", PREVIOUS, checkout).splitlines()
         verify_direct(direct)
         need(self.g(b, "rev-parse", PREVIOUS+":"+BENDER) ==
-             "2bb45a1de47ce91125f35e143d198d1fea5fa6e2", "bender_preimage")
+             "c29a777e6060fddb685641e53dfbabb72f1e2f46", "bender_preimage")
         diff = self.g(b, "diff", "--name-status", "--no-ext-diff", "--no-textconv",
                       "--no-renames", PARENT, checkout).splitlines()
         need(diff == name_status(allowed), "delta")
@@ -2514,7 +2537,7 @@ class Candidate:
             need(fixed_sources(self,True)==self.doc["five_inputs"]["after"],"al_source")
             row.update(selection=spec["selector"],run_key=spec["key"],progress={})
             spec.update(_labels={},_progress=row["progress"])
-        if case in ev.HELLO:
+        if case in ev.HELLO+ev.BENCH:
             verify_abi(self,spec,case==ev.HELLO[0])
         elif case in ev.AN:
             path=self.base/"build"/"an-crt.h"
@@ -2555,7 +2578,9 @@ class Candidate:
                 al_diagnostic(self,row)
                 raise
             indices=[int(x) for x in re.findall(r"\btest_([0-9]+)\s*:",pp)]
-            if case in ev.HELLO:
+            if case in ev.BENCH:
+                need(all(x in pp for x in ("_start:", "GLOBAL_PATTERN_", "void _init(", "tohost_exit")),"an_preprocess")
+            elif case in ev.HELLO:
                 need(all(x in pp for x in ("_start:", "Hello World !","void _init(","init_tls();","tohost_exit","__udivdi3(")),"an_preprocess")
             elif case in ev.AN:
                 need(all(pp.count(k)==1 for k in ("_start:", "main:", "_init:", "_exit:", "\ntohost:")),"an_preprocess")
@@ -2564,7 +2589,7 @@ class Candidate:
             row["preprocessed_sha256"]=digest(pp.encode())
             row["preprocessed_numbers"]=len(indices)
         rc, _ = self.cook(control_args(spec), 45, sw=sw)
-        if case in ev.HELLO:
+        if case in ev.HELLO+ev.BENCH:
             verify_abi(self,spec)
         elif case in ev.AN:
             need(raw(self.root,path)==AN_HEADER,"an_header")
@@ -2590,7 +2615,7 @@ class Candidate:
         need(rep["recipe"] == swm["recipe"] == "sw-compile" and rep["status"] == "pass",
              "software_report")
         expected = dict(target=TARGET, test_name=key, toolchain=LABEL, march=ISA if orig else "rv32i", mabi="ilp32",
-                        linker_file=LINK, preprocessor_directives=spec["defines"], options=HELLO_OPTS if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
+                        linker_file=LINK, preprocessor_directives=spec["defines"], options=spec["options"] if spec.get("units") else AN_OPTS if spec.get("an") else FIVE_OPTS if orig else OPTS,
                         src_files=spec.get("units",[spec["source"]]))
         opts = swm["options"]
         need(all(opts[k] == v for k, v in expected.items()) and
@@ -2615,9 +2640,9 @@ class Candidate:
         row["cook_rc"] = rc
         for n in ("launch.json", "obi_probe.log", "obi_bus.log", "driver.stderr", "cook_report.yml"):
             if os.path.lexists(sim/n):
-                row[n+"_sha256"] = digest(raw(self.root, sim/n))
+                row[n+"_sha256"] = digest(raw(self.root, sim/n, (420 if case in ev.BENCH else 128)<<20))
         ev.owner(self.root, sim, SIM)
-        log, bus, stderr = (raw(self.root, sim/k) for k in ("obi_probe.log", "obi_bus.log", "driver.stderr"))
+        log, bus, stderr = (raw(self.root, sim/k, (420 if case in ev.BENCH else 128)<<20) for k in ("obi_probe.log", "obi_bus.log", "driver.stderr"))
         row["stop_diagnostic"] = ev.diagnostic_stop(log)
         run = parse(raw(self.root, sim/"launch.json", 16384))
         preload_mem = raw(self.root, sim/"preload.hex", 8 << 20)
@@ -2748,7 +2773,7 @@ class Candidate:
         finish_controls(doc)
 
 REVIEWED_CODES = frozenset("""
-an_alias an_byte an_calls an_cdata an_chain an_cload an_compare an_count an_cpath an_csr an_cstore an_end an_exit an_failure an_format an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_return an_side_effect an_stack an_start an_system an_tls an_trap an_write an_labels an_pair an_hello an_abi an_undefined an_mask an_labels an_stall an_local an_cancel an_misaligned an_stim an_token an_word an_hook
+an_alias an_byte an_calls an_cdata an_chain an_cload an_compare an_count an_cpath an_csr an_cstore an_end an_exit an_failure an_format an_gate an_handler an_header an_hook an_irq an_link an_log an_mret an_mtval an_operands an_path an_preprocess an_ras an_return an_side_effect an_stack an_start an_system an_tls an_trap an_write an_labels bm_label bm_pc bm_ready bm_end bm_frame bm_response bm_window bm_count bm_state bm_crc bm_params bm_exception bm_stop bm_bus bm_header bm_field bm_store bm_range bm_host an_pair an_hello an_abi an_undefined an_mask an_labels an_stall an_local an_cancel an_misaligned an_stim an_token an_word an_hook
 flex_contract flex_decoder flex_archive flex_tar flex_member flex_identity
 flex_header flex_source flex_include flex_prefix flex_object flex_generate flex_compile flex_makefile
 reset_vector slot_identity slot_time high_without_low high_slot missing_high instruction_word low_slot

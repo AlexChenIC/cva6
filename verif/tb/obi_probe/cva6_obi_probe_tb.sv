@@ -162,11 +162,13 @@ module cva6_obi_probe_tb
   logic [3:0]  dcls_alarm;
 
   // AL controls and all other programs must see both stimuli tied low.
+  logic an_bench;
   logic an_delay, an_mei, an_done, an_inject, an_once, an_load_case, an_irq_case;
   string an_case;
   logic [31:0] an_hook;
   initial begin
     if (!$value$plusargs("n_case=%s", an_case)) an_case = "";
+    an_bench = an_case == "dhrystone_0" || an_case == "coremark_0";
     an_delay = an_case == "hello-world-stall_0";
     an_load_case = an_case == "load_bus_error_0";
     an_irq_case = an_case == "irq_mtval_zero_0";

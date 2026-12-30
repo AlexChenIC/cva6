@@ -1,6 +1,12 @@
 // Passive verification taps, scoped by the dedicated cv32a60x recipe define.
 `ifdef N_OBI_60X
 `define N_CLOCK \
+  string n_mode; \
+  logic n_long; \
+  initial begin \
+    if (!$value$plusargs("n_case=%s", n_mode)) n_mode = ""; \
+    n_long = n_mode == "dhrystone_0" || n_mode == "coremark_0"; \
+  end \
   string token; \
   longint unsigned tick; \
   initial if (!$value$plusargs("n_run=%s", token)) token = "UNKNOWN"; \
@@ -12,7 +18,7 @@ module n_pipe_tap (
     input int unsigned iw, cw, expected_iw, expected_cw
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s PIPE %h %h %h %h %h %h %h %h %h %h", token, tick,
              raw_ack, macro_ack, we, rd, data, iw, cw, expected_iw, expected_cw);
 endmodule
@@ -29,7 +35,7 @@ module n_fetch_tap (
     input logic inflight, flushing, waiting, internal_ready
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s FRONT %h %h %h %h %h %h %h %h %h %h %h", token, tick,
              pending, give_up, useful, replay, lost, rv, inflight, flushing,
              waiting, internal_ready);
@@ -46,7 +52,7 @@ module n_load_tap (
     input logic [1:0] slot, output_id, input logic [31:0] cause
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s LSU %h %h %h %h %h %h %h %h %h %h", token, tick, index,
              occupied, flushed, effective, valid, except, slot, output_id, cause);
 endmodule
@@ -68,7 +74,7 @@ module p_buffer_tap (
     input int unsigned wi_bits, tid_bits, depth, value_bits
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s P_BUF %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h",
              token, tick, wr, wi, wr_tid, rd, ri, rd_tid, active_mask, flushed_mask,
              flush_req, out_v, out_ex, out_tid, out_value, wi_bits, tid_bits, depth, value_bits);
@@ -92,7 +98,7 @@ module p_operand_tap (
     input int unsigned ptr_bits, operand_bits, forwarding_bits
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s P_OPERAND %h %h %h %h %h %h %h %h %h %h",
              token, tick, issue_ack, ptr, operand_a, operand_b, forwarding_a,
              forwarding_b, ptr_bits, operand_bits, forwarding_bits);
@@ -112,7 +118,7 @@ module r_delivery (
     input int unsigned width
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s R_FETCH %h %h %h %h %h %h %h", token, tick, valid, ready,
              fault, pc, data, width);
 endmodule
@@ -130,10 +136,10 @@ module r_dispatch (
     input int unsigned width, depth
 );
   `N_CLOCK
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s R_ISSUE %h %h %h %h %h %h %h %h %h %h %h", token, tick,
              valid, ack, flush, kill, pc, tid, st_commit, st_tid, width, depth);
-  always @(posedge clk) if (rst_n)
+  always @(posedge clk) if (rst_n && !n_long)
     $display("N1 %s R_SLOT %h %h %h %h %h", token, tick, pc, tid, original, compressed);
 endmodule
 bind cva6_pipeline r_dispatch i_r_dispatch (

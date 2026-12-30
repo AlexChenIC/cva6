@@ -9,7 +9,7 @@
     Q.a.wdata, Q.a.aid, R.rvalid, Q.rready, R.r.rdata, R.r.rid, R.r.err, \
     $bits(Q.a), Q.a, $bits(R.r), R.r);
 
-  always @(posedge clk_i) if (rst_ni) begin
+  always @(posedge clk_i) if (rst_ni && !an_bench) begin
     $display("N1 %s STIM %h %h %h %h %h %h %h", n_token, cycle_q,
              an_load_case, an_irq_case, an_inject, an_once, an_mei, an_done);
     `N_PORT("F", noc_req.obi_fetch_req, noc_resp.obi_fetch_rsp)
@@ -53,8 +53,24 @@
   end
 `undef N_PORT
 
-  always @(negedge clk_i) if (rst_ni)
+  always @(negedge clk_i) if (rst_ni && !an_bench)
     $display("N1 %s POST %h %h %h %h %h %h %h %h", n_token, cycle_q,
         n_probe.csr.mepc_q, n_probe.csr.mcause_q, n_probe.csr.mtvec_q,
         tohost_seen_q, tohost_q, done_q,
         mem[IdxWidth'((tohost_addr - MemBase) >> 2)]);
+
+  // Long benchmark records use one fixed-size sample every active edge.
+  // Active grants, return IDs and payloads are replayed against the bus file.
+`define AN_PORT(Q,R) {Q.req,R.gnt,34'(Q.a.addr),Q.a.we,Q.a.be,Q.a.wdata, \
+                       8'(Q.a.aid),R.rvalid,Q.rready,R.r.rdata,8'(R.r.rid),R.r.err}
+  always @(posedge clk_i) if (rst_ni && an_bench) begin
+    $display("N1 %s BENCH %h %h %h %h %h", n_token, cycle_q,
+        {n_probe.instr.commit_instr_valid[0],n_probe.instr.commit_ack[0],
+         n_probe.instr.commit_drop[0],n_probe.instr.ex_commit_valid,
+         32'(n_probe.instr.commit_instr_pc[0]),5'(n_probe.instr.commit_instr_rd[0]),
+         32'(n_probe.instr.wdata[0]),viol,|dcls_alarm,an_mei,an_inject,an_delay},
+        `AN_PORT(noc_req.obi_fetch_req,noc_resp.obi_fetch_rsp),
+        `AN_PORT(noc_req.obi_load_req,noc_resp.obi_load_rsp),
+        `AN_PORT(noc_req.obi_store_req,noc_resp.obi_store_rsp));
+  end
+`undef AN_PORT

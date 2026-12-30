@@ -139,8 +139,15 @@ def inspect_elf(b, case, spec):
             need(0<sec<sn and sections[sec][2]&2 and sections[sec][3]<=value<sections[sec][3]+sections[sec][5] and
                  (name==b"tdat" or sections[sec][2]&4) and name.decode() not in spec["_labels"], "al_labels")
             spec["_labels"][name.decode()]=value
+        if case in BENCH and name in (b"tohost_exit",b"setStats",b"GLOBAL_PATTERN_start",b"GLOBAL_PATTERN_end",
+                b"Proc_1",b"Proc_5",b"Proc_8",b"core_bench_list",b"core_bench_matrix",b"core_bench_state",
+                b"Int_Glob",b"Bool_Glob",b"Ch_1_Glob",b"Ch_2_Glob",b"Arr_1_Glob",b"Arr_2_Glob"):
+            need(0<sec<sn and sections[sec][2]&2 and BASE<=value<BAD and
+                 name.decode() not in spec["_labels"],"bm_label")
+            spec["_labels"][name.decode()]=value
+            spec["_labels"][name.decode()+"_size"]=unpack_from("<I",b,i+8)[0]
         if case in HELLO and name in (b"init_tls",b"putchar",b"tohost_exit",b"vprintfmt",b"printf",b"syscall"):
-            size=unpack_from("<I",b,sym[4]+i*16+8)[0]
+            size=unpack_from("<I",b,i+8)[0]
             need(size and 0<sec<sn and sections[sec][2]&4 and BASE<=value<value+size<=BAD and
                  name.decode() not in spec["_labels"],"an_labels")
             spec["_labels"][name.decode()]=value
@@ -168,7 +175,10 @@ def inspect_elf(b, case, spec):
                       if instruction(mem,p-4)==0x3002a073 and instruction(mem,p)==19]==[hook],"an_hook")
         if case=="load_bus_error":
             need(labels.get("load_err_word")==0x80004000 and mem.get(0x80004000)==0x12345678,"an_word")
-        if case in HELLO:
+        if case in BENCH:
+            need({"GLOBAL_PATTERN_start","GLOBAL_PATTERN_end","main","_init","tohost_exit","setStats"}<=set(labels)
+                 and HOST<labels["_init"]<BAD and HOST<labels["main"]<BAD,"bm_label")
+        elif case in HELLO:
             need({"init_tls","printf","vprintfmt","putchar","exit","tohost_exit","main"}<=set(labels)
                  and HOST<labels["_init"]<BAD and BASE<labels["_exit"]<HOST,"an_labels")
         else:
@@ -714,7 +724,7 @@ def observe(case, spec, words, samples, bus, rc, cook, status, *, regression=Fal
 
 
 def judge(case, spec, mem, run, log, bus, stderr, cook, status, sim, *, regression=False):
-    stats = observe(case, spec, mem, frames(log, run, spec), bus, run["rc"], cook, status, regression=regression)
+    stats = bench(case,spec,mem,run,log,bus,cook,status) if case in BENCH else observe(case, spec, mem, frames(log, run, spec), bus, run["rc"], cook, status, regression=regression)
     marker = stats.pop("marker")
     lines = log.decode("ascii").splitlines()
     need(stderr == (marker+"\n").encode() and [l for l in lines if "***" in l] == [marker], "verdict")
@@ -1072,7 +1082,7 @@ class Program:
                     control_edges=self.edges,retired=self.diag["retirements"],startup_traps=len(self.traps),
                     path_sha256=digest(json.dumps(self.events).encode()),passed_body=True)
 
-AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred","load_bus_error","irq_mtval_zero","hello-world","hello-world-stall")
+AN = ("false_4k_alias", "mcause_warl", "alu_chain_test", "mbe_ro_zero", "mstatus_wpri", "minstret-write", "ras_empty_younger_pred","load_bus_error","irq_mtval_zero","hello-world","hello-world-stall","dhrystone","coremark")
 ORIGINALS = FIVE + AN
 
 def an_decode(w):
@@ -1264,8 +1274,8 @@ def exc_marks(key,s,prog,loads,stores):
              and prog.hist[s["irq_mei_hook"]]==1 and prog.irq_on<prog.irq_off and not prog.irq,"an_irq")
         cnt,cause,v=s["irq_count"],s["seen_cause"],s["seen_mtval"]
         need(data(stores[:-1])==[(cnt,0),(cause,0x8000000b),(v,0),(cnt,1)] and prog.rd==loads
-             and ops(loads)[-4:]==[(cnt,1),(cause,0x8000000b),(v,0),(v+4,0)],"an_handler")
-        need(prog.cmp[-4:]==[["bne",a,a,False] for a in [1,0x8000000b,0,0]]
+             and ops(loads)==[(cnt,0),(cnt,1),(cnt,1),(cause,0x8000000b),(v,0)],"an_handler")
+        need(prog.cmp==[["bne",1,0,True]]+[["bne",a,a,False] for a in [1,0x8000000b,0]]
              and [0x300,8,None] in prog.cs and [0x343,0x5a5a5a5a,None] in prog.cs and [0x343,0,0] in prog.cs,"an_mtval")
 
 HELLO=("hello-world","hello-world-stall")
@@ -1359,3 +1369,149 @@ class Hello(Directed):
                     comparison_count=len(self.cmp),milestones=self.calls,formatted_bytes=len(out),
                     tls_digest=digest(bytes(self.bytes)),execution_digest=digest(str(self.events).encode()),
                     access_digest=digest(str([loads,stores]).encode()),data_counts=[len(loads),len(stores)])
+
+
+BENCH=("dhrystone","coremark")
+
+def split_bits(v,widths):
+    res=[]
+    for width in reversed(widths):
+        res.append(v&((1<<width)-1))
+        v>>=width
+    need(not v,"bm_field")
+    return res[::-1]
+
+def bench(case,spec,image,run,log,bus,cook,status):
+    # Fixed-width transaction trace for long executions. No trace subsampling.
+    from io import BytesIO
+    prefix=("N1 "+run["token"]+" ").encode()
+    logstream=BytesIO(log)
+    def next_row():
+        for line in logstream:
+            if line.startswith((b"[obi-probe] ",b"*** ")):
+                continue
+            need(line.startswith(prefix),"bm_header")
+            return line[len(prefix):].decode().split()
+        raise ValueError("truncated")
+    need(next_row()==["RUN","OBSERVED",TARGET,spec["key"],*run["inputs"],f"{run['pid']:x}",f"{spec['limit']:x}"],"run_header")
+    for j in range(10):
+        need(next_row()==["RISE",str(j),"0"] and next_row()==["FALL",str(j)]
+             and next_row()==["CLOSE",str(j),"0","0","0","0"],"reset")
+    stream=BytesIO(bus)
+    need(stream.readline().strip()==b"# cycle bus phase we addr be wdata|rdata err","bus_header")
+    mem=dict(image)
+    sym=spec["_labels"]
+    watch={"main","_init","GLOBAL_PATTERN_start","GLOBAL_PATTERN_end","tohost_exit","exit","setStats"}
+    watch.update(("Proc_1","Proc_5","Proc_8") if case=="dhrystone" else ("core_bench_list","core_bench_matrix","core_bench_state"))
+    labels={sym[k]:k for k in watch if k in sym}
+    hits=Counter()
+    waits={}
+    counts=[0]*5
+    queue=[deque() for _ in range(3)]
+    progress=spec["_progress"]
+    seen_fetch=set()
+    recent=deque(maxlen=32)
+    retired=host=0
+    stores={}
+    ticks=[]
+    window=Counter()
+    t=0
+    while True:
+        row=next_row()
+        if row[0]=="STOP":
+            break
+        need(row[0]=="BENCH" and len(row)==6 and int(row[1],16)==t and t<spec["limit"],"bm_frame")
+        valid,ack,drop,ex,pc,rd,data,flags=split_bits(int(row[2],16),(1,1,1,1,32,5,32,5))
+        need(not ex and not flags and (not ack or valid and not drop),"bm_exception")
+        if ack:
+            need((retired or pc==BASE) and pc%2==0 and (pc&~3) in image and (pc&~3) in seen_fetch,"bm_pc")
+            w=instruction(image,pc)
+            need(w and (w&3!=3 or ((pc+2)&~3) in seen_fetch),"bm_pc")
+            retired+=1
+            if (w&3==3 and w&127==35) or (w&3!=3 and (w>>13==6 and w&3 in (0,2) or w>>13==4 and not w&3 and w>>10&7 in (2,3))):
+                recent.append(pc)
+            if pc in labels:
+                name=labels[pc]
+                hits[name]+=1
+                if name in ("GLOBAL_PATTERN_start","GLOBAL_PATTERN_end"):
+                    need(name==("GLOBAL_PATTERN_start" if not ticks else "GLOBAL_PATTERN_end") and len(ticks)<2,"bm_window")
+                    ticks.append([t,retired])
+                elif len(ticks)==1:
+                    window[name]+=1
+        pending=[[],[],[]]
+        pre=counts[:]
+        for j,(label,period) in enumerate(zip(("fetch","load","store"),(7,3,5))):
+            req,gnt,a,we,be,wd,aid,rv,ready,v,rid,err=split_bits(int(row[3+j],16),(1,1,34,1,4,32,8,1,1,32,8,1))
+            q=queue[j]
+            need(gnt==int(len(q)<4 and (t+1)%period!=0) and rv==int(bool(q)),"bm_ready")
+            for n,on,off,payload,msg in ((0,req,not gnt,(a,we,be,wd,aid),f"W req held, gnt low 0x{a:09x}"),
+                                         (1,rv,not ready,(v,rid,err),"V rvalid held, rready low")):
+                old=waits.pop((j,n),None)
+                need(old is None or on and old==payload,"held_payload")
+                if on and off:
+                    waits[j,n]=payload
+                    counts[3+n]+=1
+                    pending[n].append(f"{t} {label} {msg}")
+            if req and gnt:
+                counts[j]+=1
+                need(BASE<=a<BAD and we==(j==2),"bm_range")
+                pending[2].append(f"{t} {label} A {'w' if we else 'r'} 0x{a:09x} be={be:04b}"+(f" wdata=0x{wd:08x}" if we else ""))
+                before=mem.get(a&~3,0)
+                q.append((aid,0 if we else before,a))
+                if we:
+                    need(be and recent,"bm_store")
+                    source=recent.popleft()
+                    mask=sum(255<<(8*i) for i in range(4) if be>>i&1)
+                    mem[a&~3]=before&~mask|wd&mask
+                    if len(ticks)==1:
+                        for off in range(4):
+                            if be>>off&1:
+                                stores[(a&~3)+off]=wd>>(8*off)&255
+                    if a&~3==HOST:
+                        need(not host and be==15 and wd==1 and len(ticks)==2 and
+                             sym["tohost_exit"]<=source<sym["tohost_exit"]+sym["tohost_exit_size"],"bm_host")
+                        host=t
+                        pending[2].append(f"{t} store tohost raw=0x00000001")
+            if rv:
+                need((rid,v)==q[0][:2] and not err,"bm_response")
+                if ready:
+                    _,_,addr=q.popleft()
+                    if not j:
+                        seen_fetch.add(addr&~3)
+                    pending[2].append(f"{t} {label} R "+("" if j==2 else f"rdata=0x{v:08x} ")+"err=0")
+        for group in pending:
+            for msg in group:
+                need(stream.readline().split()==msg.encode().split(),"bm_bus")
+        t+=1
+        if not t%1024:
+            progress.update(cycles=t,retired=retired,markers=len(ticks))
+    progress.update(cycles=t,retired=retired,markers=len(ticks))
+    need([int(v,16) for v in row[1:]]==[run["pid"],t+10,t,1,1,0,0,0] and not stream.read(1)
+         and all(line.startswith(b"*** ") for line in logstream),"bm_stop")
+    need(host and not recent and mem[HOST]==1 and not queue[1] and not queue[2] and
+         all(not a for a,b in waits) and len(ticks)==2 and ticks[0][0]<ticks[1][0]<host and
+         hits["main"]==hits["_init"]==hits["tohost_exit"]==1 and hits["setStats"]==2,"bm_end")
+    def check(a,value,n):
+        return all(stores.get(a+i)==(value>>(8*i)&255) for i in range(n))
+    if case=="dhrystone":
+        need(all(window[k]==50 for k in ("Proc_5","Proc_1","Proc_8")),"bm_count")
+        wanted={"Int_Glob":(5,4,0),"Bool_Glob":(1,4,0),"Ch_1_Glob":(65,1,0),
+                "Ch_2_Glob":(66,1,0),"Arr_1_Glob":(7,4,32),"Arr_2_Glob":(60,4,4*(8*50+7))}
+        need(all(check(sym[k]+off,val,n) for k,(val,n,off) in wanted.items()),"bm_state")
+        signature={k:v[0] for k,v in wanted.items()}
+    else:
+        need(window["core_bench_list"]==2 and window["core_bench_matrix"] and window["core_bench_state"],"bm_count")
+        # RV32 core_results.crc at +56. Known 2K performance profile, ID 3.
+        vals=[0xe714,0x1fd7,0x8e3a]
+        bases=[a-58 for a in stores if not a%2 and all(check(a+2*i,v,2) for i,v in enumerate(vals))]
+        need(len(bases)==1,"bm_crc")
+        addr=bases[0]
+        need(addr%4==0 and all(mem.get(addr+off)==v for off,v in [(0,0),(24,666),(28,1),(32,7)])
+             and mem.get(addr+4,0)&65535==0x66,"bm_params")
+        signature=dict(crcs=vals,iterations=1,params=[0,0,102,666,7])
+    marker=check_terminal(case,spec,run["rc"],cook,status,1,1,0,t)
+    return dict(passed_body=True,retired=retired,main_pc=sym["main"],exit_pc=sym["tohost_exit"],
+                comparison_count=len(signature),signature=signature,markers=ticks,inside=dict(window),
+                execution_digest=digest(log),marker=marker,cycles=t,requests=counts[:3],pre_counts=pre,
+                request_stalls=counts[3],response_stalls=counts[4],raw_tohost=1,decoded=0,err=0,
+                data_queues_empty=True,useful_fetch=len(seen_fetch),host_at=host)

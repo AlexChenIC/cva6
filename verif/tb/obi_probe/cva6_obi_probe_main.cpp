@@ -40,6 +40,8 @@ int main(int argc, char **argv) {
 
 #ifdef N_OBI_60X
   const auto n_id = n_field(argc, argv, "run");
+  const auto n_case = n_field(argc, argv, "case");
+  const bool n_long = n_case == "dhrystone_0" || n_case == "coremark_0";
   const auto n_pid = static_cast<unsigned long>(::getpid());
   std::printf("N1 %s RUN OBSERVED %s %s %s %s %s %lx %llx\n", n_id.c_str(),
               n_field(argc, argv, "target").c_str(), n_field(argc, argv, "case").c_str(),
@@ -56,18 +58,18 @@ int main(int argc, char **argv) {
   while (!Verilated::gotFinish() && cycle < max_cycles + reset_cycles && !top->done_o) {
     if (cycle == reset_cycles) top->rst_ni = 1;
 #ifdef N_OBI_60X
-    std::printf("N1 %s RISE %llx %x\n", n_id.c_str(),
+    if (!n_long || cycle < reset_cycles) std::printf("N1 %s RISE %llx %x\n", n_id.c_str(),
                 static_cast<unsigned long long>(cycle), unsigned(top->rst_ni));
 #endif
     top->clk_i = 1;
     top->eval();
 #ifdef N_OBI_60X
-    std::printf("N1 %s FALL %llx\n", n_id.c_str(), static_cast<unsigned long long>(cycle));
+    if (!n_long || cycle < reset_cycles) std::printf("N1 %s FALL %llx\n", n_id.c_str(), static_cast<unsigned long long>(cycle));
 #endif
     top->clk_i = 0;
     top->eval();
 #ifdef N_OBI_60X
-    std::printf("N1 %s CLOSE %llx %x %x %x %x\n", n_id.c_str(),
+    if (!n_long || cycle < reset_cycles) std::printf("N1 %s CLOSE %llx %x %x %x %x\n", n_id.c_str(),
                 static_cast<unsigned long long>(cycle), unsigned(top->cycles_o),
                 unsigned(top->done_o), unsigned(top->tohost_o), unsigned(top->errors_o));
 #endif
