@@ -51,6 +51,10 @@ def eligible(row):
             and len(row["verified"])==6 and len(row["checks"])==10)
 
 
+HTTP_CODES=(301,302,303,307,308,400,401,403,404,405,408,410,413,429,451,500,502,503,504)
+REASONS+=tuple("eng-http-"+str(n) for n in HTTP_CODES)+("eng-http-other","eng-encoding","eng-size-header")
+
+
 def download(path,size,expected):
     check(path in (BASE+"InRelease",BASE+IX) or
           re.fullmatch(r"pool/main/[gp]/(?:gcc-14|glibc|procps)/[A-Za-z0-9+._~-]+_amd64\.deb",path),
@@ -60,8 +64,10 @@ def download(path,size,expected):
     try:
         c.request("GET","/ubuntu/"+STAMP+"/"+path,headers={"Accept-Encoding":"identity"})
         r=c.getresponse()
-        check(r.status==200 and r.getheader("Content-Encoding","identity")=="identity"
-              and r.getheader("Content-Length",str(size))==str(size),"eng-http")
+        # No redirect, alternate origin, ignored refusal or guessed version.
+        check(r.status==200,"eng-http-"+(str(r.status) if r.status in HTTP_CODES else "other"))
+        check(r.getheader("Content-Encoding","identity")=="identity","eng-encoding")
+        check(r.getheader("Content-Length",str(size))==str(size),"eng-size-header")
         b=r.read(size+1)
         check(len(b)==size,"eng-length")
         check(digest(b)==expected,"eng-digest")
