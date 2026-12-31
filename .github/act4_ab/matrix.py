@@ -532,6 +532,11 @@ def run(job,data,template):
         ctx.env=dict(job.env,TMPDIR=str(ctx.temp))
         ctx.calls=[]
         ctx.warm=kind=="warm"
+        ctx.confirmed={}
+        if ctx.warm:
+            cold=job.samples[0]
+            ctx.confirmed={r["id"]:o for r,o in zip(cold["extra"],cold["observations"],strict=True)
+                           if r["id"] in job.lock["ao_signal"] and confirmed(r,o)}
         ctx.record=dict(job.record,commands=ctx.calls)
         source=dict(data)
         before=now()
@@ -631,6 +636,15 @@ def validate(d,lock,sha,tree,run,ok):
             previous=s["cache"]
         for p,r,context in zip(extra,x,obs):
             validate_obs(context,r)
+            if context.get("post",{}).get("renamed"):
+                check(pos==1 and p["id"] in lock["ao_signal"],"an-binding")
+                idx=extra.index(p)
+                prior=samples[0]["observations"][idx]
+                check(confirmed(samples[0]["extra"][idx],prior)
+                      and context["post"]["binary"]==prior["post"]["binary"]
+                      and context["selfcheck"]["initial"]==prior["selfcheck"]["initial"]
+                      and context["selfcheck"]["layout"]==prior["selfcheck"]["layout"]
+                      and r["signature"]==samples[0]["extra"][idx]["signature"],"an-binding")
             passed=validate_extra(r,p,sha,tree,int(run),model,fingerprint(lock["profile"]),allowed[1:])
             if p["generated"] and observed.get(p["id"])!=p["source"]:
                 check(not passed and not ok and r["cause"]==("an-source" if p["id"] in observed else "an-missing")
@@ -768,7 +782,9 @@ def trace_observe(trace,pcs):
 
 def validate_obs(ob,r):
     from publish import number
-    check(type(ob) is dict and set(ob)<={"intermediate","selfcheck","sail","proc","trace"},"an-binding")
+    check(type(ob) is dict and set(ob)<={"intermediate","selfcheck","sail","proc","trace","post",
+              "terminal","sail_detail"},"an-binding")
+    check_extra_obs(ob,r)
     for mode,key in (("intermediate","intermediate"),("selfcheck","elf")):
         if mode not in ob:
             check(not r.get(key),"an-elf")
@@ -809,4 +825,101 @@ def validate_obs(ob,r):
                 check(type(v) is list and len(v)==len(bounds) and all(
                     (i>=5 and a is None) or number(a,0,bounds[i]) for i,a in enumerate(v)),"an-binding")
     if r["state"]=="VERIFIED":
-        check(len(ob)==5 and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
+        check(len(ob)==8 and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
+
+
+# AO-13: expose the exact postprocessor separately from the simulator.
+# A names the target's full atomics decoder. Never use this map to assemble
+# or run a different ELF. Never remove Zabha or Zacas from exception tests.
+SPELLINGS={
+    "rv32i_zicsr_zifencei_zaamo":"rv32ia_zicsr_zifencei",
+    "rv32i_zicsr_zifencei_zalrsc":"rv32ia_zicsr_zifencei",
+    "rv32i_zicsr_zifencei_zaamo_zabha_zacas":"rv32ia_zicsr_zifencei_zabha_zacas",
+}
+
+
+def post_tokens(data):
+    terms=("unsupported","unknown","invalid","bad --isa","extension","zaamo","zalrsc","zabha","zacas",
+           "isa","option","assertion","failed","abort","unrecognized","not supported","requires",
+           "conflict","illegal","exception","terminate","error","disasm","spike","dasm","unimplemented")
+    low=data.lower()
+    return sum(1<<j for j,t in enumerate(terms) if t in low)
+
+
+def post_observe(log,exe,march,actual,driver,raw,stamp):
+    # The signal must be attributable to this exact child after the driver exited.
+    lines=log.splitlines()
+    starts=[(idx,line) for idx,line in enumerate(lines) if "execve(" in line and "spike-dasm" in line]
+    d=dict(binary=stamp,renamed=actual!=march,count=len(starts),exact=False,after_driver=False,
+           abort=False,killed=False,clean=False,exit_code=None,log=digest(raw),size=len(raw),
+           flags=post_tokens(raw.decode("utf8","replace")),isa_rejected=False)
+    if len(starts)!=1:
+        return d
+    idx,line=starts[0]
+    v=re.fullmatch(r'(\d+)\s+execve\("([^"]+)", (\[.*\]), .*\)\s+= 0',line)
+    check(v is not None and v[2]==str(exe) and v[1]!=driver and json.loads(v[3])==[str(exe),"--isa="+actual],
+          "exec-identity")
+    d["exact"]=True
+    d["after_driver"]=any(re.fullmatch(driver+r"\s+\+\+\+ exited with 0 \+\+\+",s) for s in lines[:idx])
+    proc="\n".join(s for s in lines[idx+1:] if s.split()[:1]==[v[1]])
+    d["abort"]=bool(re.search(r"--- SIGABRT ",proc))
+    d["killed"]="+++ killed by SIGABRT" in proc
+    codes=re.findall(r"\+\+\+ exited with (\d+) \+\+\+",proc)
+    d["exit_code"]=int(codes[0]) if len(codes)==1 else None
+    d["clean"]=codes==["0"] and "killed by" not in proc and "SIGABRT" not in proc
+    if march in SPELLINGS and actual==march:
+        part=march.split("_")[3]
+        for s in raw.decode("utf8","replace").lower().splitlines():
+            if (part in s and ("unsupported" in s or "unknown" in s or "not supported" in s or
+                               "unrecognized" in s or "bad --isa" in s or "invalid extension" in s)
+                    and ("extension" in s or "isa" in s)):
+                d["isa_rejected"]=True
+    return d
+
+
+def confirmed(r,o):
+    d=o.get("post",{})
+    p=o.get("proc",{})
+    u=o.get("terminal",{})
+    return bool(r["march"] in SPELLINGS and r["cause"]=="an-signal-abrt" and r["probe"]=="ENTRY"
+        and r["cook_rc"]==1 and r["observed_cook_status"]=="fail" and d.get("count")==1
+        and not d["renamed"] and d["exact"] and d["after_driver"] and d["abort"] and d["killed"]
+        and not d["clean"] and d["exit_code"] is None and d["isa_rejected"]
+        and p["ended"]==p["groups"]==1 and p["exit_rc"]==p["group_rc"]==0 and not p["driver_abort"]
+        and p["other_abort"] and u.get("banner_ok") and u["word"]==1 and u["writes"]==1)
+
+
+def terminal(raw,trace,elf,filename,addr):
+    # Raw DUT observations only. Never feed into process(), cook() or the grade.
+    from checks import banner
+    try:
+        ok=banner(raw.decode(),elf,None,0,filename)["uart"]=="PASSED"
+    except (Reject,UnicodeError):
+        ok=False
+    hits=re.findall(rb" mem 0x"+("%08x"%addr).encode()+rb" 0x([0-9a-f]{8})(?:$| )",trace,re.M)
+    return dict(banner_ok=ok,writes=len(hits),word=int(hits[0],16) if len(hits)==1 else None)
+
+
+def check_extra_obs(ob,r):
+    from publish import number
+    if "post" in ob:
+        a=ob["post"]
+        flags={"renamed","exact","after_driver","abort","killed","clean","isa_rejected"}
+        check(type(a) is dict and set(a)==flags|{"binary","log","size","flags","count","exit_code"} and
+              all(type(a[k]) is bool for k in flags) and suite.fp(a["log"]) and suite.fp(a["binary"]) and
+              number(a["size"],0,64<<20) and number(a["flags"],0,2**26-1) and number(a["count"],0,32)
+              and (a["exit_code"] is None or number(a["exit_code"],0,255)),"an-binding")
+        if r["state"]=="VERIFIED":
+            check(a["count"]==1 and a["exact"] and a["after_driver"] and a["clean"] and
+                  a["exit_code"]==0 and a["log"]==r["dasm"] and not a["abort"] and not a["killed"],
+                  "an-binding")
+    if "terminal" in ob:
+        a=ob["terminal"]
+        check(type(a) is dict and set(a)=={"banner_ok","writes","word"} and type(a["banner_ok"]) is bool
+              and number(a["writes"],0,64<<20) and (a["word"] is None or number(a["word"])),"an-binding")
+        if r["state"]=="VERIFIED":
+            check(a["banner_ok"] and a["writes"]==a["word"]==1,"an-binding")
+    if "sail_detail" in ob:
+        a=ob["sail_detail"]
+        check(type(a) is dict and set(a)=={"overflow","summary_fail","sigrun","end","trap_hint","abort","htif"}
+              and all(number(n,0,128<<20) for n in a.values()),"an-binding")

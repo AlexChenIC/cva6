@@ -87,6 +87,13 @@ def build(ctx, source, udbtext, spec=None):
     if ext:
         rc,output=ctx.call("sail",cmd,100,cwd=work,expected=None)
         ctx.obs["sail"]=matrix.sail_observe(output,rc,sig)
+        ctx.obs["sail_detail"]=dict(
+            summary_fail=output.count(f'RVCP-SUMMARY: TEST FAILED - Test File "{filename}"'),
+            sigrun=output.count(f'RVCP-SUMMARY: TEST SIGRUN - Test File "{filename}"'),
+            overflow=output.count("RVCP: Trap signature overflow in sig mode. Increase TRAP_SIGUPD_COUNT for this test."),
+            end=output.count("RVCP: END OF DEBUG INFORMATION"),
+            trap_hint=output.lower().count("trap signature"),abort=output.count("The trap handler aborted"),
+            htif=output.lower().count("htif"))
         ctx.row.update(sail_rc=rc,sail_log=digest(output.encode()))
         if rc!=0:
             ctx.row["hint"]=matrix.sail_hint(output)

@@ -46,7 +46,7 @@ def native_model(ctx):
     return model
 
 
-def external(ctx, idx, test, source, meta):
+def external(ctx, idx, test, source, meta, decoder=None):
     path = ctx.repo/"build"/TARGET/"compile"/test
     check(not path.exists(), "stale-import")
     elf=path/(test+".elf")
@@ -57,6 +57,12 @@ def external(ctx, idx, test, source, meta):
     options=dict(target=TARGET,test_name=test,toolchain=None,pk_dir=None,
                  imported_from=str(source),imported_sha256=sd,elf_arch_attribute=meta["arch"],
                  march=meta["march"],mabi="ilp32",symbols={"tohost":format(meta["tohost"],"x")})
+    if decoder is not None:
+        # Non-tandem Cook uses this field only for its post-run disassembler.
+        # Keep the actual assembler ISA and original ELF attribute explicit.
+        import matrix
+        check(decoder==matrix.SPELLINGS.get(meta["march"]),"exec-identity")
+        options.update(assembler_march=meta["march"],march=decoder,decoder_only=True)
     manifest=dict(recipe="external-elf-import",
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),options=options)
     f = path/"cook_manifest.yml"
@@ -84,7 +90,18 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
         rec.update(model=digest(read(model,768<<20)))
     ctx.record["cases"].append(rec)
     check(rec["model"]==ctx.record["model"]["sha256"] and not path.exists(), "model-or-directory")
-    elf,md = external(ctx,idx,test,source,meta)
+    decoder=None
+    if ext and case in ctx.confirmed:
+        prior=ctx.confirmed[case]
+        check(ctx.warm and case in ctx.lock["ao_signal"] and meta["march"] in matrix.SPELLINGS and
+              all(prior[mode][k]==ctx.obs[mode][k] for mode in ("intermediate","selfcheck")
+                  for k in ("layout","entry","initial","segments")),"input-drift")
+        decoder=matrix.SPELLINGS[meta["march"]]
+    if ext:
+        exe=ctx.repo/"tools"/"spike"/"bin"/"spike-dasm"
+        stamp=digest(read(exe,256<<20))
+        check(stamp==ctx.inputs["spike-dasm"],"tool-drift")
+    elf,md = external(ctx,idx,test,source,meta,decoder)
     rec.update(imported=digest(read(elf)),manifest=md)
     pf=ctx.temp/("exec-"+str(idx))
     check(not pf.exists(),"stale-exec")
@@ -123,6 +140,10 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
         from checks import launch
         m,_=launch(ps.decode(),model,elf,meta["tohost"])
         ctx.obs["proc"]=matrix.proc_observe(ps.decode(),m,data,log,stack)
+        dasm=path/"spike_dasm.log"
+        raw=read(dasm,64<<20,empty=True) if dasm.exists() else b""
+        check(digest(read(exe,256<<20))==stamp,"tool-drift")
+        ctx.obs["post"]=matrix.post_observe(ps.decode(),exe,meta["march"],decoder or meta["march"],m[1],raw,stamp)
         rec["probe"]="ARGV"
         try:
             actual=process(ps.decode(),model,elf,meta["tohost"],rc)
@@ -132,6 +153,7 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
                 trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
                 matrix.entry_witness(rec,trace,model,elf,meta)
                 ctx.obs["trace"]=matrix.trace_observe(trace,pcs)
+                ctx.obs["terminal"]=matrix.terminal(data,trace,elf,Path(case).name,meta["tohost"])
                 raise Reject(matrix.process_cause(ps.decode(),rc)) from err
             raise
         rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
@@ -140,6 +162,10 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     if ext:
         matrix.entry_witness(rec,trace,model,elf,meta)
         ctx.obs["trace"]=matrix.trace_observe(trace,pcs)
+        ctx.obs["terminal"]=matrix.terminal(data,trace,elf,Path(case).name,meta["tohost"])
+        if rc==0:
+            post=ctx.obs["post"]
+            check(post["exact"] and post["clean"] and post["after_driver"],"an-driver")
     if spec is None:
         rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
     else:
