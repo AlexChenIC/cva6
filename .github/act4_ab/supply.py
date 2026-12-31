@@ -197,7 +197,9 @@ def system_libraries(ctx):
                    CPLUS_INCLUDE_PATH=str(root/"usr/include"),LIBRARY_PATH=str(lib),
                    BOOST_INSTALL_DIR=str(root/"usr"),BOOST_LIBDIR=str(lib))
     for k in ("strace","dtc"):
-        ctx.tool(k,root/"usr/bin"/k,["--version"] if k=="strace" else ["-v"])
+        info=ctx.tool(k,root/"usr/bin"/k,["--version"] if k=="strace" else ["-v"])
+        if k=="strace":
+            ctx.can_stack="stack-trace=lib" in info
     ctx.call("trace-preflight",[ctx.strace,"-f","-e","trace=execve,exit_group","/usr/bin/true"],15)
 
 

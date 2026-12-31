@@ -34,27 +34,27 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == 5335d8420a53fc8b33b0ca88962794ce57cb9bdd ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == 37b9e52e7f9a19b04104747084ea088f92ace887 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 16
+          fetch-depth: 17
           fetch-tags: false
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Run pinned FPGA32 profile cold and warm with one model
+      - name: Run AO diagnostics on pinned FPGA32 profile cold and warm with one model
         id: smoke
         shell: bash
         timeout-minutes: 277
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 5335d8420a53fc8b33b0ca88962794ce57cb9bdd" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 577d21f35691ec15f1e1625efd1d59b38d7e73e6 ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 37b9e52e7f9a19b04104747084ea088f92ace887" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == ff49fec400df15265459efd9daca7988b8de4a15 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"
@@ -80,7 +80,7 @@ jobs:
           echo "### ENGINEERING_ONLY (no release credit) ACT4 fpga_linux_cv32a6 at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           /usr/bin/python3 -ISB -c 'import json,sys; v=json.load(open(sys.argv[1])); print("Native",v["native"],"· official phases",len(v["bound"]),"· DUT",v["dut"])' "$RUNNER_TEMP/ab04-public/proof.json" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" == success ]]; then
-            echo '320/320 originals twice. ADD canary FAIL twice (expected, separate).' >> "$GITHUB_STEP_SUMMARY"
+            echo 'AO 27/320 selected originals twice. ADD canary FAIL twice (expected, separate).' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Incomplete or failed. No approval.' >> "$GITHUB_STEP_SUMMARY"
           fi

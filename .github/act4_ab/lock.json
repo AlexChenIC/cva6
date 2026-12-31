@@ -990,7 +990,7 @@
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
   "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-  "workflow_sha256": "f392551c424fb45b077ed377e32ffd4ee36a6ca5ecbc050cc97422f2187be75c",
+  "workflow_sha256": "ce5fc2ef08c1b637a733e0e69041f50f5130e94fb8943923dda5c9a52ce63c1d",
   "cmake": {
     "packages": {
       "cmake": {
@@ -2426,7 +2426,7 @@
     }
   ],
   "al_plan": "d511f35defe6307aaedfbd22a2aeba67bec1ddfb49d9b692c31a08ce114a556e",
-  "matrix_source": "8e831530b65382d00164b69fc39e45a5575f70296791334672b68d4ebeed32a9",
+  "matrix_source": "6ad3f130644fa09b78756b9c7110b81c22483e7d046b375c021378a0cbd79dab",
   "extended": [
     {
       "id": "rv32i/M/M-div-00.S",
@@ -4677,5 +4677,52 @@
       "slot": 280
     }
   ],
-  "an_plan": "514340dd04d389c61c66f5dc53a4a8255de037c05a87046f734d9980691db3be"
+  "an_plan": "514340dd04d389c61c66f5dc53a4a8255de037c05a87046f734d9980691db3be",
+  "ao_plan": "300681f19db12e7e010a79942736b2d40c0e40b005c1cfc14b848098a3e6e2f0",
+  "ao_ids": [
+    "rv32i/I/I-add-00.S",
+    "diagnostic/rv32i/I/I-add-00.S",
+    "rv32i/Zaamo/Zaamo-amoadd.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoand.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomax.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomaxu.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomin.w-00.S",
+    "rv32i/Zaamo/Zaamo-amominu.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoor.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoswap.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoxor.w-00.S",
+    "rv32i/Zalrsc/Zalrsc-lr.w-00.S",
+    "rv32i/Zalrsc/Zalrsc-sc.w-00.S",
+    "priv/ExceptionsZaamo/ExceptionsZaamo-00.S",
+    "priv/ExceptionsZalrsc/ExceptionsZalrsc-00.S",
+    "priv/InterruptsS/InterruptsS-00.S",
+    "priv/InterruptsSSm/InterruptsSSm-00.S",
+    "priv/Sv/sv32_upage_mprv_set_sum_set_Smode.S",
+    "priv/ZicntrS/ZicntrS-00.S",
+    "priv/ZicntrU/ZicntrU-00.S",
+    "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-01.S",
+    "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPS/pmps_tor_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPU/pmpu_napot_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-01.S",
+    "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPZaamo/pmpzaamo_cfg_wr.S",
+    "priv/pmp/pmp32/PMPZalrsc/pmpzalrsc_cfg_wr.S"
+  ],
+  "ao_signal": [
+    "rv32i/Zaamo/Zaamo-amoadd.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoand.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomax.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomaxu.w-00.S",
+    "rv32i/Zaamo/Zaamo-amomin.w-00.S",
+    "rv32i/Zaamo/Zaamo-amominu.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoor.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoswap.w-00.S",
+    "rv32i/Zaamo/Zaamo-amoxor.w-00.S",
+    "rv32i/Zalrsc/Zalrsc-lr.w-00.S",
+    "rv32i/Zalrsc/Zalrsc-sc.w-00.S",
+    "priv/ExceptionsZaamo/ExceptionsZaamo-00.S",
+    "priv/pmp/pmp32/PMPZaamo/pmpzaamo_cfg_wr.S",
+    "priv/pmp/pmp32/PMPZalrsc/pmpzalrsc_cfg_wr.S"
+  ]
 }

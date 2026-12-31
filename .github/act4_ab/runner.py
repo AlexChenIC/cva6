@@ -24,6 +24,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("37b9e52e7f9a19b04104747084ea088f92ace887","ff49fec400df15265459efd9daca7988b8de4a15"),
     ("5335d8420a53fc8b33b0ca88962794ce57cb9bdd","577d21f35691ec15f1e1625efd1d59b38d7e73e6"),
     ("825188554c81bbc946a6712fd7a924d296f77e51","390f4a22249da77ad10856ba73f3d28a5eddb8fd"),
     ("4c922a4caec897e74adf63fcd0e95070f50f047b","1a0871a929731c5d0ae4e6facdc1c203e88d42d9"),
@@ -147,7 +148,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="5ff24f92416268ab027176765591220db5b41dbfcfd09f6cb11c1787498012e9"
+        check(digest(read(CODE/"lock.json"))=="9092e421398962520bcfff29d4fd11d747f5f3ea4ad2b8ccee341d71bddb39e0"
               and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
@@ -174,12 +175,12 @@ class Job:
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={
             ".github/act4_ab/build_add.py",
-            ".github/act4_ab/checks.py",
             ".github/act4_ab/lock.json",
             ".github/act4_ab/matrix.py",
             ".github/act4_ab/publish.py",
             ".github/act4_ab/runner.py",
             ".github/act4_ab/simulate.py",
+            ".github/act4_ab/supply.py",
             ".github/workflows/cambridge-act4-fpga32.yml",
         }
         check(set(direct)==scope and len(direct)==len(scope),"change-scope")
@@ -254,7 +255,7 @@ def main():
     else:
         payload=project(job,status,failure)
         payload["rv32i"]=[]
-    payload.update(samples=job.samples,workers=matrix.WORKERS,plan=job.lock["an_plan"])
+    payload.update(samples=job.samples,workers=matrix.WORKERS,plan=job.lock["ao_plan"])
     target=Path(os.environ["STAGED_REPORT"])
     check(target.parent.resolve()==target.parent and target.name=="proof.json"
           and not list(target.parent.iterdir()),"receipt-dir")

@@ -88,7 +88,10 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     rec.update(imported=digest(read(elf)),manifest=md)
     pf=ctx.temp/("exec-"+str(idx))
     check(not pf.exists(),"stale-exec")
-    cmd=[ctx.strace,"-f","-s","4096","-e","trace=execve,execveat,exit_group","-o",pf,ctx.python,
+    stack=bool(ext and ctx.warm and ctx.can_stack and case in ctx.lock["ao_signal"])
+    opts=["-k"] if stack else []
+    calls="trace=execve,execveat,exit_group"+(",tgkill" if ext else "")
+    cmd=[ctx.strace,"-f",*opts,"-s","4096","-e",calls,"-o",pf,ctx.python,
          "-SB","cook.py","verilator-testharness-run","-t",TARGET,"-n",test,"--quiet"]
     if spec is not None:
         rec["phase"]="cook"
@@ -118,7 +121,8 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     rec.update(stdout=digest(data))
     if ext:
         from checks import launch
-        launch(ps.decode(),model,elf,meta["tohost"])
+        m,_=launch(ps.decode(),model,elf,meta["tohost"])
+        ctx.obs["proc"]=matrix.proc_observe(ps.decode(),m,data,log,stack)
         rec["probe"]="ARGV"
         try:
             actual=process(ps.decode(),model,elf,meta["tohost"],rc)
@@ -127,6 +131,7 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
                 rec["hint"]=matrix.sim_hint(data)
                 trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
                 matrix.entry_witness(rec,trace,model,elf,meta)
+                ctx.obs["trace"]=matrix.trace_observe(trace,pcs)
                 raise Reject(matrix.process_cause(ps.decode(),rc)) from err
             raise
         rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
@@ -134,6 +139,7 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     rec.update(rvfi=digest(trace))
     if ext:
         matrix.entry_witness(rec,trace,model,elf,meta)
+        ctx.obs["trace"]=matrix.trace_observe(trace,pcs)
     if spec is None:
         rec.update(process(ps.decode(),model,elf,meta["tohost"],idx))
     else:

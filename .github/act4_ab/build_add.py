@@ -74,6 +74,8 @@ def build(ctx, source, udbtext, spec=None):
         info,pcs = layout(read(dest),attrs,labels,spec)
         ctx.record[mode] = dict(sha256=digest(read(dest)),bytes=dest.stat().st_size,
                                 assembly=march,**info)
+        if ext:
+            ctx.obs[mode]=matrix.image(read(dest),info)
         return info,pcs
     mid,_ = compile_elf(intermediate,"intermediate",["-DSIGNATURE",*flags])
     if spec is not None:
@@ -84,6 +86,7 @@ def build(ctx, source, udbtext, spec=None):
          "--signature-granularity","4",intermediate]
     if ext:
         rc,output=ctx.call("sail",cmd,100,cwd=work,expected=None)
+        ctx.obs["sail"]=matrix.sail_observe(output,rc,sig)
         ctx.row.update(sail_rc=rc,sail_log=digest(output.encode()))
         if rc!=0:
             ctx.row["hint"]=matrix.sail_hint(output)

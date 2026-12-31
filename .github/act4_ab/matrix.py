@@ -392,6 +392,7 @@ def single(job):
     sub.temp.mkdir()
     sub.env=dict(ctx.env,TMPDIR=str(sub.temp))
     sub.calls=[]
+    sub.obs={}
     sub.record={"model":ctx.record["model"],"cases":[]}
     r=sub.row=dict.fromkeys(EXT_FIELDS if extended else suite.FIELDS)
     run=int(os.environ["RUN_ID"])
@@ -436,7 +437,7 @@ def single(job):
             r.update(elf_ms=elf_ms,exec_ms=exec_ms,check_ms=max(0,r["ms"]-elf_ms-exec_ms))
         r["binding"]=suite.bind(r)
     bystep={c["step"]:c.get("ms",0) for c in sub.calls}
-    return r,fatal,[sum(t for k,t in bystep.items() if not k.startswith("cook-")),bystep.get("cook-0",0)]
+    return r,fatal,sub.obs,[sum(t for k,t in bystep.items() if not k.startswith("cook-")),bystep.get("cook-0",0)]
 
 
 def batch(ctx,data,template,model,phase):
@@ -446,8 +447,9 @@ def batch(ctx,data,template,model,phase):
     rows=ctx.record["rv32i"]=[]
     ctx.step="i-check"
     with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
-        for i,(r,fatal,times) in enumerate(pool.imap(single,base[1:]+extra,chunksize=1)):
-            (rows if i<38 else phase["extra"]).append(r)
+        for r,fatal,obs,times in pool.imap(single,subset(ctx.lock,extra),chunksize=1):
+            phase["extra"].append(r)
+            phase["observations"].append(obs)
             phase["cpu_wall_ms"].append(times)
             check(not fatal,"an-abort")
     _context=None
@@ -455,7 +457,7 @@ def batch(ctx,data,template,model,phase):
 
 def reconcile(ctx,phase,model):
     rows=ctx.record["cases"]+ctx.record["rv32i"]+phase["extra"]
-    check(len(rows)==321 and len({r["key"] for r in rows})==321,"an-inventory")
+    check([r["id"] for r in rows]==ctx.lock["ao_ids"] and len({r["key"] for r in rows})==28,"an-inventory")
     root=ctx.repo/"build"/TARGET
     expected={r["key"] for r in rows}
     dirs=(root/"compile",root/"simulation"/MODE)
@@ -468,7 +470,7 @@ def reconcile(ctx,phase,model):
             check(digest(read(copy_path))==r["elf"]==r["imported"],"i-drift")
     check(digest(read(model,768<<20))==ctx.record["model"]["sha256"],"i-drift")
     if all(r.get("state")=="VERIFIED" for r in rows[2:]):
-        check(len({r["elf"] for r in rows})==321 and
+        check(len({r["elf"] for r in rows})==28 and
               all({p.name for p in folder.iterdir()}==expected for folder in dirs),"an-inventory")
     if phase["kind"]=="cold":
         save=ctx.temp/"sealed-cold"
@@ -495,7 +497,7 @@ def verify_cache(job,data,model):
     check(set(job.tools)==set(job.actual) and {k:digest(v) for k,v in data.items()}==pins["members"],"an-cache")
     check(digest(read(model,768<<20))==job.record["model"]["sha256"],"an-cache")
     return fingerprint(dict(sha=job.sha,tree=job.tree,lock=job.record["lock"],site=job.record["runner_image"],
-               tools=job.tools,inputs=job.inputs,plan=pins["an_plan"],modules=job.record["git_tree"],
+               tools=job.tools,inputs=job.inputs,plan=pins["ao_plan"],modules=job.record["git_tree"],
                model=job.record["model"]["sha256"],workers=WORKERS))
 
 
@@ -513,7 +515,7 @@ def run(job,data,template):
         if kind=="cold":
             times.update(job.pre)
         phase=dict(kind=kind,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
-                   times=times,extra=[],cpu_wall_ms=[],base=None)
+                   times=times,observations=[],extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
         job.step="i-check"
@@ -529,6 +531,7 @@ def run(job,data,template):
         ctx.temp.mkdir()
         ctx.env=dict(job.env,TMPDIR=str(ctx.temp))
         ctx.calls=[]
+        ctx.warm=kind=="warm"
         ctx.record=dict(job.record,commands=ctx.calls)
         source=dict(data)
         before=now()
@@ -546,7 +549,7 @@ def run(job,data,template):
             batch(ctx,source,template,model,phase)
         finally:
             times["batch"]=now()-before
-            if len(ctx.record.get("rv32i",[]))==38:
+            if ctx.record.get("rv32i")==[]:
                 ctx.failure_code="an-partial"
                 partial=project(ctx,"INCOMPLETE","rejected")
                 partial["rv32i"]=ctx.record["rv32i"]
@@ -557,7 +560,7 @@ def run(job,data,template):
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
-        good=all(r["state"]=="VERIFIED" for r in ctx.record["rv32i"])
+        good=ctx.record["rv32i"]==[] and len(ctx.record["cases"])==2
         if good:
             ctx.stage="complete"
         else:
@@ -576,31 +579,34 @@ def run(job,data,template):
 def validate(d,lock,sha,tree,run,ok):
     from publish import REASONS as allowed, validate_all, fingerprint, number
     check(type(d) is dict and "samples" in d and "plan" in d and "workers" in d and
-          d["plan"]==lock["an_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
+          d["plan"]==lock["ao_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
     top={k:v for k,v in d.items() if k not in ("samples","plan","workers")}
-    validate_all(top,lock,sha,tree,run,ok)
+    pair_receipt(top,lock,sha,tree,run,ok)
     samples=d["samples"]
     check(type(samples) is list and len(samples)<=2 and (not ok or len(samples)==2),"an-inventory")
     base,extra=plan(lock)
     previous=None
     for pos,s in enumerate(samples):
         check(type(s) is dict and set(s)=={"kind","cache","hit","generated","generator_rc","generator_log",
-              "observed","times","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
+              "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
               type(s["hit"]) is bool and number(s["generated"],0,39),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
               (s["generator_rc"] is None and not ok or number(s["generator_rc"],-127,255)) and
               (s["generator_log"] is None and not ok or suite.fp(s["generator_log"])),"an-binding")
         check(type(s["times"]) is dict and set(s["times"])==set(TIMES) and
               all(number(ms,0,18000000) for ms in s["times"].values()),"an-budget")
-        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=319 and all(
+        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=26 and all(
               type(v) is list and len(v)==2 and all(number(t,0,18000000) for t in v) for v in s["cpu_wall_ms"]),"an-budget")
         observed=s["observed"]
-        wanted={p["id"]:p["source"] for p in extra if p["generated"]}
+        wanted={p["id"]:p["source"] for p in plan(lock)[1] if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
               all(suite.fp(v) for v in observed.values()) and
               sum(v==wanted[k] for k,v in observed.items())==s["generated"]
               and (not ok or observed==wanted),"an-source")
+        extra=subset(lock,plan(lock)[1])
         x=s["extra"]
+        obs=s["observations"]
+        check(type(obs) is list and len(obs)==len(x),"an-inventory")
         check(type(x) is list and len(x)<=len(extra),"an-inventory")
         inner=s["base"]
         if inner is None:
@@ -609,21 +615,22 @@ def validate(d,lock,sha,tree,run,ok):
             elfs=set()
         else:
             good=inner["status"]=="MATCH"
-            validate_all(inner,lock,sha,tree,run,good)
+            pair_receipt(inner,lock,sha,tree,run,good)
             model=inner["hashes"]["model"]
             check(suite.fp(model) and model==d["hashes"]["model"] and inner["bound"]==d["bound"]
                   and inner["native"]==d["native"] and inner["host_checks"]==d["host_checks"]
                   and inner["tools"]==d["tools"] and all(inner["hashes"][k]==d["hashes"][k] for k in
                   ("lock","workflow","git_trees","licenses","site","environment","supply","build_report","build_cmd"))
-                  and len(inner["cases"])==2 and len(inner["rv32i"])==38
-                  and len(s["cpu_wall_ms"])==38+len(x) and (len(x)==281 or not ok and not good)
+                  and len(inner["cases"])==2 and inner["rv32i"]==[]
+                  and len(s["cpu_wall_ms"])==len(x) and (len(x)==26 or not ok and not good)
                   and (not ok or good),"an-inventory")
             elfs={r["elf"] for r in inner["cases"]+inner["rv32i"] if r.get("elf")}
             check(s["hit"] is bool(pos) and suite.fp(s["cache"]) and (not pos or s["cache"]==previous),"an-cache-hit")
             check((s["times"]["wall"]>0 or not ok and not good) and s["times"]["batch"]>0 and
                   (not pos or not any(s["times"][k] for k in TIMES[:4])),"an-budget")
             previous=s["cache"]
-        for p,r in zip(extra,x):
+        for p,r,context in zip(extra,x,obs):
+            validate_obs(context,r)
             passed=validate_extra(r,p,sha,tree,int(run),model,fingerprint(lock["profile"]),allowed[1:])
             if p["generated"] and observed.get(p["id"])!=p["source"]:
                 check(not passed and not ok and r["cause"]==("an-source" if p["id"] in observed else "an-missing")
@@ -634,5 +641,172 @@ def validate(d,lock,sha,tree,run,ok):
             else:
                 check(not ok,"an-partial")
         if ok:
-            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==321 and
+            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==28 and
                   (pos or inner==top),"an-inventory")
+
+
+# AO: bounded context only. No observation below can override AN's verdict.
+def subset(lock,extra):
+    ids=lock["ao_ids"]
+    rows=[p for p in extra if p["id"] in ids]
+    check(len(ids)==len(set(ids))==28 and ids==[ID,NEG]+[p["id"] for p in rows]
+          and suite.fp(lock["ao_plan"]),"an-inventory")
+    return rows
+
+
+def pair_receipt(obj,lock,sha,tree,run,good):
+    from publish import validate as validate_pair
+    check(obj.get("rv32i")==[],"an-inventory")
+    validate_pair({k:v for k,v in obj.items() if k!="rv32i"},lock,sha,tree,run,good)
+
+
+def image(raw,meta):
+    from publish import fingerprint
+    # Canonical initialized image: loaded bytes followed by a zero-run.
+    # No materialization of sparse virtual memory and no section-name assumptions.
+    layout=[]
+    written=[]
+    for a,b,n,off,flags in sorted(meta["loads"]):
+        check(0<=a<=a+n<=b<=2**32 and 0<=off<=off+n<=len(raw),"an-elf")
+        layout.append([a,b,n,flags])
+        written.append([a,digest(raw[off:off+n]),b-a-n])
+    return dict(elf=digest(raw),layout=fingerprint(layout),initial=fingerprint(written),
+                segments=len(layout),entry=meta["entry"])
+
+
+def sail_observe(log,rc,sig):
+    low=log.lower()
+    tokens=("rvcp-summary","sigrun","fail","error","fatal","pmp","trap","exception","timeout",
+            "illegal","limit","unsupported","signature","permission","misalign","memory","abort",
+            "assert","exit","htif","tohost","unmapped","access fault","load fault","store fault",
+            "not implemented","invalid","mismatch","out of","cycle","warning")
+    # Keep a closed bitset and a digest; never include host strings.
+    key=next((x for x in low.splitlines() if any(t in x for t in tokens[2:])),None)
+    return dict(rc=rc,bytes=len(log.encode()),flags=sum(1<<j for j,t in enumerate(tokens) if t in low),
+                first=digest(key.encode()) if key is not None else None,created=sig.exists())
+
+
+def proc_observe(log,m,output,cooklog,stack):
+    lines=log.splitlines()
+    pid=m[1]
+    direct=[s for s in lines if s.split()[:1]==[pid]]
+    text='\n'.join(direct)
+    abort='SIGABRT'
+    matches=lambda pat:len(re.findall(pat,text,re.M))
+    group=re.findall(r"exit_group\((\d+)\)",text)
+    codes=re.findall(r"\+\+\+ exited with (\d+) \+\+\+",text)
+    names=("abort","raise","assert_fail","vl_fatal","vl_stop","vl_finish","verilated",
+           "Variane_testharness","htif","fesvr","libc.so","pthread_kill","std::terminate",
+           "axi_riscv_atomics","ariane_testharness","rvfi","_eval","dpi","_unwind","cxa_throw")
+    back=[]
+    for j,s in enumerate(lines):
+        if "tgkill(" in s and abort in s:
+            for t in lines[j+1:j+80]:
+                if not t.lstrip().startswith(">"):
+                    break
+                back.append(t.lower())
+            break
+    tokens=(b"assert",b"fatal",b"%error",b"aborting",b"abort",b"sigabrt",b"terminate",b"dpi",
+            b"r response errored",b"b response errored",b"atomic",b"exception",b"timeout",b"failed",
+            b"rvcp-summary",b"tohost",b"core dumped",b"error",b"warning",b"initializ",b"starting execution")
+    def flags(b):
+        b=b.lower()
+        return sum(1<<i for i,t in enumerate(tokens) if t in b)
+    return dict(stack=stack,driver_abort=abort in text,driver_killed="+++ killed by SIGABRT" in text,
+                other_abort=any(abort in s and s.split()[:1]!=[pid] for s in lines),
+                self_tgkill=bool(re.search(r"tgkill\("+pid+r", \d+, SIGABRT\)\s+= 0",log)),
+                issued=matches(r"--- SIGABRT "),ended=len(codes),groups=len(group),
+                exit_rc=int(codes[0]) if len(codes)==1 else None,
+                group_rc=int(group[0]) if len(group)==1 else None,partial=matches(r"exit_group\(.*<unfinished"),
+                resumed=matches(r"<\.\.\. exit_group resumed>"),depth=len(back),
+                frames=sum(1<<i for i,n in enumerate(names) if any(n.lower() in f for f in back)),
+                stdout_flags=flags(output),cook_flags=flags(cooklog.encode()),stdout_bytes=len(output))
+
+
+def trace_observe(trace,pcs):
+    # A buffered prefix is not proof of the faulting operation. Record only complete pairs.
+    rows=trace.splitlines()
+    out=dict(complete=trace.endswith(b"\n"),pairs=0,atoms=0,traps=0,first=None,last=None,
+             last_memory=None,first_atom=None,last_atom=None,first_trap=None,last_trap=None)
+    tag=re.compile(rb"\s*(\d+) \| core\s+0: 0x([0-9a-f]{1,16}) \(0x([0-9a-f]{1,8})\) DASM\(([0-9a-f]+)\)")
+    event=re.compile(rb"([A-Z_]+) exception @ 0x([0-9a-f]{1,16}) \(0x([0-9a-f]{1,8})\)")
+    pair=re.compile(rb"([013]) 0x([a-f0-9]+) \(0x([a-f0-9]+)\)(.*)")
+    for i,line in enumerate(rows):
+        trap=event.fullmatch(line)
+        if trap and trap[1].decode() in TRAPS:
+            v=[TRAPS.index(trap[1].decode()),int(trap[2],16),int(trap[3],16)]
+            out["traps"]+=1
+            out["last_trap"]=v
+            if out["first_trap"] is None:
+                out["first_trap"]=v
+        h=tag.fullmatch(line)
+        if not h or h[3]!=h[4] or i+1==len(rows):
+            continue
+        p=pair.fullmatch(rows[i+1])
+        pc,word=int(h[2],16),int(h[3],16)
+        if not p or pc!=int(p[2],16) or word!=int(p[3],16):
+            continue
+        addr=re.search(rb" mem 0x([0-9a-f]{1,16})(?: |$)",p[4])
+        value=int(addr[1],16) if addr else None
+        op=word&127
+        width=1<<((word>>12)&3) if op in (3,35,47) and word&3==3 else None
+        v=[int(h[1]),pc,word,int(p[1]),int(pcs.get(pc)==word),value,width,
+           value%width if value is not None and width else None]
+        out["pairs"]+=1
+        if not out["first"]:
+            out["first"]=v
+        out["last"]=v
+        if addr:
+            out["last_memory"]=v
+        if op==47:
+            out["atoms"]+=1
+            if not out["first_atom"]:
+                out["first_atom"]=v
+            out["last_atom"]=v
+    return out
+
+
+def validate_obs(ob,r):
+    from publish import number
+    check(type(ob) is dict and set(ob)<={"intermediate","selfcheck","sail","proc","trace"},"an-binding")
+    for mode,key in (("intermediate","intermediate"),("selfcheck","elf")):
+        if mode not in ob:
+            check(not r.get(key),"an-elf")
+            continue
+        x=ob[mode]
+        check(type(x) is dict and set(x)=={"elf","layout","initial","segments","entry"} and
+              all(suite.fp(x[k]) for k in ("elf","layout","initial")) and number(x["segments"],1,65535)
+              and x["entry"]==0x80000000 and (not r.get(key) or r[key]==x["elf"]),"an-elf")
+    if "sail" in ob:
+        x=ob["sail"]
+        check(type(x) is dict and set(x)=={"rc","bytes","flags","first","created"}
+              and number(x["rc"],-127,255) and x["rc"]==r["sail_rc"] and type(x["created"]) is bool
+              and number(x["bytes"],0,128<<20) and number(x["flags"],0,2**31-1)
+              and (x["first"] is None or suite.fp(x["first"])),"an-binding")
+    if "proc" in ob:
+        x=ob["proc"]
+        bits={"stack","driver_abort","driver_killed","other_abort","self_tgkill"}
+        counts={"issued","ended","groups","partial","resumed","depth","frames","stdout_flags","cook_flags","stdout_bytes"}
+        exits={"exit_rc","group_rc"}
+        check(type(x) is dict and set(x)==bits|counts|exits and all(type(x[k]) is bool for k in bits)
+              and all(number(x[k],0,16<<20) for k in counts)
+              and all(x[k] is None or number(x[k],0,255) for k in exits),"an-binding")
+        if r["state"]=="VERIFIED":
+            check(x["ended"]==x["groups"]==1 and x["exit_rc"]==x["group_rc"]==0
+                  and not any(x[k] for k in bits-{"stack"}),"an-binding")
+    if "trace" in ob:
+        x=ob["trace"]
+        fields={"first","last","last_memory","first_atom","last_atom"}
+        traps={"first_trap","last_trap"}
+        counts={"pairs","atoms","traps"}
+        check(type(x) is dict and set(x)==fields|traps|counts|{"complete"} and type(x["complete"]) is bool
+              and all(number(x[k],0,64<<20) for k in counts),"an-binding")
+        for k in fields|traps:
+            v=x[k]
+            if v is not None:
+                bounds=[len(TRAPS)-1,2**64-1,2**32-1] if k in traps else [
+                    2**64-1,2**64-1,2**32-1,3,1,2**64-1,8,7]
+                check(type(v) is list and len(v)==len(bounds) and all(
+                    (i>=5 and a is None) or number(a,0,bounds[i]) for i,a in enumerate(v)),"an-binding")
+    if r["state"]=="VERIFIED":
+        check(len(ob)==5 and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
