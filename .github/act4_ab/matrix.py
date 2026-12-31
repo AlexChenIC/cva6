@@ -783,7 +783,11 @@ def trace_observe(trace,pcs):
 def validate_obs(ob,r):
     from publish import number
     check(type(ob) is dict and set(ob)<={"intermediate","selfcheck","sail","proc","trace","post",
-              "terminal","sail_detail"},"an-binding")
+              "terminal","sail_detail","fragments","exec_shape"},"an-binding")
+    for field,length in (("fragments",6),("exec_shape",6)):
+        if field in ob:
+            vals=ob[field]
+            check(type(vals) is list and len(vals)==length and all(number(v,0,65535) for v in vals),"an-binding")
     check_extra_obs(ob,r)
     for mode,key in (("intermediate","intermediate"),("selfcheck","elf")):
         if mode not in ob:
@@ -825,7 +829,7 @@ def validate_obs(ob,r):
                 check(type(v) is list and len(v)==len(bounds) and all(
                     (i>=5 and a is None) or number(a,0,bounds[i]) for i,a in enumerate(v)),"an-binding")
     if r["state"]=="VERIFIED":
-        check(len(ob)==8 and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
+        check(len(ob)==10 and ob["fragments"][:2]==ob["fragments"][2:4] and not ob["fragments"][5] and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
 
 
 # AO-13: expose the exact postprocessor separately from the simulator.
@@ -846,17 +850,22 @@ def post_tokens(data):
     return sum(1<<j for j,t in enumerate(terms) if t in low)
 
 
-def post_observe(log,exe,march,actual,driver,raw,stamp):
+def post_observe(log,exe,march,actual,driver,raw,stamp,obs=None):
     # The signal must be attributable to this exact child after the driver exited.
     lines=log.splitlines()
     starts=[(idx,line) for idx,line in enumerate(lines) if "execve(" in line and "spike-dasm" in line]
     d=dict(binary=stamp,renamed=actual!=march,count=len(starts),exact=False,after_driver=False,
            abort=False,killed=False,clean=False,exit_code=None,log=digest(raw),size=len(raw),
            flags=post_tokens(raw.decode("utf8","replace")),isa_rejected=False)
+    if obs is not None:
+        obs["exec_shape"]=[len(starts),0,0,0,0,0]
     if len(starts)!=1:
         return d
     idx,line=starts[0]
     v=re.fullmatch(r'(\d+)\s+execve\("([^"]+)", (\[.*\]), .*\)\s+= 0',line)
+    if obs is not None:
+        obs["exec_shape"]=[1,int(v is not None),int(bool(v and v[2]==str(exe))),
+                           int(bool(v and v[1]!=driver)),int("<unfinished" in line),int(line.endswith("= 0"))]
     check(v is not None and v[2]==str(exe) and v[1]!=driver and json.loads(v[3])==[str(exe),"--isa="+actual],
           "exec-identity")
     d["exact"]=True
@@ -923,3 +932,43 @@ def check_extra_obs(ob,r):
         a=ob["sail_detail"]
         check(type(a) is dict and set(a)=={"overflow","summary_fail","sigrun","end","trap_hint","abort","htif"}
               and all(number(n,0,128<<20) for n in a.values()),"an-binding")
+
+
+def syscalls(raw,obs):
+    # strace -f serializes events from multiple PIDs into one stream. Only
+    # join paired fragments of the same syscall and PID; no inferred returns.
+    # Preserve the raw hash, signal records, other lines and all grade checks.
+    lines=raw.splitlines(keepends=True)
+    begun={}
+    pieces=obs["fragments"]=[0,0,0,0,0,0]
+    for i,line in enumerate(lines):
+        a=re.fullmatch(r"(\d+)(\s+)(execve|exit_group)\(([^\n]*) <unfinished \.\.\.>\n",line)
+        b=re.fullmatch(r"(\d+)\s+<\.\.\. (execve|exit_group) resumed>([^\n]*)\n",line)
+        pid=line.split(maxsplit=1)[0] if line.strip() else ""
+        if a:
+            check(a[1] not in begun,"exec-identity")
+            begun[a[1]]=(i,a)
+            pieces[int(a[3]=="exit_group")]+=1
+        elif b:
+            check(b[1] in begun,"exec-identity")
+            j,t=begun.pop(b[1])
+            check(t[3]==b[2] and i>j,"exec-identity")
+            # Only the closing delimiter/return may remain. Arguments must
+            # already be present in their entirety in the original event.
+            ret=b[3].lstrip()
+            valid=r"\)?\s*=\s*0" if t[3]=="execve" else r"\)?\s*=\s*\?"
+            check(re.fullmatch(valid,ret) and not (t[4].endswith(")") == ret.startswith(")")),
+                  "exec-identity")
+            args=t[4].removesuffix(")")
+            if t[3]=="exit_group":
+                check(re.fullmatch(r"\d+",args),"exec-identity")
+            lines[j]=t[1]+t[2]+t[3]+"("+t[4]+(" " if ret.startswith("=") else "")+ret+"\n"
+            lines[i]=""
+            pieces[2+int(t[3]=="exit_group")]+=1
+        elif pid in begun:
+            raise Reject("exec-identity")
+    check(not begun,"exec-identity")
+    cooked="".join(lines)
+    pieces[4]=int(cooked!=raw)
+    pieces[5]=int("execveat(" in raw)
+    return cooked

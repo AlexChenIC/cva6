@@ -138,15 +138,20 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     rec.update(stdout=digest(data))
     if ext:
         from checks import launch
-        m,_=launch(ps.decode(),model,elf,meta["tohost"])
-        ctx.obs["proc"]=matrix.proc_observe(ps.decode(),m,data,log,stack)
+        stream=matrix.syscalls(ps.decode(),ctx.obs)
+        m,_=launch(stream,model,elf,meta["tohost"])
+        ctx.obs["proc"]=matrix.proc_observe(stream,m,data,log,stack)
+        if stream!=ps.decode():
+            original=matrix.proc_observe(ps.decode(),m,data,log,stack)
+            for key in ("partial","resumed"):
+                ctx.obs["proc"][key]=original[key]
         dasm=path/"spike_dasm.log"
         raw=read(dasm,64<<20,empty=True) if dasm.exists() else b""
         check(digest(read(exe,256<<20))==stamp,"tool-drift")
-        ctx.obs["post"]=matrix.post_observe(ps.decode(),exe,meta["march"],decoder or meta["march"],m[1],raw,stamp)
+        ctx.obs["post"]=matrix.post_observe(stream,exe,meta["march"],decoder or meta["march"],m[1],raw,stamp,ctx.obs)
         rec["probe"]="ARGV"
         try:
-            actual=process(ps.decode(),model,elf,meta["tohost"],rc)
+            actual=process(stream,model,elf,meta["tohost"],rc)
         except Reject as err:
             if str(err) in ("exec-count","driver-exit"):
                 rec["hint"]=matrix.sim_hint(data)

@@ -24,6 +24,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("da8e34d9f20c5cad90c98b32636fd908392c75e6","0d794b252abd67d9c73903b3faf012da360511f2"),
     ("4296522a71166d96ca5359a33de881cdc6a01aba","d0c6453861bfb223c09b8e9765bb88ab2d4314d6"),
     ("37b9e52e7f9a19b04104747084ea088f92ace887","ff49fec400df15265459efd9daca7988b8de4a15"),
     ("5335d8420a53fc8b33b0ca88962794ce57cb9bdd","577d21f35691ec15f1e1625efd1d59b38d7e73e6"),
@@ -149,7 +150,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="526382a3aa72520b23958098b6632f168ad9de32cfe7c06e4390a6a15d9d8592"
+        check(digest(read(CODE/"lock.json"))=="b636af64e7a2d34ee85990113996e1ac19df306ec572fd642ae79e87f637d5be"
               and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
@@ -175,7 +176,6 @@ class Job:
                   and self.git(root,"rev-parse",parent+"^{tree}").strip()==ptree,"linear-chain")
         direct=self.git(root,"diff","--name-only","--no-renames",PREVIOUS,"HEAD").splitlines()
         scope={
-            ".github/act4_ab/build_add.py",
             ".github/act4_ab/lock.json",
             ".github/act4_ab/matrix.py",
             ".github/act4_ab/publish.py",
