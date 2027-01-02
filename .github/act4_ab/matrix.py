@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One pinned B0 profile. Separate cold and same-guest warm samples."""
+"""One pinned B0 profile. AP fresh guest and first execution only."""
 import copy
 import hashlib
 import json
@@ -31,7 +31,7 @@ REASONS+=("an-empty-output","an-trace-limit","an-output-limit","an-exec-absent",
           "an-signal-abrt","an-signal-segv","an-signal-kill","an-signal-term","an-signal-other",
           "an-exec-variant","an-rc-count","an-rc-value","an-exit-group","an-no-csr-op",
           "an-final-mode","an-final-store","an-final-order","an-final-pc","an-trap-match")
-PHASES=("cold","warm")
+PHASES=("cold",)
 DENIED={"priv/S/S_scsr_insufficient_priv-00.S":512,"priv/S/S_scsr_insufficient_priv-01.S":511}
 DENIED.update({"priv/U/U_ucsr-%02d.S"%i:512 for i in range(6)})
 U_REGISTERS=[j for start in (0x100,0x500,0x900,0xd00) for j in range(start,start+0x300)]
@@ -457,7 +457,7 @@ def batch(ctx,data,template,model,phase):
 
 def reconcile(ctx,phase,model):
     rows=ctx.record["cases"]+ctx.record["rv32i"]+phase["extra"]
-    check([r["id"] for r in rows]==ctx.lock["ao_ids"] and len({r["key"] for r in rows})==28,"an-inventory")
+    check([r["id"] for r in rows]==ctx.lock["ap_ids"] and len({r["key"] for r in rows})==23,"an-inventory")
     root=ctx.repo/"build"/TARGET
     expected={r["key"] for r in rows}
     dirs=(root/"compile",root/"simulation"/MODE)
@@ -470,7 +470,7 @@ def reconcile(ctx,phase,model):
             check(digest(read(copy_path))==r["elf"]==r["imported"],"i-drift")
     check(digest(read(model,768<<20))==ctx.record["model"]["sha256"],"i-drift")
     if all(r.get("state")=="VERIFIED" for r in rows[2:]):
-        check(len({r["elf"] for r in rows})==28 and
+        check(len({r["elf"] for r in rows})==23 and
               all({p.name for p in folder.iterdir()}==expected for folder in dirs),"an-inventory")
     if phase["kind"]=="cold":
         save=ctx.temp/"sealed-cold"
@@ -497,7 +497,7 @@ def verify_cache(job,data,model):
     check(set(job.tools)==set(job.actual) and {k:digest(v) for k,v in data.items()}==pins["members"],"an-cache")
     check(digest(read(model,768<<20))==job.record["model"]["sha256"],"an-cache")
     return fingerprint(dict(sha=job.sha,tree=job.tree,lock=job.record["lock"],site=job.record["runner_image"],
-               tools=job.tools,inputs=job.inputs,plan=pins["ao_plan"],modules=job.record["git_tree"],
+               tools=job.tools,inputs=job.inputs,plan=pins["ap_plan"],modules=job.record["git_tree"],
                model=job.record["model"]["sha256"],workers=WORKERS))
 
 
@@ -507,40 +507,30 @@ def run(job,data,template):
     began=now()
     model=simulate.native_model(job)
     job.pre["build_model"]=now()-began
-    initial=None
+    check(not job.samples and job.fresh,"prior-model")
     ok=True
     for kind in PHASES:
         started=job.boot if kind=="cold" else now()
         times=dict.fromkeys(TIMES,0)
         if kind=="cold":
             times.update(job.pre)
-        phase=dict(kind=kind,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
+        phase=dict(kind=kind,fresh=job.fresh,caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
                    times=times,observations=[],extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
         job.step="i-check"
         phase["cache"]=verify_cache(job,data,model)
-        if kind=="warm":
-            check(initial==phase["cache"],"an-cache-hit")
-            phase["hit"]=True
-        else:
-            initial=phase["cache"]
+        check(kind=="cold" and len(job.samples)==1,"an-cache")
         times["cache_validation"]=now()-before
         ctx=copy.copy(job)
         ctx.temp=job.temp/("phase-"+kind)
         ctx.temp.mkdir()
         ctx.env=dict(job.env,TMPDIR=str(ctx.temp))
         ctx.calls=[]
-        ctx.warm=kind=="warm"
-        ctx.confirmed={}
-        if ctx.warm:
-            cold=job.samples[0]
-            ctx.confirmed={r["id"]:o for r,o in zip(cold["extra"],cold["observations"],strict=True)
-                           if r["id"] in job.lock["ao_signal"] and confirmed(r,o)}
         ctx.record=dict(job.record,commands=ctx.calls)
         source=dict(data)
         before=now()
-        generate(ctx,source,plan(job.lock)[1],phase)
+        generate(ctx,source,subset(job.lock,plan(job.lock)[1]),phase)
         ctx.generated_ids=frozenset(phase["observed"])
         times["generate"]=now()-before
         before=now()
@@ -562,6 +552,7 @@ def run(job,data,template):
                 del ctx.failure_code
         before=now()
         reconcile(ctx,phase,model)
+        phase["caps"]=sail_caps(job)
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
@@ -573,7 +564,7 @@ def run(job,data,template):
         report=project(ctx,"MATCH" if good else "INCOMPLETE","none" if good else "rejected")
         report["rv32i"]=ctx.record["rv32i"]
         phase["base"]=report
-        ok=ok and good and phase["generated"]==39 and phase["generator_rc"]==0 and all(
+        ok=ok and good and phase["generated"]==2 and phase["generator_rc"]==0 and all(
              r["state"]=="VERIFIED" for r in phase["extra"])
         times["reconcile"]=now()-before
         times["wall"]=now()-started
@@ -584,26 +575,30 @@ def run(job,data,template):
 def validate(d,lock,sha,tree,run,ok):
     from publish import REASONS as allowed, validate_all, fingerprint, number
     check(type(d) is dict and "samples" in d and "plan" in d and "workers" in d and
-          d["plan"]==lock["ao_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
+          d["plan"]==lock["ap_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
     top={k:v for k,v in d.items() if k not in ("samples","plan","workers")}
     pair_receipt(top,lock,sha,tree,run,ok)
     samples=d["samples"]
-    check(type(samples) is list and len(samples)<=2 and (not ok or len(samples)==2),"an-inventory")
+    check(type(samples) is list and len(samples)<=1 and (not ok or len(samples)==1),"an-inventory")
     base,extra=plan(lock)
     previous=None
     for pos,s in enumerate(samples):
-        check(type(s) is dict and set(s)=={"kind","cache","hit","generated","generator_rc","generator_log",
+        check(type(s) is dict and set(s)=={"kind","fresh","caps","cache","hit","generated","generator_rc","generator_log",
               "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
-              type(s["hit"]) is bool and number(s["generated"],0,39),"an-binding")
+              s["hit"] is False and s["fresh"] is True and number(s["generated"],0,2),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
               (s["generator_rc"] is None and not ok or number(s["generator_rc"],-127,255)) and
               (s["generator_log"] is None and not ok or suite.fp(s["generator_log"])),"an-binding")
         check(type(s["times"]) is dict and set(s["times"])==set(TIMES) and
               all(number(ms,0,18000000) for ms in s["times"].values()),"an-budget")
-        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=26 and all(
+        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=21 and all(
               type(v) is list and len(v)==2 and all(number(t,0,18000000) for t in v) for v in s["cpu_wall_ms"]),"an-budget")
+        if s["caps"] is not None:
+            validate_caps(s["caps"])
+        else:
+            check(not ok,"an-binding")
         observed=s["observed"]
-        wanted={p["id"]:p["source"] for p in plan(lock)[1] if p["generated"]}
+        wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
               all(suite.fp(v) for v in observed.values()) and
               sum(v==wanted[k] for k,v in observed.items())==s["generated"]
@@ -627,7 +622,7 @@ def validate(d,lock,sha,tree,run,ok):
                   and inner["tools"]==d["tools"] and all(inner["hashes"][k]==d["hashes"][k] for k in
                   ("lock","workflow","git_trees","licenses","site","environment","supply","build_report","build_cmd"))
                   and len(inner["cases"])==2 and inner["rv32i"]==[]
-                  and len(s["cpu_wall_ms"])==len(x) and (len(x)==26 or not ok and not good)
+                  and len(s["cpu_wall_ms"])==len(x) and (len(x)==21 or not ok and not good)
                   and (not ok or good),"an-inventory")
             elfs={r["elf"] for r in inner["cases"]+inner["rv32i"] if r.get("elf")}
             check(s["hit"] is bool(pos) and suite.fp(s["cache"]) and (not pos or s["cache"]==previous),"an-cache-hit")
@@ -636,15 +631,10 @@ def validate(d,lock,sha,tree,run,ok):
             previous=s["cache"]
         for p,r,context in zip(extra,x,obs):
             validate_obs(context,r)
-            if context.get("post",{}).get("renamed"):
-                check(pos==1 and p["id"] in lock["ao_signal"],"an-binding")
-                idx=extra.index(p)
-                prior=samples[0]["observations"][idx]
-                check(confirmed(samples[0]["extra"][idx],prior)
-                      and context["post"]["binary"]==prior["post"]["binary"]
-                      and context["selfcheck"]["initial"]==prior["selfcheck"]["initial"]
-                      and context["selfcheck"]["layout"]==prior["selfcheck"]["layout"]
-                      and r["signature"]==samples[0]["extra"][idx]["signature"],"an-binding")
+            if "post" in context:
+                z=context["post"]
+                alias=decode_option(lock,p["id"],p["source"],p["march"],"ilp32",TARGET,MODE,z["binary"])
+                check(z["renamed"] is (alias is not None),"an-binding")
             passed=validate_extra(r,p,sha,tree,int(run),model,fingerprint(lock["profile"]),allowed[1:])
             if p["generated"] and observed.get(p["id"])!=p["source"]:
                 check(not passed and not ok and r["cause"]==("an-source" if p["id"] in observed else "an-missing")
@@ -655,16 +645,16 @@ def validate(d,lock,sha,tree,run,ok):
             else:
                 check(not ok,"an-partial")
         if ok:
-            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==28 and
+            check(s["generator_rc"]==0 and s["generated"]==2 and len(elfs)==23 and
                   (pos or inner==top),"an-inventory")
 
 
 # AO: bounded context only. No observation below can override AN's verdict.
 def subset(lock,extra):
-    ids=lock["ao_ids"]
+    ids=lock["ap_ids"]
     rows=[p for p in extra if p["id"] in ids]
-    check(len(ids)==len(set(ids))==28 and ids==[ID,NEG]+[p["id"] for p in rows]
-          and suite.fp(lock["ao_plan"]),"an-inventory")
+    check(len(ids)==len(set(ids))==23 and ids==[ID,NEG]+[p["id"] for p in rows]
+          and sum(p["generated"] for p in rows)==2 and suite.fp(lock["ap_plan"]),"an-inventory")
     return rows
 
 
@@ -832,14 +822,69 @@ def validate_obs(ob,r):
         check(len(ob)==10 and ob["fragments"][:2]==ob["fragments"][2:4] and not ob["fragments"][5] and ob["trace"]["complete"] and ob["trace"]["pairs"]>0,"an-binding")
 
 
-# AO-13: expose the exact postprocessor separately from the simulator.
-# A names the target's full atomics decoder. Never use this map to assemble
-# or run a different ELF. Never remove Zabha or Zacas from exception tests.
-SPELLINGS={
-    "rv32i_zicsr_zifencei_zaamo":"rv32ia_zicsr_zifencei",
-    "rv32i_zicsr_zifencei_zalrsc":"rv32ia_zicsr_zifencei",
-    "rv32i_zicsr_zifencei_zaamo_zabha_zacas":"rv32ia_zicsr_zifencei_zabha_zacas",
-}
+
+# AP: exact cold allowlist. No previous outcome participates in admission.
+DECODER="rv32ia_zicsr_zifencei"
+BINARY="1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+MAPPING_HASH="524556303e3256cc115a57ef8ec453354b2274e3369e5483e9da6d386d66289c"
+
+
+def decode_option(lock,case,src,march,abi,target,mode,binary):
+    from publish import fingerprint
+    rules=lock["ap_mapping"]
+    check(target==TARGET==lock["target"]=="fpga_linux_cv32a6" and mode==MODE
+          and mode=="sim_rtl_verilator_testharness" and abi=="ilp32"
+          and len(rules)==13 and fingerprint(rules)==MAPPING_HASH
+          and binary==BINARY and case in lock["ap_ids"],"exec-identity")
+    if case not in {p["id"] for p in rules}:
+        return None
+    check(march in ("rv32i_zicsr_zifencei_zaamo","rv32i_zicsr_zifencei_zalrsc")
+          and dict(id=case,source=src,march=march,decoder=DECODER,abi=abi,
+                   target=target,mode="AXI non-tandem",binary=binary) in rules,"exec-identity")
+    return DECODER
+
+
+HELP_FLAGS=("trace","trace-all","trace-reg","trace-regs","trace-memory","trace-mem","trace-exceptions",
+            "trace-exception","trace-registers","trace-instr","trace-instructions","trace-instruction",
+            "trace-log","trace-file","trace-format","trace-sail","trace-to","trace-branch","trace-branches",
+            "trace-reads","trace-writes","trace-pc","trace-priv","trace-sim","trace-rvfi","trace-exec",
+            "trace-log-file","trace-config","verbose","log","log-commits","log-file","print-config",
+            "trace-disasm","trace-events","trace-writes-only","trace-enable","trace-output","trace-csr",
+            "trace-csrs","trace-arch","trace-platform","trace-start","trace-end","trace-loads","trace-stores",
+            "trace-register-writes","trace-memory-writes","trace-mem-writes","trace-reg-writes","trace-without-disassembly",
+            "trace-retire","trace-basic","trace-full","trace-htif","trace-info","trace-cache","trace-fetch",
+            "trace-isa","trace-level","trace-log-level","trace-instrs","trace-sim-instructions","trace-privilege",
+            "trace-step","trace-elf","trace-cycle","trace-cycles","trace-dasm","trace-traps","trace-interrupts",
+            "trace-instruction-execution","trace-reg-write","trace-memory-write","trace-commit","trace-commits",
+            "trace-start-pc","trace-stop-pc","trace-to-file","trace-execution","trace-gpr","trace-state")
+
+
+def sail_caps(job):
+    rc,log=job.call("sail",[job.sail,"--help"],15,cwd=job.temp,expected=None)
+    words=("instruction","write","memory","register","exception","trap","log","file","stdout",
+           "stderr","enable","disable","load","store","trace","all","verbose","commit","level")
+    out=[]
+    for line in log.splitlines():
+        m=re.search(r"--([a-z][a-z0-9-]*)(.*)",line)
+        if not m or not re.search("trace|verbose|log|debug",line,re.I):
+            continue
+        key=m[1]
+        entry=[HELP_FLAGS.index(key) if key in HELP_FLAGS else -1,
+               sum(1<<j for j,t in enumerate(words) if t in line.lower()),
+               int(bool(re.match(r"^(?:=|\s+[\[<])",m[2]))),digest(key.encode())]
+        if len(out)<64:
+            out.append(entry)
+    return dict(rc=rc,help_hash=digest(log.encode()),flags=out)
+
+
+def validate_caps(caps):
+    from publish import number
+    check(type(caps) is dict and set(caps)=={"rc","help_hash","flags"} and suite.fp(caps["help_hash"])
+          and number(caps["rc"],-127,255) and type(caps["flags"]) is list and len(caps["flags"])<=64,
+          "an-binding")
+    for line in caps["flags"]:
+        check(type(line) is list and len(line)==4 and number(line[0],-1,len(HELP_FLAGS)-1)
+              and number(line[1],0,2**19-1) and number(line[2],0,1) and suite.fp(line[3]),"an-binding")
 
 
 def post_tokens(data):
@@ -876,7 +921,7 @@ def post_observe(log,exe,march,actual,driver,raw,stamp,obs=None):
     codes=re.findall(r"\+\+\+ exited with (\d+) \+\+\+",proc)
     d["exit_code"]=int(codes[0]) if len(codes)==1 else None
     d["clean"]=codes==["0"] and "killed by" not in proc and "SIGABRT" not in proc
-    if march in SPELLINGS and actual==march:
+    if "_zaamo" in march and actual==march:
         part=march.split("_")[3]
         for s in raw.decode("utf8","replace").lower().splitlines():
             if (part in s and ("unsupported" in s or "unknown" in s or "not supported" in s or
@@ -884,18 +929,6 @@ def post_observe(log,exe,march,actual,driver,raw,stamp,obs=None):
                     and ("extension" in s or "isa" in s)):
                 d["isa_rejected"]=True
     return d
-
-
-def confirmed(r,o):
-    d=o.get("post",{})
-    p=o.get("proc",{})
-    u=o.get("terminal",{})
-    return bool(r["march"] in SPELLINGS and r["cause"]=="an-signal-abrt" and r["probe"]=="ENTRY"
-        and r["cook_rc"]==1 and r["observed_cook_status"]=="fail" and d.get("count")==1
-        and not d["renamed"] and d["exact"] and d["after_driver"] and d["abort"] and d["killed"]
-        and not d["clean"] and d["exit_code"] is None and d["isa_rejected"]
-        and p["ended"]==p["groups"]==1 and p["exit_rc"]==p["group_rc"]==0 and not p["driver_abort"]
-        and p["other_abort"] and u.get("banner_ok") and u["word"]==1 and u["writes"]==1)
 
 
 def terminal(raw,trace,elf,filename,addr):

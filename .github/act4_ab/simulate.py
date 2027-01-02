@@ -61,7 +61,8 @@ def external(ctx, idx, test, source, meta, decoder=None):
         # Non-tandem Cook uses this field only for its post-run disassembler.
         # Keep the actual assembler ISA and original ELF attribute explicit.
         import matrix
-        check(decoder==matrix.SPELLINGS.get(meta["march"]),"exec-identity")
+        check(decoder==matrix.decode_option(ctx.lock,ctx.row["id"],ctx.row["source"],meta["march"],
+                                              meta["abi"],TARGET,MODE,ctx.inputs["spike-dasm"]),"exec-identity")
         options.update(assembler_march=meta["march"],march=decoder,decoder_only=True)
     manifest=dict(recipe="external-elf-import",
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),options=options)
@@ -91,21 +92,18 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     ctx.record["cases"].append(rec)
     check(rec["model"]==ctx.record["model"]["sha256"] and not path.exists(), "model-or-directory")
     decoder=None
-    if ext and case in ctx.confirmed:
-        prior=ctx.confirmed[case]
-        check(ctx.warm and case in ctx.lock["ao_signal"] and meta["march"] in matrix.SPELLINGS and
-              all(prior[mode][k]==ctx.obs[mode][k] for mode in ("intermediate","selfcheck")
-                  for k in ("layout","entry","initial","segments")),"input-drift")
-        decoder=matrix.SPELLINGS[meta["march"]]
     if ext:
         exe=ctx.repo/"tools"/"spike"/"bin"/"spike-dasm"
         stamp=digest(read(exe,256<<20))
         check(stamp==ctx.inputs["spike-dasm"],"tool-drift")
+        check(spec["source"]==rec["source"] and spec["march"]==meta["march"]
+              and case==spec["id"]==rec["id"],"exec-identity")
+        decoder=matrix.decode_option(ctx.lock,case,rec["source"],meta["march"],meta["abi"],TARGET,MODE,stamp)
     elf,md = external(ctx,idx,test,source,meta,decoder)
     rec.update(imported=digest(read(elf)),manifest=md)
     pf=ctx.temp/("exec-"+str(idx))
     check(not pf.exists(),"stale-exec")
-    stack=bool(ext and ctx.warm and ctx.can_stack and case in ctx.lock["ao_signal"])
+    stack=bool(ext and ctx.can_stack and case in ctx.lock["ap_boundary"])
     opts=["-k"] if stack else []
     calls="trace=execve,execveat,exit_group"+(",tgkill" if ext else "")
     cmd=[ctx.strace,"-f",*opts,"-s","4096","-e",calls,"-o",pf,ctx.python,

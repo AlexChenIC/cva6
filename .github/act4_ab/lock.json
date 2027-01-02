@@ -990,7 +990,7 @@
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
   "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-  "workflow_sha256": "7ea3575a8cb8b887181100e802638f82b0950f99d0350893473c4ce8eb8b7c3c",
+  "workflow_sha256": "095afe40911a70da9220b14ec70dc63003922438729a79a3524f285844fe7406",
   "cmake": {
     "packages": {
       "cmake": {
@@ -2426,7 +2426,7 @@
     }
   ],
   "al_plan": "d511f35defe6307aaedfbd22a2aeba67bec1ddfb49d9b692c31a08ce114a556e",
-  "matrix_source": "4fabf0bcd33fdca981b141a768d7c10a9e8790976fd72f11810c9ee96012a17c",
+  "matrix_source": "3d02ba522894640c36e75dacd10d281024138383cf5199cf5dd2561fe89d4eb2",
   "extended": [
     {
       "id": "rv32i/M/M-div-00.S",
@@ -4678,8 +4678,8 @@
     }
   ],
   "an_plan": "514340dd04d389c61c66f5dc53a4a8255de037c05a87046f734d9980691db3be",
-  "ao_plan": "300681f19db12e7e010a79942736b2d40c0e40b005c1cfc14b848098a3e6e2f0",
-  "ao_ids": [
+  "ap_plan": "10596e432d7db6a7d5a50cbee0cd5133f64237ed270034f109106668240f2adb",
+  "ap_ids": [
     "rv32i/I/I-add-00.S",
     "diagnostic/rv32i/I/I-add-00.S",
     "rv32i/Zaamo/Zaamo-amoadd.w-00.S",
@@ -4695,11 +4695,6 @@
     "rv32i/Zalrsc/Zalrsc-sc.w-00.S",
     "priv/ExceptionsZaamo/ExceptionsZaamo-00.S",
     "priv/ExceptionsZalrsc/ExceptionsZalrsc-00.S",
-    "priv/InterruptsS/InterruptsS-00.S",
-    "priv/InterruptsSSm/InterruptsSSm-00.S",
-    "priv/Sv/sv32_upage_mprv_set_sum_set_Smode.S",
-    "priv/ZicntrS/ZicntrS-00.S",
-    "priv/ZicntrU/ZicntrU-00.S",
     "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-01.S",
     "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-02.S",
     "priv/pmp/pmp32/PMPS/pmps_tor_legal_lxwr-02.S",
@@ -4709,20 +4704,148 @@
     "priv/pmp/pmp32/PMPZaamo/pmpzaamo_cfg_wr.S",
     "priv/pmp/pmp32/PMPZalrsc/pmpzalrsc_cfg_wr.S"
   ],
-  "ao_signal": [
-    "rv32i/Zaamo/Zaamo-amoadd.w-00.S",
-    "rv32i/Zaamo/Zaamo-amoand.w-00.S",
-    "rv32i/Zaamo/Zaamo-amomax.w-00.S",
-    "rv32i/Zaamo/Zaamo-amomaxu.w-00.S",
-    "rv32i/Zaamo/Zaamo-amomin.w-00.S",
-    "rv32i/Zaamo/Zaamo-amominu.w-00.S",
-    "rv32i/Zaamo/Zaamo-amoor.w-00.S",
-    "rv32i/Zaamo/Zaamo-amoswap.w-00.S",
-    "rv32i/Zaamo/Zaamo-amoxor.w-00.S",
-    "rv32i/Zalrsc/Zalrsc-lr.w-00.S",
-    "rv32i/Zalrsc/Zalrsc-sc.w-00.S",
-    "priv/ExceptionsZaamo/ExceptionsZaamo-00.S",
-    "priv/pmp/pmp32/PMPZaamo/pmpzaamo_cfg_wr.S",
-    "priv/pmp/pmp32/PMPZalrsc/pmpzalrsc_cfg_wr.S"
+  "ap_mapping": [
+    {
+      "id": "priv/pmp/pmp32/PMPZaamo/pmpzaamo_cfg_wr.S",
+      "source": "c891c5138d865b9a2b837061cb6ffb4c0b550687453cb62244cfae4ff144191f",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "priv/pmp/pmp32/PMPZalrsc/pmpzalrsc_cfg_wr.S",
+      "source": "b500160510c28f35e03ae972e5fdd87a5122673bf3a5ea10ac2d3b3f15f0262d",
+      "march": "rv32i_zicsr_zifencei_zalrsc",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amoadd.w-00.S",
+      "source": "6f24cbba22ce67927d2c026ab7af34bc5e0306e9cdcf2968d19375717c7d437e",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amoand.w-00.S",
+      "source": "b2fe5195199f89abfe1ac4855fe678f424e1f562192033ee29caf134a0b837d4",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amomax.w-00.S",
+      "source": "714f36cf1b388af4a13ef3d86f9b17a8c90df0bd3a753df639e7aa258144ffde",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amomaxu.w-00.S",
+      "source": "ff1fd2abc282c8668c47e1104e2ae62cb86425838d1c267ae183f1cabc81623f",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amomin.w-00.S",
+      "source": "f1bf6f90145a0916502870c46802d1164efb94adba869b6a23f4f99a316a5d57",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amominu.w-00.S",
+      "source": "8edd8d4b8bd9cb8af62fece72672923f0b12c48a3faef6a3fdcfe45381d5b74f",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amoor.w-00.S",
+      "source": "34f666f5f12e39123861ac28ca181155722d4dec60ceb6a27dd4836fbab10102",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amoswap.w-00.S",
+      "source": "8fa2681ea584a0ff17d9890232e3fcb1b16a3575a6155c62b5198e28cfb5aeb0",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zaamo/Zaamo-amoxor.w-00.S",
+      "source": "6ea2ced07d467aa1a53b0e1e7b3144f3e915858fa8bca7fd170533613300c839",
+      "march": "rv32i_zicsr_zifencei_zaamo",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zalrsc/Zalrsc-lr.w-00.S",
+      "source": "d68ac0ec84973b4ae30079a2597808ee4f2a8edb9698f6142a8481dcc227787b",
+      "march": "rv32i_zicsr_zifencei_zalrsc",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    },
+    {
+      "id": "rv32i/Zalrsc/Zalrsc-sc.w-00.S",
+      "source": "7aaed9aa72b72f12d16e4057eeea22c06a699253691fa0bd7c1450aaf1048d17",
+      "march": "rv32i_zicsr_zifencei_zalrsc",
+      "decoder": "rv32ia_zicsr_zifencei",
+      "target": "fpga_linux_cv32a6",
+      "abi": "ilp32",
+      "mode": "AXI non-tandem",
+      "binary": "1bc25ca9ac481db0178bbec2e8009f93528acbb6592b6303fbec94c5e73b097d"
+    }
+  ],
+  "ap_boundary": [
+    "priv/ExceptionsZaamo/ExceptionsZaamo-00.S"
+  ],
+  "ap_observe": [
+    "priv/ExceptionsZalrsc/ExceptionsZalrsc-00.S",
+    "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-01.S",
+    "priv/pmp/pmp32/PMPS/pmps_napot_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPS/pmps_tor_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPU/pmpu_napot_legal_lxwr-02.S",
+    "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-01.S",
+    "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-02.S"
   ]
 }

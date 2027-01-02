@@ -24,6 +24,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("b4849900269773671c9239a0d5496603ab56c8c3","8407866cc27e7380bd94efaddaad9c2516f58e66"),
     ("da8e34d9f20c5cad90c98b32636fd908392c75e6","0d794b252abd67d9c73903b3faf012da360511f2"),
     ("4296522a71166d96ca5359a33de881cdc6a01aba","d0c6453861bfb223c09b8e9765bb88ab2d4314d6"),
     ("37b9e52e7f9a19b04104747084ea088f92ace887","ff49fec400df15265459efd9daca7988b8de4a15"),
@@ -143,6 +144,16 @@ class Job:
         return version
 
     def verify(self,final=False):
+        if not final:
+            home=self.temp/"home"
+            console=self.temp/"console"
+            self.fresh=(set(self.temp.iterdir())=={home,console} and home.resolve(strict=True)==home
+                        and stat.S_ISREG(console.lstat().st_mode) and console.stat().st_nlink==1
+                        and os.path.samestat(console.stat(),os.fstat(1))
+                        and not list(home.iterdir()) and not self.samples
+                        and not os.path.lexists(self.repo/"build"/TARGET)
+                        and not os.path.lexists(self.repo/"tools"/"spike"))
+            check(self.fresh,"prior-model")
         root=self.repo
         t=self.lock
         check(os.geteuid()!=0 and self.temp.resolve()==self.temp and self.temp.is_dir()
@@ -150,7 +161,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="b636af64e7a2d34ee85990113996e1ac19df306ec572fd642ae79e87f637d5be"
+        check(digest(read(CODE/"lock.json"))=="b0ce5cb7db81faa8dfef6bd59b5aaf1a40d8b3b73c6be03ce126263b8825958d"
               and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]
@@ -255,7 +266,7 @@ def main():
     else:
         payload=project(job,status,failure)
         payload["rv32i"]=[]
-    payload.update(samples=job.samples,workers=matrix.WORKERS,plan=job.lock["ao_plan"])
+    payload.update(samples=job.samples,workers=matrix.WORKERS,plan=job.lock["ap_plan"])
     target=Path(os.environ["STAGED_REPORT"])
     check(target.parent.resolve()==target.parent and target.name=="proof.json"
           and not list(target.parent.iterdir()),"receipt-dir")
