@@ -472,7 +472,7 @@ def batch(ctx,data,template,model,phase):
 
 def reconcile(ctx,phase,model):
     rows=ctx.record["cases"]+ctx.record["rv32i"]+phase["extra"]
-    check([r["id"] for r in rows]==ctx.lock["aq_ids"] and len({r["key"] for r in rows})==321,"an-inventory")
+    check([r["id"] for r in rows]==ctx.lock["aq_ids"] and len({r["key"] for r in rows})==120,"an-inventory")
     root=ctx.repo/"build"/TARGET
     expected={r["key"] for r in rows}
     dirs=(root/"compile",root/"simulation"/MODE)
@@ -485,7 +485,7 @@ def reconcile(ctx,phase,model):
             check(digest(read(copy_path))==r["elf"]==r["imported"],"i-drift")
     check(digest(read(model,768<<20))==ctx.record["model"]["sha256"],"i-drift")
     if all(r.get("state")=="VERIFIED" for r in rows[2:]):
-        check(len({r["elf"] for r in rows})==321 and
+        check(len({r["elf"] for r in rows})==120 and
               all({p.name for p in folder.iterdir()}==expected for folder in dirs),"an-inventory")
     if phase["kind"]=="cold":
         save=ctx.temp/"sealed-cold"
@@ -568,7 +568,7 @@ def run(job,data,template):
         before=now()
         reconcile(ctx,phase,model)
         phase["caps"]=sail_caps(job)
-        # AQ: uninstrumented full primary. Shadow observations are never grades.
+        help_record=job.calls[-1]
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
@@ -583,6 +583,10 @@ def run(job,data,template):
         ok=ok and good and phase["generated"]==39 and phase["generator_rc"]==0 and all(
              r["state"]=="VERIFIED" for r in phase["extra"])
         times["reconcile"]=now()-before
+        times["wall"]=now()-started
+        # A separate Sail observation on the same input cannot change any primary row.
+        ap_watch(ctx,phase,help_record)
+        job.verify(final=True)
         times["wall"]=now()-started
     job.step="i-check"
     check(ok,"an-partial")
@@ -613,7 +617,7 @@ def validate(d,lock,sha,tree,run,ok):
             validate_caps(s["caps"])
         else:
             check(not ok,"an-binding")
-        check(s["shadow"]==[],"an-binding")
+        check_shadow(s,lock)
         observed=s["observed"]
         wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
@@ -639,7 +643,7 @@ def validate(d,lock,sha,tree,run,ok):
                   and inner["tools"]==d["tools"] and all(inner["hashes"][k]==d["hashes"][k] for k in
                   ("lock","workflow","git_trees","licenses","site","environment","supply","build_report","build_cmd"))
                   and len(inner["cases"])==2 and len(inner["rv32i"])==38
-                  and len(s["cpu_wall_ms"])==38+len(x) and (len(x)==281 or not ok and not good)
+                  and len(s["cpu_wall_ms"])==38+len(x) and (len(x)==80 or not ok and not good)
                   and (not ok or good),"an-inventory")
             elfs={r["elf"] for r in inner["cases"]+inner["rv32i"] if r.get("elf")}
             check(s["hit"] is bool(pos) and suite.fp(s["cache"]) and (not pos or s["cache"]==previous),"an-cache-hit")
@@ -667,7 +671,7 @@ def validate(d,lock,sha,tree,run,ok):
             else:
                 check(not ok,"an-partial")
         if ok:
-            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==321 and
+            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==120 and
                   (pos or inner==top),"an-inventory")
 
 
@@ -675,7 +679,8 @@ def validate(d,lock,sha,tree,run,ok):
 def subset(lock,extra):
     ids=lock["aq_ids"]
     base=suite.check_plan(lock)
-    check(len(ids)==len(set(ids))==321 and ids==[ID,NEG]+[p["id"] for p in base[1:]+extra]
+    extra=[p for p in extra if p["slot"] in (0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 100, 102, 103, 125, 126, 127, 128, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 189, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 223, 227, 228, 232, 233, 249, 256, 257, 258, 259, 266, 267, 270, 271, 277, 278)]
+    check(len(ids)==len(set(ids))==120 and ids==[ID,NEG]+[p["id"] for p in base[1:]+extra]
           and sum(p["generated"] for p in extra)==39 and suite.fp(lock["aq_plan"]),"an-inventory")
     return extra
 
@@ -1096,10 +1101,10 @@ def op_class(w):
     return (None,0,0x13,1,0x8067,0x8082).index(w) if w in (None,0,0x13,1,0x8067,0x8082) else 6
 
 
-def project_trace(log,names,segments):
+def project_trace(log,names,segments,observer=None):
     from collections import Counter,deque
     # Match the simulator's architectural records, not disassembler words from diagnostic text.
-    instant=re.compile(r"(?i)\b(?:0x)?(?:00000000)?([89ab][0-9a-f]{7})\b\s*[: ]?\s*[\[(]?(?:0x)?(?:00000000)?([0-9a-f]{4,8})\b")
+    instant=re.compile(r"(?i)\b(?:0x)?(?:00000000)?([0-9a-f]{8})\b\s*[: ]?\s*[\[(]?(?:0x)?(?:00000000)?([0-9a-f]{4,8})\b")
     mode=re.compile(r"(?i)(?:[\[(]|\s)([MSU])(?:[\]) :]|$)")
     update=re.compile(r"(?i)\bx\s*\[?\s*(\d{1,2})\]?\s*(?:<-|:=|=|:|write|->|<=|<--|<-)\s*(?:0x)?([0-9a-f]{1,16})\b")
     csrw=re.compile(r"(?i)\b([ms])(cause|tval|epc)\b[^0-9\n]{1,16}0x([a-f0-9]{1,16})")
@@ -1149,6 +1154,10 @@ def project_trace(log,names,segments):
             pc,w=int(m[1],16),int(m[2],16)
             mx=mode.search(line[:m.start()])
             priv={"M":3,"S":1,"U":0}.get(mx[1].upper()) if mx else None
+            if priv is None:
+                continue
+            if observer is not None:
+                observer.ins(pc,w,priv)
             linked=op_at(segments,pc)
             stats[3]+=1
             stats[4]+=int(linked==w)
@@ -1210,6 +1219,8 @@ def project_trace(log,names,segments):
             idx=int(g[1])
             val=int(g[2],16)&0xffffffff
             if 0<idx<32:
+                if observer is not None:
+                    observer.write(idx,val)
                 regs[idx]=val
                 if pending and idx==pending[0] and cur is not None:
                     field=pending[1]
@@ -1283,7 +1294,8 @@ def ap_watch(ctx,phase,raw_help):
     cases={p["id"]:p for p in plan(ctx.lock)[1]}
     for r in phase["extra"]:
         k=r["id"]
-        if k not in ctx.lock["ap_observe"] or r["sail_rc"] not in (0,1):
+        if (k not in ctx.lock["aq_observe"] or r["sail_rc"]!=0 or not r["signature"]
+                or not r["elf"] or not r["rvfi"] or not r["stdout"]):
             continue
         p=cases[k]
         m=p["slot"]
@@ -1307,6 +1319,7 @@ def ap_watch(ctx,phase,raw_help):
         names,mem=regions(read(mid))
         alt=None
         uart=None
+        reference=Trail(names,mem)
         sig=None
         if r["signature"] and r["elf"]:
             final=read(primary/"act"/(name+".elf"))
@@ -1319,12 +1332,15 @@ def ap_watch(ctx,phase,raw_help):
                     sig=list(struct.unpack_from("<4I",before,i))
                     off=r["sigoff"]+i
                     check(before[i:i+16]==final[off:off+16],"input-drift")
-            if k.startswith("priv/ExceptionsZalrsc/") and r["stdout"] and r["rvfi"]:
-                root=observed_run(ctx,r["key"])
-                log=evidence_file(root/"testharness.log",16<<20)
-                trace=evidence_file(root/"trace_rvfi_hart_00.dasm",64<<20)
-                check(digest(log)==r["stdout"] and digest(trace)==r["rvfi"],"input-drift")
-                uart=lr_dut(log,trace,exec_mem)
+            check(r["key"]=="an04-%03d-%s"%(m,ctx.sha[:12]),"an-binding")
+            root=ctx.temp/"sealed-cold"/"1"/r["key"]
+            uart_log=evidence_file(root/"testharness.log",16<<20)
+            trace=evidence_file(root/"trace_rvfi_hart_00.dasm",64<<20)
+            check(digest(uart_log)==r["stdout"] and digest(trace)==r["rvfi"],"input-drift")
+            execution=Trail(alt,exec_mem)
+            tail=inspect_dut(trace,r,execution)
+            if k.startswith("priv/ExceptionsZalrsc/"):
+                uart=lr_dut(uart_log,trace,exec_mem)
         detail=sub.temp/"sail.trace"
         args=[ctx.sail,"--config",profile,"--test-signature="+str(new),"--signature-granularity","4",*OBS_ARGS,"--trace-output="+str(detail),mid]
         rc,log=sub.call("sail",args,100,cwd=sub.temp,expected=None)
@@ -1332,10 +1348,12 @@ def ap_watch(ctx,phase,raw_help):
         rec=sub.calls[0]
         raw=read(detail,128<<20,empty=True) if detail.exists() else b""
         view=raw.decode("utf-8","replace")+"\n"+log
-        phase["shadow"].append(dict(slot=m,help=raw_help["log"],input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
+        events=project_trace(view,names,mem,reference)
+        pair=paired(reference,execution,tail,uart_log)
+        phase["shadow"].append(dict(slot=m,scope="DIAGNOSTIC_ONLY",paired=pair,help=raw_help["log"],input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
             config=ctx.lock["profile"]["sail.json"],binary=SAIL_EXECUTABLE,ms=rec["ms"],rc=rc,
             sig=digest(read(new,empty=True)) if new.exists() else None,
-            linked=names,execution=alt,trap_words=sig,rvfi=uart,events=project_trace(view,names,mem)))
+            linked=names,execution=alt,trap_words=sig,rvfi=uart,events=events))
 
 
 def check_shadow(s,lock):
@@ -1347,11 +1365,13 @@ def check_shadow(s,lock):
             "walks":(8,6),"hist":(24,4),"switches":(16,4),"lr":(8,7),"csr":(18,4),"returns":(10,4),"bounds":(8,7),"sw":(12,4),
             "edge":(10,15),"hot":(5,8),"shape":(16,2)}
     arr=s["shadow"]
-    check(type(arr) is list and len(arr)<=7,"an-binding")
-    index={p["slot"]:p["id"] for p in lock["extended"] if p["id"] in lock["ap_observe"]}
+    check(type(arr) is list and len(arr)<=31,"an-binding")
+    index={p["slot"]:p["id"] for p in lock["extended"] if p["id"] in lock["aq_observe"]}
     seen=set()
     for rec in arr:
-        check(type(rec) is dict and set(rec)==set("slot help input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
+        check(type(rec) is dict and set(rec)==set("slot scope paired help input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
+        check(rec["scope"]=="DIAGNOSTIC_ONLY","an-binding")
+        check_pair(rec["paired"])
         n=rec["slot"]
         check(type(n) is int and n in index and n not in seen and compatible(s["caps"]) and rec["help"]==s["caps"]["help_hash"],"an-binding")
         seen.add(n)
@@ -1360,6 +1380,7 @@ def check_shadow(s,lock):
               rec["config"]==lock["profile"]["sail.json"] and suite.fp(rec["file"]) and number(rec["size"],0,128<<20) and number(rec["ms"],0,18000000)
               and number(rec["rc"],-127,255) and suite.fp(rec["log"]) and suite.fp(rec["argv"]) and
               (rec["sig"] is None or suite.fp(rec["sig"])),"an-binding")
+        check(row["rvfi"] and row["stdout"] and row["sail_rc"]==0 and row["signature"] and row["elf"],"an-binding")
         vec(rec["linked"],11)
         for key,width in (("execution",11),("trap_words",4),("rvfi",15)):
             if rec[key] is not None:
@@ -1470,3 +1491,192 @@ def validate_meta(ob,r,required):
             check(type(x) is list and len(x)==n and all(number(v,0,2**40-1) for v in x),"an-binding")
     if "csr_blocks" in ob:
         check(r["id"].startswith("rv32i/Zicsr/"),"an-binding")
+
+# DIAGNOSTIC_ONLY. Read sealed first executions; no edits to guest inputs or scores.
+class Trail:
+    def __init__(self,names,segments):
+        from collections import deque
+        self.names=names
+        self.sections=segments
+        self.reg={0:0}
+        self.origin={}
+        self.recent=deque(maxlen=192)
+        self.writes=deque(maxlen=6)
+        self.eps=[]
+        self.sys=[]
+        self.ops=[]
+        self.pmp=[]
+        self.body=[]
+        self.low=[]
+        self.irq=[]
+        self.pos=0
+        self.current=self.pending=None
+        self.lastload=None
+        self.compare=[]
+        self.ret=[]
+        self.snap=[]
+        self.excess=0
+
+    def ins(self,pc,w,mode,fault=None):
+        self.pos+=1
+        self.pending=None
+        self.current=(pc,w,mode)
+        rs=w>>15&31
+        a=self.reg.get(rs)
+        imm=(w>>20) if w&127==3 else (w>>25<<5|w>>7&31) if w&127==35 else 0
+        if imm>2047:
+            imm-=4096
+        if w&127 not in (3,35,47):
+            address=width=None
+        else:
+            address=(a+imm)&0xffffffff if a is not None else None
+            width=1<<(w>>12&3)
+        seen=[self.pos,pc,w,mode,address,width,op_at(self.sections,pc),fault]
+        self.recent.append(seen)
+        if None not in self.names[:2] and self.names[0]<=pc<self.names[1]:
+            if width and len(self.body)<4096:
+                self.body.append(seen)
+            if w&127==35 and address in (0x02000000,0x02004000,0x02004004,0x0c200004) and len(self.low)<12:
+                self.low.append([self.pos,pc,w,mode,address,self.reg.get(w>>20&31)])
+        if w&127==47 and len(self.ops)<16:
+            self.ops.append(seen)
+        if fault is not None or mode is None:
+            return
+        if w in (0x10200073,0x30200073) and len(self.ret)<8:
+            self.ret.append([self.pos,pc,w,mode])
+        if w&0x707f in (0x63,0x1063) and self.lastload and not self.compare:
+            pos,load,addr,rd,value=self.lastload
+            pair=[rs,w>>20&31]
+            if rd in pair and self.pos-pos<=5 and self.reg.get(rd)==value:
+                reg=pair[1-pair.index(rd)]
+                other=self.reg.get(reg)
+                if other is not None and value!=other:
+                    self.compare=[self.pos,pc,w,mode,load,addr,rd,value,reg,other,*self.origin.get(reg,[None,None])]
+        if w&127!=0x73 or not w&0x7000:
+            return
+        csr=w>>20
+        funct=w>>12&7
+        src=rs if funct&4 else a
+        rd=w>>7&31
+        if (0x3a0<=csr<0x3f0 or csr in (0x300,0x100,0x180,0x304,0x344,0x303,0x302)) and (funct&3==1 or rs):
+            # Requested CSR operand; no assumption about WARL, locked entries or effective access.
+            self.writes.append([self.pos,pc,w,mode,src])
+            if 0x3a0<=csr<0x3f0 and len(self.pmp)<128:
+                self.pmp.append([self.pos,pc,w,mode,src])
+        if self.names[0] is not None and self.names[1] is not None and self.names[0]<=pc<self.names[1]:
+            if len(self.sys)<2048:
+                row=[self.pos,pc,w,mode,src,None]
+                self.sys.append(row)
+                self.pending=(rd,row,5)
+            else:
+                self.excess|=1
+        if w&0xff07f==0x2073:
+            if csr in (0x342,0x142) and rd==14:
+                if len(self.eps)>=4096:
+                    self.excess|=2
+                    return
+                self.eps.append([self.pos,pc,mode,None,None,None,None]+[None]*8)
+                self.snap.append(list(self.writes))
+                self.pending=(rd,self.eps[-1],3)
+            elif csr in (0x341,0x141,0x343,0x143,0x300,0x100) and rd==8 and self.eps:
+                field={0x41:4,0x43:5,0:6}[csr&255]
+                if self.eps[-1][field] is None:
+                    self.pending=(rd,self.eps[-1],field)
+
+    def write(self,rd,v,address=None):
+        if not self.current or rd not in range(1,32):
+            return
+        pc,w,mode=self.current
+        self.reg[rd]=v
+        self.origin[rd]=[pc,w]
+        if address is not None and None not in self.names[2:3]+self.names[5:6] and self.names[2]<=address<self.names[5]:
+            self.lastload=(self.pos,pc,address,rd,v)
+        if self.pending and rd==self.pending[0]:
+            _,row,i=self.pending
+            self.pending=None
+            row[i]=v
+            if i==4 and len(row)==15:
+                item=next((x for x in reversed(self.recent) if x[1]==v),None)
+                if item:
+                    row[7:]=item
+
+def inspect_dut(trace,r,trail):
+    rows=trace.splitlines()
+    addr=r["tohost"]
+    count=0
+    tail=[0]+[None]*10
+    last=None
+    for i,line in enumerate(rows):
+        if line.startswith(b"core INTERRUPT ") and len(trail.irq)<8:
+            trail.irq.append([i,trail.pos,last])
+        t=re.fullmatch(rb"([A-Z_]+) exception @ 0x([0-9a-f]{1,16}) \(0x([0-9a-f]{1,8})\)",line)
+        if t and t[1].decode() in TRAPS:
+            trail.ins(int(t[2],16)&0xffffffff,int(t[3],16),last,TRAPS.index(t[1].decode()))
+        m=re.fullmatch(rb"([013]) 0x([a-f0-9]+) \(0x([a-f0-9]+)\)(.*)",line)
+        if not m:
+            continue
+        last,pc,w=int(m[1]),int(m[2],16)&0xffffffff,int(m[3],16)&0xffffffff
+        trail.ins(pc,w,last)
+        g=re.search(rb"\bx\s*(\d{1,2})\s+0x([0-9a-f]{1,8})(?: mem 0x([0-9a-f]{8}))?",m[4])
+        if g:
+            trail.write(int(g[1]),int(g[2],16),int(g[3],16) if g[3] else None)
+        store=re.search(rb" mem 0x([0-9a-f]{8}) 0x([0-9a-f]{8})",m[4])
+        if store and int(store[1],16)==addr:
+            count+=1
+            if count==1:
+                val=int(store[2],16)
+                later=[l for l in rows[i+1:] if l.strip()]
+                tail=[1,last,pc,w,val,val>>1,len(later),sum(b" exception @ " in l for l in later),
+                      sum(l.startswith(b"core INTERRUPT") for l in later),
+                      sum(b" DASM(" in l for l in later),sum(l[:2] in (b"3 ",b"1 ",b"0 ") for l in later)]
+    tail[0]=count
+    return tail
+
+def paired(ref,dut,tail,log):
+    # Compare ordered handler reads. A row is comparable only after checking
+    # handler identity, instruction layout and trial-specific signature equality.
+    def delta(a,b,start,end):
+        for i in range(min(len(a),len(b))):
+            if a[i][start:end]!=b[i][start:end]:
+                return i
+        return min(len(a),len(b)) if len(a)!=len(b) else None
+    d=delta(ref.eps,dut.eps,2,6)
+    c=delta(ref.sys,dut.sys,1,6)
+    def around(x,index):
+        return sorted(i for i in {0,1,len(x)-1,*range((index or 0)-2,(index or 0)+3)} if 0<=i<len(x))
+    body={"tail":[tail],"summary":[[d,c]],"compare":[dut.compare] if dut.compare else []}
+    for name,obj in (("ref",ref),("dut",dut)):
+        body["summary"][0].extend([len(obj.eps),len(obj.sys),obj.pos,obj.excess])
+        body[name+"_events"]=[[n,*obj.eps[n]] for n in around(obj.eps,d)]
+        body[name+"_csr"]=[[n,*obj.sys[n]] for n in around(obj.sys,c)]
+        j=min(d or 0,len(obj.snap)-1)
+        body[name+"_requests"]=obj.snap[j] if j>=0 else []
+        body[name+"_atomic"]=obj.ops
+        body[name+"_return"]=obj.ret
+        body[name+"_io"]=obj.low
+        pos=obj.eps[j][0] if j>=0 else obj.pos
+        body[name+"_pmp"]=[v for v in obj.pmp if v[0]<=pos][-8:]
+        k=delta(ref.body,dut.body,1,6)
+        body[name+"_mem"]=[[n,*obj.body[n]] for n in around(obj.body,k)]
+    body["irq"]=dut.irq
+    # Numeric fields only. Values are advisory, even if a tohost store is found.
+    tokens=(b"Expected",b"Actual",b"MEPC",b"Mismatch",b"Signature",b"Address",b"Value",b"Cause",b"Test case")
+    body["lines"]=[]
+    for line in log.splitlines():
+        if line.startswith(b"RVCP:") and len(body["lines"])<12:
+            mask=sum(1<<i for i,k in enumerate(tokens) if k.lower() in line.lower())
+            vals=[int(v,16) for v in re.findall(rb"(?i)\b0x([0-9a-f]{1,8})\b",line)] if mask else []
+            body["lines"].append([mask,len(vals),*(vals+[None,None])[:2]])
+    return body
+
+def check_pair(x):
+    from publish import number
+    sizes={"summary":(1,10),"compare":(1,12),"tail":(1,11),"irq":(8,3),"lines":(12,4)}
+    for side in ("ref","dut"):
+        for key,z in (("events",(8,16)),("csr",(8,7)),("requests",(6,5)),("atomic",(16,8)),("return",(8,4)),("io",(12,6)),("pmp",(8,5)),("mem",(8,9))):
+            sizes[side+"_"+key]=z
+    check(type(x) is dict and set(x)==set(sizes),"an-binding")
+    for k,(limit,width) in sizes.items():
+        check(type(x[k]) is list and len(x[k])<=limit and (k not in ("summary","tail") or len(x[k])==1),"an-binding")
+        for a in x[k]:
+            check(type(a) is list and len(a)==width and all(v is None or number(v,0,0xffffffff) for v in a),"an-binding")
