@@ -436,6 +436,8 @@ def single(job):
             exec_ms=r["exec_ms"] if r["exec_ms"] is not None else sum(c.get("ms",0) for c in sub.calls if c["step"]=="cook-0")
             r.update(elf_ms=elf_ms,exec_ms=exec_ms,check_ms=max(0,r["ms"]-elf_ms-exec_ms))
         r["binding"]=suite.bind(r)
+    if extended and r["cause"]!="none" and r["stdout"]:
+        sub.obs["aq"]=audit_one(sub,r)
     bystep={c["step"]:c.get("ms",0) for c in sub.calls}
     return r,fatal,sub.obs,[sum(t for k,t in bystep.items() if not k.startswith("cook-")),bystep.get("cook-0",0)]
 
@@ -447,9 +449,12 @@ def batch(ctx,data,template,model,phase):
     rows=ctx.record["rv32i"]=[]
     ctx.step="i-check"
     with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
-        for r,fatal,obs,times in pool.imap(single,subset(ctx.lock,extra),chunksize=1):
-            phase["extra"].append(r)
-            phase["observations"].append(obs)
+        for i,(r,fatal,obs,times) in enumerate(pool.imap(single,base[1:]+subset(ctx.lock,extra),chunksize=1)):
+            if i<38:
+                rows.append(r)
+            else:
+                phase["extra"].append(r)
+                phase["observations"].append(obs)
             phase["cpu_wall_ms"].append(times)
             check(not fatal,"an-abort")
     _context=None
@@ -457,7 +462,7 @@ def batch(ctx,data,template,model,phase):
 
 def reconcile(ctx,phase,model):
     rows=ctx.record["cases"]+ctx.record["rv32i"]+phase["extra"]
-    check([r["id"] for r in rows]==ctx.lock["ap_ids"] and len({r["key"] for r in rows})==23,"an-inventory")
+    check([r["id"] for r in rows]==ctx.lock["aq_ids"] and len({r["key"] for r in rows})==321,"an-inventory")
     root=ctx.repo/"build"/TARGET
     expected={r["key"] for r in rows}
     dirs=(root/"compile",root/"simulation"/MODE)
@@ -470,7 +475,7 @@ def reconcile(ctx,phase,model):
             check(digest(read(copy_path))==r["elf"]==r["imported"],"i-drift")
     check(digest(read(model,768<<20))==ctx.record["model"]["sha256"],"i-drift")
     if all(r.get("state")=="VERIFIED" for r in rows[2:]):
-        check(len({r["elf"] for r in rows})==23 and
+        check(len({r["elf"] for r in rows})==321 and
               all({p.name for p in folder.iterdir()}==expected for folder in dirs),"an-inventory")
     if phase["kind"]=="cold":
         save=ctx.temp/"sealed-cold"
@@ -497,7 +502,7 @@ def verify_cache(job,data,model):
     check(set(job.tools)==set(job.actual) and {k:digest(v) for k,v in data.items()}==pins["members"],"an-cache")
     check(digest(read(model,768<<20))==job.record["model"]["sha256"],"an-cache")
     return fingerprint(dict(sha=job.sha,tree=job.tree,lock=job.record["lock"],site=job.record["runner_image"],
-               tools=job.tools,inputs=job.inputs,plan=pins["ap_plan"],modules=job.record["git_tree"],
+               tools=job.tools,inputs=job.inputs,plan=pins["aq_plan"],modules=job.record["git_tree"],
                model=job.record["model"]["sha256"],workers=WORKERS))
 
 
@@ -544,7 +549,7 @@ def run(job,data,template):
             batch(ctx,source,template,model,phase)
         finally:
             times["batch"]=now()-before
-            if ctx.record.get("rv32i")==[]:
+            if len(ctx.record.get("rv32i",[]))==38:
                 ctx.failure_code="an-partial"
                 partial=project(ctx,"INCOMPLETE","rejected")
                 partial["rv32i"]=ctx.record["rv32i"]
@@ -553,11 +558,11 @@ def run(job,data,template):
         before=now()
         reconcile(ctx,phase,model)
         phase["caps"]=sail_caps(job)
-        ap_watch(ctx,phase,job.calls[-1])
+        # AQ: uninstrumented full primary. Shadow observations are never grades.
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
-        good=ctx.record["rv32i"]==[] and len(ctx.record["cases"])==2
+        good=len(ctx.record["rv32i"])==38 and all(r["state"]=="VERIFIED" for r in ctx.record["rv32i"]) and len(ctx.record["cases"])==2
         if good:
             ctx.stage="complete"
         else:
@@ -565,7 +570,7 @@ def run(job,data,template):
         report=project(ctx,"MATCH" if good else "INCOMPLETE","none" if good else "rejected")
         report["rv32i"]=ctx.record["rv32i"]
         phase["base"]=report
-        ok=ok and good and phase["generated"]==2 and phase["generator_rc"]==0 and all(
+        ok=ok and good and phase["generated"]==39 and phase["generator_rc"]==0 and all(
              r["state"]=="VERIFIED" for r in phase["extra"])
         times["reconcile"]=now()-before
         times["wall"]=now()-started
@@ -576,9 +581,9 @@ def run(job,data,template):
 def validate(d,lock,sha,tree,run,ok):
     from publish import REASONS as allowed, validate_all, fingerprint, number
     check(type(d) is dict and "samples" in d and "plan" in d and "workers" in d and
-          d["plan"]==lock["ap_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
+          d["plan"]==lock["aq_plan"] and type(d["workers"]) is int and d["workers"]==WORKERS,"an-binding")
     top={k:v for k,v in d.items() if k not in ("samples","plan","workers")}
-    pair_receipt(top,lock,sha,tree,run,ok)
+    validate_all(top,lock,sha,tree,run,ok)
     samples=d["samples"]
     check(type(samples) is list and len(samples)<=1 and (not ok or len(samples)==1),"an-inventory")
     base,extra=plan(lock)
@@ -586,19 +591,19 @@ def validate(d,lock,sha,tree,run,ok):
     for pos,s in enumerate(samples):
         check(type(s) is dict and set(s)=={"kind","fresh","shadow","caps","cache","hit","generated","generator_rc","generator_log",
               "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
-              s["hit"] is False and s["fresh"] is True and number(s["generated"],0,2),"an-binding")
+              s["hit"] is False and s["fresh"] is True and number(s["generated"],0,39),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
               (s["generator_rc"] is None and not ok or number(s["generator_rc"],-127,255)) and
               (s["generator_log"] is None and not ok or suite.fp(s["generator_log"])),"an-binding")
         check(type(s["times"]) is dict and set(s["times"])==set(TIMES) and
               all(number(ms,0,18000000) for ms in s["times"].values()),"an-budget")
-        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=21 and all(
+        check(type(s["cpu_wall_ms"]) is list and len(s["cpu_wall_ms"])<=319 and all(
               type(v) is list and len(v)==2 and all(number(t,0,18000000) for t in v) for v in s["cpu_wall_ms"]),"an-budget")
         if s["caps"] is not None:
             validate_caps(s["caps"])
         else:
             check(not ok,"an-binding")
-        check_shadow(s,lock)
+        check(s["shadow"]==[],"an-binding")
         observed=s["observed"]
         wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
@@ -617,14 +622,14 @@ def validate(d,lock,sha,tree,run,ok):
             elfs=set()
         else:
             good=inner["status"]=="MATCH"
-            pair_receipt(inner,lock,sha,tree,run,good)
+            validate_all(inner,lock,sha,tree,run,good)
             model=inner["hashes"]["model"]
             check(suite.fp(model) and model==d["hashes"]["model"] and inner["bound"]==d["bound"]
                   and inner["native"]==d["native"] and inner["host_checks"]==d["host_checks"]
                   and inner["tools"]==d["tools"] and all(inner["hashes"][k]==d["hashes"][k] for k in
                   ("lock","workflow","git_trees","licenses","site","environment","supply","build_report","build_cmd"))
-                  and len(inner["cases"])==2 and inner["rv32i"]==[]
-                  and len(s["cpu_wall_ms"])==len(x) and (len(x)==21 or not ok and not good)
+                  and len(inner["cases"])==2 and len(inner["rv32i"])==38
+                  and len(s["cpu_wall_ms"])==38+len(x) and (len(x)==281 or not ok and not good)
                   and (not ok or good),"an-inventory")
             elfs={r["elf"] for r in inner["cases"]+inner["rv32i"] if r.get("elf")}
             check(s["hit"] is bool(pos) and suite.fp(s["cache"]) and (not pos or s["cache"]==previous),"an-cache-hit")
@@ -632,7 +637,11 @@ def validate(d,lock,sha,tree,run,ok):
                   (not pos or not any(s["times"][k] for k in TIMES[:4])),"an-budget")
             previous=s["cache"]
         for p,r,context in zip(extra,x,obs):
-            validate_obs(context,r)
+            check(type(context) is dict,"an-binding")
+            if "aq" in context:
+                v=context["aq"]
+                check(type(v) is list and len(v)==17 and all(i is None or number(i,0,2**32-1) for i in v),"an-binding")
+            validate_obs({k:v for k,v in context.items() if k!="aq"},r)
             if "post" in context:
                 z=context["post"]
                 alias=decode_option(lock,p["id"],p["source"],p["march"],"ilp32",TARGET,MODE,z["binary"])
@@ -647,23 +656,17 @@ def validate(d,lock,sha,tree,run,ok):
             else:
                 check(not ok,"an-partial")
         if ok:
-            check(s["generator_rc"]==0 and s["generated"]==2 and len(elfs)==23 and
+            check(s["generator_rc"]==0 and s["generated"]==39 and len(elfs)==321 and
                   (pos or inner==top),"an-inventory")
 
 
 # AO: bounded context only. No observation below can override AN's verdict.
 def subset(lock,extra):
-    ids=lock["ap_ids"]
-    rows=[p for p in extra if p["id"] in ids]
-    check(len(ids)==len(set(ids))==23 and ids==[ID,NEG]+[p["id"] for p in rows]
-          and sum(p["generated"] for p in rows)==2 and suite.fp(lock["ap_plan"]),"an-inventory")
-    return rows
-
-
-def pair_receipt(obj,lock,sha,tree,run,good):
-    from publish import validate as validate_pair
-    check(obj.get("rv32i")==[],"an-inventory")
-    validate_pair({k:v for k,v in obj.items() if k!="rv32i"},lock,sha,tree,run,good)
+    ids=lock["aq_ids"]
+    base=suite.check_plan(lock)
+    check(len(ids)==len(set(ids))==321 and ids==[ID,NEG]+[p["id"] for p in base[1:]+extra]
+          and sum(p["generated"] for p in extra)==39 and suite.fp(lock["aq_plan"]),"an-inventory")
+    return extra
 
 
 def image(raw,meta):
@@ -837,7 +840,7 @@ def decode_option(lock,case,src,march,abi,target,mode,binary):
     check(target==TARGET==lock["target"]=="fpga_linux_cv32a6" and mode==MODE
           and mode=="sim_rtl_verilator_testharness" and abi=="ilp32"
           and len(rules)==13 and fingerprint(rules)==MAPPING_HASH
-          and binary==BINARY and case in lock["ap_ids"],"exec-identity")
+          and binary==BINARY and case in lock["aq_ids"],"exec-identity")
     if case not in {p["id"] for p in rules}:
         return None
     check(march in ("rv32i_zicsr_zifencei_zaamo","rv32i_zicsr_zifencei_zalrsc")
@@ -1359,3 +1362,37 @@ def check_shadow(s,lock):
             check(type(u[key]) is list and len(u[key])<=limit,"an-binding")
             for val in u[key]:
                 vec(val,width)
+
+
+def audit_one(ctx,r):
+    # Fixed fields only. Missing UART diagnostics never substitute for the primary verdict.
+    root=ctx.repo/"build"/TARGET/"simulation"/MODE/r["key"]
+    raw=evidence_file(root/"testharness.log",16<<20)
+    check(digest(raw)==r["stdout"],"run-drift")
+    names=(b"XCAUSE",b"XEPC",b"XTVAL",b"Vector+Mode",b"XIP",b"XINTID")
+    v=[sum(1<<i for i,n in enumerate(names) if b"Mismatching field: "+n in raw)]
+    for title in (b"Expected value:",b"Actual value:",b"Current MEPC:",b"Expected:",b"Actual:"):
+        values=re.findall(rb"RVCP: "+title+rb"[ \t]*(?:0x)?([0-9a-fA-F]{1,8})\b",raw)
+        v.append(int(values[0],16) if len(values)==1 else None)
+    v.extend([raw.count(b"RVCP: Mismatching field:"),raw.count(b"RVCP-SUMMARY")])
+    v.extend([None]*9)
+    if r.get("rvfi"):
+        trace=evidence_file(root/"trace_rvfi_hart_00.dasm",64<<20)
+        check(digest(trace)==r["rvfi"],"run-drift")
+        last=None
+        for line in trace.splitlines():
+            if b" exception @ " in line and v[8] is None:
+                v[8]=last
+            z=re.fullmatch(rb"([013]) 0x([a-f0-9]+) \(0x([a-f0-9]+)\)(.*)",line)
+            if z:
+                last=int(z[1])
+                ins=int(z[3],16)
+                if v[9] is None and v[8] is not None and ins&0xfffff07f in (0x34202073,0x14202073):
+                    g=re.search(rb"\bx\s*(\d{1,2})\s+0x([0-9a-f]{1,16})",z[4])
+                    if g and int(g[1])==(ins>>7)&31:
+                        v[9:12]=[ins>>20,int(g[2],16)&0xffffffff,int(z[2],16)&0xffffffff]
+                if ins&0x7f==0x73 and (ins>>12)&7 in (1,5):
+                    v[12 if (ins>>12)&7==1 else 13]=(v[12 if (ins>>12)&7==1 else 13] or 0)+1
+                if b" mem 0x%08x "%r["tohost"] in z[4]:
+                    v[14:17]=[last,int(z[2],16)&0xffffffff,ins&0xffffffff]
+    return v
