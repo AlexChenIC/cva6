@@ -24,6 +24,7 @@ from publish import project, reason
 
 
 ANCESTORS=(
+    ("58e4b47b67dbc584a496f4b274160ef881f154d8","36d3957d0afa8f6c3d407241f343331e11bbde3f"),
     ("00ccf5034f0112228e1f277c6358be5f1b86f1ba","cf73acb5068a09827a8b7cd6f0fd15d3cfb4ade3"),
     ("b4849900269773671c9239a0d5496603ab56c8c3","8407866cc27e7380bd94efaddaad9c2516f58e66"),
     ("da8e34d9f20c5cad90c98b32636fd908392c75e6","0d794b252abd67d9c73903b3faf012da360511f2"),
@@ -162,7 +163,7 @@ class Job:
               and sys.platform=="linux" and platform.machine()=="x86_64"
               and sys.version_info[:2]==(3,12) and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"
               and platform.freedesktop_os_release()["ID"]=="ubuntu","platform")
-        check(digest(read(CODE/"lock.json"))=="8428ca68bf4f3a028d0eb4f5aac31dc35ef810c79d3d315e94498d003ffa4298"
+        check(digest(read(CODE/"lock.json"))=="fb30272d0afb07388d3698e7dba6321fd4c06e55a1e59b857f35291ff992dda0"
               and digest(read(CODE/"matrix.py"))==t["matrix_source"]
               and digest(read(CODE/"suite.py"))==t["suite_source"]
               and digest(read(CODE/"engineering.py"))==t["engineering_source"]

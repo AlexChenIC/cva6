@@ -553,7 +553,7 @@ def run(job,data,template):
         before=now()
         reconcile(ctx,phase,model)
         phase["caps"]=sail_caps(job)
-        ap_watch(ctx,phase)
+        ap_watch(ctx,phase,job.calls[-1])
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
@@ -1189,13 +1189,20 @@ def project_trace(log,names,segments):
                 hot=[[*k,v] for k,v in rcs.most_common(5)],shape=[[a,b] for a,b in fmt.most_common(16)])
 
 OBS_ARGS=["--trace-instr","--trace-gpr","--trace-csr","--trace-exception","--trace-mem"]
-HELP_HASH="77e5449ed2e3d66472f073afd1ab436c2dd80fcdb699953594d8b5165b9e5e38"
+FLAG_HASH="9871bb1dafce8713b4ea84a86750213af84adc83abfc4a27b6fafbd524868648"
+SAIL_VERSION="82526503d51e2bc1964b180753ad02a7465227ae94c41752649d369faa203eab"
 
 
-def ap_watch(ctx,phase):
+def compatible(caps):
+    return caps["rc"]==0 and digest(json.dumps(caps["flags"],separators=(",",":")).encode())==FLAG_HASH
+
+
+def ap_watch(ctx,phase,raw_help):
     # Independent shadow, not a second primary attempt; no DUT, no build, no replacement.
     from checks import signature
-    if phase["caps"]["help_hash"]!=HELP_HASH or ctx.tools["sail"]["file"]!=SAIL_EXECUTABLE:
+    if not (compatible(phase["caps"]) and raw_help["step"]=="sail" and raw_help["rc"]==0
+            and raw_help["log"]==phase["caps"]["help_hash"]
+            and ctx.tools["sail"]==dict(file=SAIL_EXECUTABLE,version=SAIL_VERSION)):
         return
     cases={p["id"]:p for p in plan(ctx.lock)[1]}
     for r in phase["extra"]:
@@ -1249,7 +1256,7 @@ def ap_watch(ctx,phase):
         rec=sub.calls[0]
         raw=read(detail,128<<20,empty=True) if detail.exists() else b""
         view=raw.decode("utf-8","replace")+"\n"+log
-        phase["shadow"].append(dict(slot=m,input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
+        phase["shadow"].append(dict(slot=m,help=raw_help["log"],input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
             config=ctx.lock["profile"]["sail.json"],binary=SAIL_EXECUTABLE,ms=rec["ms"],rc=rc,
             sig=digest(read(new,empty=True)) if new.exists() else None,
             linked=names,execution=alt,trap_words=sig,rvfi=uart,events=project_trace(view,names,mem)))
@@ -1267,9 +1274,9 @@ def check_shadow(s,lock):
     index={p["slot"]:p["id"] for p in lock["extended"] if p["id"] in lock["ap_observe"]}
     seen=set()
     for rec in arr:
-        check(type(rec) is dict and set(rec)==set("slot input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
+        check(type(rec) is dict and set(rec)==set("slot help input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
         n=rec["slot"]
-        check(type(n) is int and n in index and n not in seen and s["caps"]["help_hash"]==HELP_HASH,"an-binding")
+        check(type(n) is int and n in index and n not in seen and compatible(s["caps"]) and rec["help"]==s["caps"]["help_hash"],"an-binding")
         seen.add(n)
         row,=[r for r in s["extra"] if r["id"]==index[n]]
         check(rec["input"]==row["intermediate"] and suite.fp(rec["input"]) and rec["binary"]==SAIL_EXECUTABLE and
