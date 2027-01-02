@@ -1,5 +1,75 @@
 [
   {
+    "id": 53241788722,
+    "source": "github-actions",
+    "simulator": "verilator-testharness",
+    "run_number": 390,
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/53241788722",
+    "head_branch": "jchen/pr3480-legacy-ci-e7-20261009",
+    "base_branches": [],
+    "head_sha": "e7c272c9",
+    "head_sha_full": "e7c272c93dc0db08d030f1ebe7412af8d78dae6b",
+    "event": "workflow_dispatch",
+    "created_at": "2027-01-02T03:25:13Z",
+    "updated_at": "2027-01-02T03:31:03Z",
+    "run_started_at": "2027-01-02T03:25:13Z",
+    "duration_seconds": 350,
+    "total_jobs": 3,
+    "passed_jobs": 3,
+    "failed_jobs": 0,
+    "skipped_jobs": 0,
+    "jobs": [
+      {
+        "arch": "rv32",
+        "config": "cv32a60x_axi",
+        "testcase": "base-rv32-p",
+        "name": "RV32 Tier2 cv32a60x_axi / base-rv32-p",
+        "conclusion": "success",
+        "started_at": "2027-01-02T03:26:42Z",
+        "completed_at": "2027-01-02T03:30:37Z",
+        "duration_seconds": 235,
+        "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/53241788722/job/164879024738"
+      },
+      {
+        "arch": "rv32",
+        "config": "cv32a65x_axi",
+        "testcase": "base-pmp",
+        "name": "RV32 Tier2 cv32a65x_axi / base-pmp",
+        "conclusion": "success",
+        "started_at": "2027-01-02T03:26:42Z",
+        "completed_at": "2027-01-02T03:31:03Z",
+        "duration_seconds": 261,
+        "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/53241788722/job/164879024754"
+      },
+      {
+        "arch": "rv32",
+        "config": "cv32a65x_axi",
+        "testcase": "base-rv32-p",
+        "name": "RV32 Tier2 cv32a65x_axi / base-rv32-p",
+        "conclusion": "success",
+        "started_at": "2027-01-02T03:26:41Z",
+        "completed_at": "2027-01-02T03:30:12Z",
+        "duration_seconds": 211,
+        "html_url": "https://github.com/AlexChenIC/cva6/actions/runs/53241788722/job/164879024772"
+      }
+    ],
+    "environment": {
+      "available": true,
+      "source": "ci-results artifact",
+      "artifact_name": "tier2-rv32-cv32a60x_axi-base-rv32-p",
+      "toolchain": "github_actions_gcc",
+      "gcc_version": "13.2.0",
+      "spike_version": "1.1.1-dev 69c5379",
+      "verilator_version": "Verilator 5.008 2023-03-04 rev v5.008 (mod)",
+      "simulator": "veri-testharness,spike",
+      "compiler_march": "rv32imc_zicsr_zba_zbb_zbs_zbc",
+      "source_revision": "e7c272c93dc0db08d030f1ebe7412af8d78dae6b",
+      "collected_at": "2027-01-02T06:45:12.964214+00:00"
+    }
+  },
+  {
     "id": 53084143233,
     "source": "github-actions",
     "simulator": "verilator-testharness",
