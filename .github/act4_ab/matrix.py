@@ -529,7 +529,7 @@ def run(job,data,template):
         times=dict.fromkeys(TIMES,0)
         if kind=="cold":
             times.update(job.pre)
-        phase=dict(kind=kind,fresh=job.fresh,shadow=[],ar=None,caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
+        phase=dict(kind=kind,fresh=job.fresh,shadow=[],ar=None,tap=None,caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
                    times=times,observations=[],extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
@@ -586,7 +586,7 @@ def run(job,data,template):
         times["wall"]=now()-started
         # A separate Sail observation on the same input cannot change any primary row.
         ap_watch(ctx,phase,help_record)
-        ar_run(ctx,phase)
+        ar_tap(ctx,phase,model)
         job.verify(final=True)
         times["wall"]=now()-started
     job.step="i-check"
@@ -604,7 +604,7 @@ def validate(d,lock,sha,tree,run,ok):
     base,extra=plan(lock)
     previous=None
     for pos,s in enumerate(samples):
-        check(type(s) is dict and set(s)=={"kind","fresh","shadow","ar","caps","cache","hit","generated","generator_rc","generator_log",
+        check(type(s) is dict and set(s)=={"kind","fresh","shadow","ar","tap","caps","cache","hit","generated","generator_rc","generator_log",
               "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
               s["hit"] is False and s["fresh"] is True and number(s["generated"],0,39),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
@@ -620,6 +620,7 @@ def validate(d,lock,sha,tree,run,ok):
             check(not ok,"an-binding")
         check_shadow(s,lock)
         ar_check(s,lock)
+        ar_validate(s,lock)
         observed=s["observed"]
         wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
@@ -1959,3 +1960,362 @@ def ar_check(phase,lock):
                 need(type(z[key]) is list and len(z[key])<=limit)
                 for a in z[key]:
                     vec(a,width)
+
+# Read-only observation. Bind separate instruments only in a second elaboration.
+# Nothing from this path is consulted by Cook, the scorer or the original model.
+def ar_channels():
+    a="csr_regfile"
+    b="load_store_unit"
+    c="pmp_data_if"
+    bus="cva6"
+    priv="priv_lvl_o ld_st_priv_lvl_o mprv mstatus_q.mpp en_translation_o en_ld_st_translation_o"
+    pending="mip_q mie_q mideleg_q mstatus_q.mie mstatus_q.sie mstatus_q.tw ipi_i time_irq_i irq_i wfi_q"
+    pmp=" ".join("pmpcfg_i[%d] pmpaddr_i[%d]"%(j,j) for j in range(8))
+    return [
+        (a,"ex_i.valid","pc_i ex_i.cause ex_i.tval "+priv+" "+pending+" satp_q"),
+        (a,"(pc_i>=32'h80000340 && pc_i<=32'h8000034c) || (pc_i>=32'h80002584 && pc_i<=32'h80002590) || pc_i==32'h80002b64 || pc_i==32'h80002200 || pc_i==32'h80000d28",
+         "pc_i commit_ack_i ex_i.valid ex_i.cause csr_addr_i csr_we csr_read csr_wdata_i csr_wdata csr_rdata_o satp_q satp_d mstatus_q.mpp mstatus_d.mpp "+priv.split(" mstatus_q")[0]+" "+pending),
+        (a,"1'b1","pc_i "+pending+" priv_lvl_o mstatus_q.mpp"),
+        (b,"lsu_ctrl.valid && (lsu_ctrl.vaddr==0 || lsu_ctrl.vaddr==32'h90409002 || lsu_ctrl.vaddr==32'h80008001 || misaligned_exception.valid)",
+         "lsu_ctrl.vaddr lsu_ctrl.operation lsu_ctrl_is_lr translation_req mmu_is_store priv_lvl_i ld_st_priv_lvl_i en_ld_st_translation_i misaligned_exception.valid misaligned_exception.cause pmp_translation_valid"),
+        (c,"lsu_valid_i && (lsu_vaddr_i==0 || lsu_vaddr_i==32'h90409002 || lsu_vaddr_i==32'h80008001 || lsu_exception_o.valid)",
+         "lsu_vaddr_i lsu_paddr_i lsu_is_store_i priv_lvl_i ld_st_priv_lvl_i data_allow_o lsu_exception_i.valid lsu_exception_i.cause lsu_exception_o.valid lsu_exception_o.cause i_pmp_data.gen_pmp.match "+pmp),
+        (c,"icache_areq_i.fetch_valid && (@@icache_areq_i.fetch_paddr@@ || @@icache_fetch_vaddr_i@@ || icache_areq_o.fetch_exception.valid)",
+         "icache_fetch_vaddr_i icache_areq_i.fetch_paddr priv_lvl_i pmp_if_allow match_any_execute_region icache_areq_i.fetch_exception.valid icache_areq_i.fetch_exception.cause icache_areq_o.fetch_exception.valid icache_areq_o.fetch_exception.cause i_pmp_if.gen_pmp.match "+pmp),
+        ("frontend","(arsp_i.fetch_valid && (@@arsp_i.fetch_paddr@@ || arsp_i.fetch_exception.valid)) || (fetch_valid_q && @@fetch_vaddr_q@@) || (rvalid && @@vaddr_rvalid@@)",
+         "areq_o.fetch_req areq_o.fetch_vaddr vaddr_q arsp_i.fetch_valid arsp_i.fetch_paddr ex_s1 data_req data_rvalid kill_s2 rvalid vaddr_rvalid ex_rvalid fetch_valid_q fetch_vaddr_q fetch_ex_valid_q flush_i"),
+        (bus,"noc_req_o.aw_valid && noc_resp_i.aw_ready && noc_req_o.aw.addr<4096",
+         "noc_req_o.aw.addr noc_req_o.aw.id noc_req_o.aw.size noc_req_o.aw.len noc_req_o.w_valid noc_resp_i.w_ready"),
+        (bus,"noc_resp_i.b_valid && noc_req_o.b_ready","noc_resp_i.b.id noc_resp_i.b.resp"),
+        (bus,"noc_req_o.ar_valid && noc_resp_i.ar_ready && noc_req_o.ar.addr<4096",
+         "noc_req_o.ar.addr noc_req_o.ar.id noc_req_o.ar.size noc_req_o.ar.len"),
+        (bus,"noc_resp_i.r_valid && noc_req_o.r_ready && noc_resp_i.r.resp!=0","noc_resp_i.r.id noc_resp_i.r.resp"),
+    ]
+
+
+def ar_source():
+    text=[]
+    def match(m):
+        v=m[1]
+        return "("+" || ".join("(%s>='h%x && %s<'h%x)"%(v,n,v,n+64)
+                               for n in (0x80009000,0x80009400,0x80005000)) + ")"
+    for j,(target,enable,ports) in enumerate(ar_channels()):
+        enable=re.sub(r"@@([a-z0-9._]+)@@",match,enable)
+        fields=ports.split()
+        names=["v%d"%i for i in range(len(fields))]
+        pins=", ".join(".%s(64'($unsigned(%s)))"%(k,v) for k,v in zip(names,fields))
+        vec="{"+",".join(names[1:])+"}"
+        gate="seen!="+vec if j==2 else "1'b1"
+        text.append(f"""
+module ar_sampler{j}(input logic ck, rn, qualified, input logic [63:0] {','.join(names)});
+  integer fd;
+  integer unsigned t = 0;
+  integer unsigned n = 0;
+  logic [{64*(len(names)-1)-1}:0] seen = '0;
+  initial fd=$fopen("channel{j}.hex","w");
+  always @(posedge ck) begin
+    t <= t+1;
+    seen <= {vec};
+    if (rn && qualified && ({gate}) && n<4096) begin
+      n <= n+1;
+      $fdisplay(fd,"%0h{' %0h'*len(names)}",t,{','.join(names)});
+      $fflush(fd);
+    end
+  end
+  final begin
+    $fclose(fd);
+  end
+endmodule
+bind {target} ar_sampler{j} i_observe_ar{j}(.ck(clk_i),.rn(rst_ni),.qualified({enable}),{pins});
+""")
+    return "".join(text).encode()
+
+
+def ar_select(j,rows,slot):
+    if j in (7,8,9,10) and slot not in (232,233):
+        return []
+    if j in (5,6) and slot<227 or j in (3,4) and slot>=145 and slot not in (232,233):
+        return []
+    if j==2 and slot not in (145,146):
+        return []
+    if j==1:
+        return [r for r in rows if r[1] in {
+            158:(0x80002584,0x80002588,0x8000258c,0x80002590),
+            159:(0x80002b64,),184:(0x80000340,0x80000344,0x80000348,0x8000034c),
+            145:(0x80002200,),146:(0x80000d28,)}.get(slot,())][:36]
+    if j in (5,6):
+        base=0x80009400 if slot==256 else 0x80005000 if slot in (277,278) else 0x80009000
+        win=[i for i,r in enumerate(rows) if any(base<=r[k]<base+64 for k in
+             ((1,2) if j==5 else (3,5,11,14))) and (r[9] if j==5 else r[6] or r[15])]
+        if win:
+            x=win[0]
+            return rows[max(0,x-10):x+54]
+        return rows[:12]
+    if j==0 and slot not in (145,146):
+        addr={131:0x80000530,132:0x30000658,133:0x004006ac,134:0x800003d0,135:0x30000438,
+              136:0x004004ac,139:0x8000018c,159:0x80002b64,233:0}
+        which=[i for i,r in enumerate(rows) if r[1]==addr.get(slot,-1) or
+               (slot>=227 and r[2]==1 and 0x80005000<=r[1]<0x8000a000)]
+        x=which[0] if which else 0
+        return rows[max(0,x-4):x+10]
+    if j in (3,4):
+        which=[i for i,r in enumerate(rows) if r[1] in ((0,) if slot>=227 else (0x90409002,0x80008001))]
+        x=which[0] if which else 0
+        return rows[max(0,x-4):x+10]
+    return rows[:(256 if j==2 else 72)]
+
+
+def ar_parse(blob,width):
+    check(not blob or blob.endswith(b"\n"),"an-binding")
+    rows=[]
+    for line in blob.splitlines():
+        toks=line.split(b" ")
+        check(len(toks)==width and all(re.fullmatch(rb"[a-fA-F0-9]{1,16}",t) for t in toks),"an-binding")
+        row=[int(t,16) for t in toks]
+        check(not rows or row[0]>rows[-1][0],"an-binding")
+        rows.append(row)
+    check(len(rows)<=4096,"an-binding")
+    return rows
+
+
+def ar_codes(log):
+    return sum(1<<j for j,k in enumerate(("%Error","PINNOTFOUND","PINMISSING","IMPLICIT",
+        "Can't find definition","Can't find variable","Unsupported","syntax error","undefined reference",
+        "No such file","assertion","Killed","permission denied","make: ***","error:","%Warning")) if k.lower() in log.lower())
+
+
+def ar_call(ctx,cmd,limit,cwd):
+    code,log=ctx.call("build-axi",cmd,limit,cwd=cwd,expected=None)
+    rec=ctx.calls[-1]
+    return [rec["argv"],rec["log"],code,rec["ms"],ar_codes(log)]
+
+
+def ar_tap(ctx,phase,primary):
+    import shlex
+    pins=ctx.lock
+    source=ar_source()
+    check(digest(source)==pins["ar_probe"],"an-binding")
+    meta=ctx.record["model"]
+    sub=copy.copy(ctx)
+    sub.calls=[]
+    sub.temp=ctx.temp/"passive"
+    sub.temp.mkdir(mode=0o700)
+    isolated=dict(ctx.env,TMPDIR=str(sub.temp))
+    sub.env=dict(isolated,CVA6_REPO_DIR=str(ctx.repo),TARGET_CFG=TARGET,
+                 HPDCACHE_DIR=str(ctx.repo/"core/cache_subsystem/hpdcache"),
+                 SPIKE_INSTALL_DIR=str(ctx.repo/"tools/spike"),SPIKE_TANDEM="")
+    sub.record={}
+    root=sub.temp/"obj"
+    observed=root/primary.name
+    sv=sub.temp/"ar_probe.sv"
+    vbin=Path(ctx.env["VERILATOR_ROOT"])/"bin"/"verilator_bin"
+    check(not root.exists(),"an-binding")
+    build_add.write_once(sv,source)
+    script=primary.parent/"compilation.command"
+    def identity():
+        check(digest(read(primary,768<<20))==meta["sha256"] and read(sv)==source
+              and digest(read(script))==meta["compile_command"] and
+              digest(read(vbin,512<<20))==ctx.inputs["verilator_bin"] and
+              digest(read(ctx.actual["verilator"][1]))==ctx.tools["verilator"]["file"],"an-binding")
+    identity()
+    cmd=shlex.split(read(script).decode())
+    check(Path(cmd[0]).resolve(strict=True)==ctx.actual["verilator"][1] and cmd[1:5]==["--build","-j","3","--no-timing"]
+          and cmd.count("--exe")==cmd.count("--Mdir")==cmd.count("--top-module")==1
+          and cmd[cmd.index("--top-module")+1]=="ariane_testharness"
+          and cmd[cmd.index("--Mdir")+1]==str(primary.parent)
+          and all(x not in cmd for x in ("--no-assert","--noassert","--trace","--trace-fst")),"an-binding")
+    cmd[cmd.index("--Mdir")+1]=str(root)
+    cmd.insert(cmd.index("--exe"),str(sv))
+    result=dict(scope="DIAGNOSTIC_ONLY",source=digest(source),origin=meta["sha256"],
+                command=meta["compile_command"],model=None,build=None,rows=[],stage=1,final=False,info=ar_info(ctx))
+    phase["tap"]=result
+    result["build"]=ar_call(sub,cmd,900,ctx.repo)
+    identity()
+    if result["build"][2]!=0:
+        return
+    sub.env=isolated
+    result["stage"]=2
+    measured=digest(read(observed,768<<20))
+    check(measured!=meta["sha256"],"an-binding")
+    result["model"]=measured
+    records={p["id"]:p for p in phase["extra"]}
+    keys={p["id"]:p for p in plan(pins)[1]}
+    for k in pins["aq_observe"]:
+        r=records[k]
+        slot=keys[k]["slot"]
+        if r["driver_rc"] not in (0,1) or not r["rvfi"]:
+            continue
+        result["stage"]=3
+        folder=sub.temp/("case-%03d"%slot)
+        folder.mkdir(mode=0o700)
+        name=r["key"]+".elf"
+        original=ctx.temp/"sealed-cold"/"0"/r["key"]/name
+        oldrv=ctx.temp/"sealed-cold"/"1"/r["key"]/"trace_rvfi_hart_00.dasm"
+        data=read(original)
+        check(digest(data)==r["elf"]==r["imported"] and r["model"]==meta["sha256"]
+              and r["source"]==keys[k]["source"] and digest(read(oldrv,64<<20))==r["rvfi"],"an-binding")
+        elf=folder/name
+        build_add.write_once(elf,data)
+        check(digest(read(observed,768<<20))==measured,"an-binding")
+        args=[observed,"--seed","1","+debug_disable=1",elf,"+tb_performance_mode",
+              "+UVM_VERBOSITY=UVM_NONE","+elf_file="+str(elf),"+core_name=cv32a6",
+              "+signature=signature_output","+UVM_TESTNAME=uvmt_cva6_firmware_test_c",
+              "+report_file=testharness.log.yaml","+tohost_addr=%x"%r["tohost"]]
+        result["stage"]=4
+        call=ar_call(sub,args,530,folder)
+        check(read(original)==read(elf)==data and digest(read(observed,768<<20))==measured
+              and digest(read(oldrv,64<<20))==r["rvfi"],"an-binding")
+        result["stage"]=5
+        local=folder/"trace_rvfi_hart_00.dasm"
+        fingerprint=digest(read(local,64<<20)) if local.is_file() else None
+        same=fingerprint==r["rvfi"] and call[2]==r["driver_rc"]
+        row=dict(slot=slot,elf=digest(data),base=r["rvfi"],rvfi=fingerprint,call=call,same=same,channels=[])
+        shadow=next(a for a in phase["shadow"] if a["slot"]==slot)
+        prior_trace=read(ctx.temp/("shadow-%03d"%slot)/"sail.trace",128<<20)
+        check(digest(prior_trace)==shadow["file"] and shadow["input"]==r["intermediate"]
+              and shadow["rc"]==0 and shadow["sig"]==r["signature"],"an-binding")
+        row["reference"]=ar_history(prior_trace,slot)
+        if same:
+            aw=[]
+            for j,(_,_,fields) in enumerate(ar_channels()):
+                raw=read(folder/("channel%d.hex"%j),16<<20,empty=True)
+                seq=ar_parse(raw,1+len(fields.split()))
+                if j==7:
+                    aw=[r[0] for r in seq if r[1]==0]
+                view=ar_select(j,seq,slot)
+                if j==8 and slot in (232,233) and aw:
+                    view=[r for r in seq if any(0<=r[0]-x<=256 for x in aw[:24])][:72]
+                row["channels"].append([digest(raw),len(seq),view])
+        result["rows"].append(row)
+    result["stage"]=6
+    identity()
+    check(digest(read(observed,768<<20))==measured,"an-binding")
+    result["final"]=len(result["rows"])==len(pins["aq_observe"])
+
+
+def ar_validate(phase,pins):
+    from publish import number
+    def need(z):
+        check(z,"an-binding")
+    def command(a):
+        need(type(a) is list and len(a)==5 and suite.fp(a[0]) and suite.fp(a[1]) and
+             number(a[2],-127,255) and number(a[3],0,18000000) and number(a[4],0,65535))
+    v=phase["tap"]
+    if v is None:
+        return
+    need(type(v) is dict and set(v)==set("scope source origin command model build rows stage final info".split())
+         and v["scope"]=="DIAGNOSTIC_ONLY" and v["source"]==pins["ar_probe"]==digest(ar_source())
+         and suite.fp(v["origin"]) and suite.fp(v["command"])
+         and v["origin"]==phase["base"]["hashes"]["model"] and v["command"]==phase["base"]["hashes"]["build_cmd"]
+         and type(v["rows"]) is list and number(v["stage"],1,6) and type(v["final"]) is bool)
+    info=v["info"]
+    need(type(info) is list and len(info)==5 and type(info[3]) is list and len(info[3])==15
+         and all(x is None or number(x) for x in info[3]) and type(info[4]) is list and len(info[4])==7
+         and all(t is None or type(t) is list and len(t)==3 and all(number(x,0,99999) for x in t) for t in info[4]))
+    for rec in info[:3]:
+        command(rec)
+    if v["build"] is not None:
+        command(v["build"])
+    if v["model"] is None:
+        need(not v["rows"] and not v["final"] and v["stage"]<=2)
+        return
+    need(suite.fp(v["model"]) and v["model"]!=v["origin"] and v["build"][2]==0 and v["stage"]>=2)
+    byid={r["id"]:r for r in phase["extra"]}
+    keys={r["id"]:r for r in plan(pins)[1]}
+    wanted=[k for k in pins["aq_observe"] if byid[k]["driver_rc"] in (0,1) and byid[k]["rvfi"]]
+    need(len(v["rows"])<=len(wanted) and (not v["final"] or
+         len(v["rows"])==len(wanted)==len(pins["aq_observe"]) and v["stage"]==6))
+    for k,r in zip(wanted,v["rows"]):
+        src=byid[k]
+        need(type(r) is dict and set(r)==set("slot elf base rvfi call same channels reference".split())
+             and type(r["slot"]) is int and r["slot"]==keys[k]["slot"]
+             and r["elf"]==src["elf"]==src["imported"] and r["base"]==src["rvfi"]
+             and src["model"]==v["origin"] and src["source"]==keys[k]["source"]
+             and type(r["channels"]) is list and (r["rvfi"] is None or suite.fp(r["rvfi"])))
+        command(r["call"])
+        ref=r["reference"]
+        sh=next(q for q in phase["shadow"] if q["slot"]==r["slot"])
+        need(type(ref) is list and len(ref)==4 and ref[0]==sh["file"] and sh["rc"]==0
+             and sh["sig"]==src["signature"] and sh["input"]==src["intermediate"]
+             and number(ref[1]) and number(ref[2]) and type(ref[3]) is list and len(ref[3])<=12)
+        for z in ref[3]:
+            need(type(z) is list and len(z)==37 and all(i is None or number(i) for i in z)
+                 and all(number(i) for i in z[:5]) and z[4] in (0,1,3)
+                 and all((z[i] is None and z[i+1] is None) or (number(z[i],1,z[0]-1)
+                     and number(z[i+1])) for i in range(5,37,2)))
+        need(r["same"] is (r["rvfi"]==r["base"] and r["call"][2]==src["driver_rc"])
+             and len(r["channels"])==(len(ar_channels()) if r["same"] else 0))
+        for j,c in enumerate(r["channels"]):
+            need(type(c) is list and len(c)==3 and suite.fp(c[0]) and number(c[1],0,4096)
+                 and type(c[2]) is list and len(c[2])<=min(c[1],256 if j==2 else 72))
+            prev=-1
+            for z in c[2]:
+                need(type(z) is list and len(z)==1+len(ar_channels()[j][2].split()) and
+                     all(number(i,0,2**64-1) for i in z) and prev<z[0]<=0xffffffff)
+                prev=z[0]
+
+def ar_history(raw,slot):
+    import io
+    # Last explicit CSR write BEFORE each selected instruction; no inferred reset values.
+    instant=re.compile(r"(?i)\b(?:0x)?(?:00000000)?([0-9a-f]{8})\b\s*[: ]?\s*[\[(]?(?:0x)?(?:00000000)?([0-9a-f]{4,8})\b")
+    mode=re.compile(r"(?i)(?:[\[(]|\s)([MSU])(?:[\]) :]|$)")
+    csr=re.compile(r"CSR \S+ \(0x([a-fA-F0-9]{3})\) <- 0x([a-fA-F0-9]{1,16})")
+    names=[0x300,0x100,0x180,0x344,0x304,0x303,0x3a0,0x3a1,*range(0x3b0,0x3b8)]
+    last={}
+    pos=hits=0
+    rows=[]
+    for n,line in enumerate(io.StringIO(raw.decode("utf-8","replace")),1):
+        if len(line)>1024:
+            continue
+        j=csr.fullmatch(line.strip())
+        if j:
+            hits+=1
+            key=int(j[1],16)
+            if key in names:
+                last[key]=[n,int(j[2],16)&0xffffffff]
+            continue
+        m=instant.search(line)
+        if not m:
+            continue
+        p=mode.search(line[:m.start()])
+        if not p:
+            continue
+        pc,w=int(m[1],16),int(m[2],16)
+        pos+=1
+        if len(rows)>=12:
+            continue
+        if ((slot<=139 and w&127==47) or (slot==233 and pc==0x80000360) or
+            (slot>=227 and (0x80009000<=pc<0x80009010 or 0x80009418<=pc<0x80009428 or 0x80005010<=pc<0x80005020))
+            or pc in {145:(0x80002200,),146:(0x80000d28,),184:(0x80000340,0x80000344),
+                       158:(0x80002588,0x8000258c),159:(0x80002b64,)}.get(slot,())):
+            rows.append([n,pos,pc,w,{"M":3,"S":1,"U":0}[p[1].upper()],
+                         *[i for c in names for i in last.get(c,[None,None])]])
+    return [digest(raw),pos,hits,rows]
+
+def ar_jsonc(text):
+    # Remove comments outside quoted strings. Require a single complete JSON object.
+    tokens=re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/',re.S)
+    stripped=tokens.sub(lambda m:" " if m[0].startswith("/") else m[0],text)
+    direct=ar_inspect(text)
+    plain=ar_inspect(stripped)
+    return [int(stripped!=text),direct[0],*plain]
+
+
+def ar_info(ctx):
+    sub=copy.copy(ctx)
+    sub.calls=[]
+    sub.temp=ctx.temp/"metadata"
+    sub.temp.mkdir(mode=0o700)
+    sub.env=dict(ctx.env,TMPDIR=str(sub.temp))
+    check(ctx.sail.resolve(strict=True)==ctx.actual["sail"][1] and
+          digest(read(ctx.actual["sail"][1],512<<20))==SAIL_EXECUTABLE,"tool-drift")
+    stamp,data=ar_cli(sub,["--rv32","--print-default-config"])
+    note,cli=ar_cli(sub,["--build-info"])
+    validity,_=ar_cli(sub,["--rv32","--validate-config"])
+    mask=[]
+    for field in ("Sail RISC-V release","Sail","C++ compiler","CLI11","ELFIO","JSONCONS","ASIO"):
+        line=next((x for x in cli.splitlines() if x.startswith(field+":")),None)
+        ver=re.search(r"(?<!\d)(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?(?!\d)",line or "")
+        mask.append([int(v or 0) for v in ver.groups()] if ver else None)
+    check(digest(read(ctx.actual["sail"][1],512<<20))==SAIL_EXECUTABLE,"tool-drift")
+    return [stamp,note,validity,ar_jsonc(data),mask]

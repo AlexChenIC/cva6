@@ -34,14 +34,14 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/jchen/ci/stage3-p02-act4-fpga32-smoke ]] || exit 1
           [[ "$WORKFLOW_REF" == "AlexChenIC/cva6/.github/workflows/cambridge-act4-fpga32.yml@$GITHUB_REF" ]] || exit 1
           [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" && "$WORKFLOW_SHA" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$CREATED" == false && "$BEFORE" == 72ca087afab1429bffc8e6dfbbefdfe7848dd8fd ]] || exit 1
+          [[ "$CREATED" == false && "$BEFORE" == d66c3333dec4321a68807655421f54b3eae476f9 ]] || exit 1
           [[ "$PUBLIC_FORK" == true && "$FORCED" == false && "$DELETED" == false ]] || exit 1
           [[ "$HOST_KIND" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]] || exit 1
       - name: Checkout the exact pushed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 29
+          fetch-depth: 30
           fetch-tags: false
           persist-credentials: false
           submodules: false
@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA 72ca087afab1429bffc8e6dfbbefdfe7848dd8fd" ]] || exit 1
-          [[ "$(git rev-parse 'HEAD^1^{tree}')" == 8f2928667a57e4077fc4a730afdae7f98e3692c7 ]] || exit 1
+          [[ "$(git rev-list --parents -1 HEAD)" == "$GITHUB_SHA d66c3333dec4321a68807655421f54b3eae476f9" ]] || exit 1
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == fc2e575429cd50bdf97e20017e70b956313a4343 ]] || exit 1
           private_dir="$(mktemp -d "$RUNNER_TEMP/ab04.XXXXXXXX")"
           clean_home="$private_dir/home"
           mkdir -m 700 "$clean_home"
