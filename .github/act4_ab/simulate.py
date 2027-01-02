@@ -106,7 +106,11 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     stack=bool(ext and ctx.can_stack and case in ctx.lock["ap_boundary"])
     opts=["-k"] if stack else []
     calls="trace=execve,execveat,exit_group"+(",tgkill" if ext else "")
-    cmd=[ctx.strace,"-f",*opts,"-s","4096","-e",calls,"-o",pf,ctx.python,
+    separate=ext and case not in ctx.lock["ap_boundary"]
+    if separate:
+        pf.mkdir(mode=0o700)
+    mode_args=["-ff","-ttt"] if separate else ["-f"]
+    cmd=[ctx.strace,*mode_args,*opts,"-s","4096","-e",calls,"-o",pf/"events" if separate else pf,ctx.python,
          "-SB","cook.py","verilator-testharness-run","-t",TARGET,"-n",test,"--quiet"]
     if spec is not None:
         rec["phase"]="cook"
@@ -130,7 +134,7 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
     rec.update(report=rhash,run_manifest=rmd,observed_cook_status=rep["status"] if rep.get("status")
                in ("fail","pass") else "UNKNOWN")
     output=matrix.evidence_file if ext else read
-    ps=output(pf,16<<20)
+    ps=matrix.collect_pids(pf,ctx.obs) if separate else output(pf,16<<20)
     rec.update(process=digest(ps))
     data=output(path/"testharness.log",16<<20)
     rec.update(stdout=digest(data))
@@ -160,6 +164,8 @@ def one(ctx, model, item, idx, meta, pcs, word, spec=None):
                 raise Reject(matrix.process_cause(ps.decode(),rc)) from err
             raise
         rec.update(driver_rc=actual["driver_rc"],core=actual["core"])
+    if ext and case.startswith("priv/SvZicbo/"):
+        ctx.obs["long_bytes"]=[(path/"trace_rvfi_hart_00.dasm").lstat().st_size]
     trace=output(path/"trace_rvfi_hart_00.dasm",64<<20)
     rec.update(rvfi=digest(trace))
     if ext:

@@ -167,11 +167,19 @@ def locations(ctx,dest,meta,spec):
                                  "--stop-address="+hex(end),dest],35)
     words={}
     data=read(dest)
+    csr=spec["id"].startswith("rv32i/Zicsr/")
+    if csr:
+        ctx.obs["csr_blocks"]=[start,end,0,0,0,0]
     for m in re.finditer(r"^\s*([0-9a-f]+):\s+([0-9a-f]{4}(?:[0-9a-f]{4})?)\s+([.\w]+)",dis,re.M):
         pc=int(m[1],16)
         word=int(m[2],16)
         if not start<=pc<end or m[3].startswith("."):
             continue
+        if csr and len(m[2])==8:
+            stats=ctx.obs["csr_blocks"]
+            stats[2]+=1
+            if word&127==0x73 and (word>>12)&7 in (1,5):
+                stats[3 if (word>>12)&7==1 else 4]+=1
         if spec["op"]=="c.nop":
             # The ratified C.NOP encoding also prints as C.ADDI x0,0.
             if word!=0x0001 or len(m[2])!=4:
@@ -190,6 +198,8 @@ def locations(ctx,dest,meta,spec):
     # B0 may substitute LI under the selected U + Zicntr combination.
     # Run that original, but missing opcodes can never satisfy coverage.
     check(words or spec["id"] in DISABLED,"an-opcode")
+    if csr:
+        ctx.obs["csr_blocks"][5]=len(words)
     return words
 
 
@@ -641,7 +651,8 @@ def validate(d,lock,sha,tree,run,ok):
             if "aq" in context:
                 v=context["aq"]
                 check(type(v) is list and len(v)==17 and all(i is None or number(i,0,2**32-1) for i in v),"an-binding")
-            validate_obs({k:v for k,v in context.items() if k!="aq"},r)
+            validate_meta(context,r,p["id"] not in lock["ap_boundary"])
+            validate_obs({k:v for k,v in context.items() if k not in ("aq","pidset","csr_blocks","long_bytes")},r)
             if "post" in context:
                 z=context["post"]
                 alias=decode_option(lock,p["id"],p["source"],p["march"],"ilp32",TARGET,MODE,z["binary"])
@@ -1396,3 +1407,66 @@ def audit_one(ctx,r):
                 if b" mem 0x%08x "%r["tohost"] in z[4]:
                     v[14:17]=[last,int(z[2],16)&0xffffffff,ins&0xffffffff]
     return v
+
+
+def pid_records(shards):
+    # -ff streams are ordered by PID-local timestamp and sequence. No reconstruction
+    # of missing records. The overall bound also covers the timestamped originals.
+    limit=16<<20
+    check(0<len(shards)<=4096 and 0<sum(map(len,shards.values()))<=limit,"an-output-limit")
+    events=[]
+    for pid,block in shards.items():
+        check(re.fullmatch(rb"[1-9]\d{0,8}",pid) and block.endswith(b"\n"),"exec-identity")
+        prev=0
+        for seq,row in enumerate(block.splitlines()):
+            fields=re.fullmatch(rb"(\d{10})\.(\d{6}) +(.+)",row)
+            check(fields is not None,"exec-identity")
+            stamp=int(fields[1])*1000000+int(fields[2])
+            check(stamp>=prev,"exec-identity")
+            prev=stamp
+            events.append((stamp,pid,seq,fields[3]))
+    check(events,"exec-identity")
+    events.sort()
+    body=b"".join(pid+b" "+line+b"\n" for _,pid,_,line in events)
+    check(len(body)<=limit,"an-output-limit")
+    driver=[pid for _,pid,_,line in events if b"execve(" in line and b"Variane_testharness" in line]
+    if len(driver)==1:
+        exits=[t for t,pid,_,line in events if pid==driver[0] and line.startswith(b"+++ exited with ")]
+        post=[t for t,_,_,line in events if b"execve(" in line and b"spike-dasm" in line]
+        if post and exits:
+            check(max(exits)<min(post),"exec-identity")
+    return body
+
+
+def collect_pids(root,obs):
+    check(root.resolve(strict=True)==root and root.is_dir(),"unsafe-file")
+    shards={}
+    total=0
+    h=hashlib.sha256()
+    for path in sorted(root.iterdir()):
+        x=re.fullmatch(r"events\.([1-9]\d{0,8})",path.name)
+        check(x and len(shards)<4096,"exec-identity")
+        pid=x[1].encode()
+        raw=evidence_file(path,(16<<20)-total)
+        total+=len(raw)
+        shards[pid]=raw
+        h.update(pid+b":"+digest(raw).encode()+b"\n")
+    body=pid_records(shards)
+    obs["pidset"]=[len(shards),total,h.hexdigest(),digest(body)]
+    return body
+
+
+def validate_meta(ob,r,required):
+    from publish import number
+    if "pidset" in ob:
+        a=ob["pidset"]
+        check(type(a) is list and len(a)==4 and number(a[0],1,4096) and number(a[1],1,16<<20)
+              and suite.fp(a[2]) and suite.fp(a[3]) and a[3]==r["process"],"an-binding")
+    elif required and r["state"]=="VERIFIED":
+        raise Reject("an-binding")
+    for key,n in (("csr_blocks",6),("long_bytes",1)):
+        if key in ob:
+            x=ob[key]
+            check(type(x) is list and len(x)==n and all(number(v,0,2**40-1) for v in x),"an-binding")
+    if "csr_blocks" in ob:
+        check(r["id"].startswith("rv32i/Zicsr/"),"an-binding")
