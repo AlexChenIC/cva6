@@ -514,7 +514,7 @@ def run(job,data,template):
         times=dict.fromkeys(TIMES,0)
         if kind=="cold":
             times.update(job.pre)
-        phase=dict(kind=kind,fresh=job.fresh,caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
+        phase=dict(kind=kind,fresh=job.fresh,shadow=[],caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
                    times=times,observations=[],extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
@@ -553,6 +553,7 @@ def run(job,data,template):
         before=now()
         reconcile(ctx,phase,model)
         phase["caps"]=sail_caps(job)
+        ap_watch(ctx,phase)
         job.verify(final=True)
         ctx.calls.append(job.calls[-1])
         ctx.step=job.step
@@ -583,7 +584,7 @@ def validate(d,lock,sha,tree,run,ok):
     base,extra=plan(lock)
     previous=None
     for pos,s in enumerate(samples):
-        check(type(s) is dict and set(s)=={"kind","fresh","caps","cache","hit","generated","generator_rc","generator_log",
+        check(type(s) is dict and set(s)=={"kind","fresh","shadow","caps","cache","hit","generated","generator_rc","generator_log",
               "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
               s["hit"] is False and s["fresh"] is True and number(s["generated"],0,2),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
@@ -597,6 +598,7 @@ def validate(d,lock,sha,tree,run,ok):
             validate_caps(s["caps"])
         else:
             check(not ok,"an-binding")
+        check_shadow(s,lock)
         observed=s["observed"]
         wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
@@ -1005,3 +1007,285 @@ def syscalls(raw,obs):
     pieces[4]=int(cooked!=raw)
     pieces[5]=int("execveat(" in raw)
     return cooked
+
+
+# AP observation only. Executed after the primary batch. No value flows back to an ELF or a grade.
+SYMBOLS=("rvtest_code_begin","rvtest_code_end","begin_signature","trap_sigptr","sig_end_canary",
+         "end_signature","trap_sig_overflow","scratch")
+SAIL_EXECUTABLE="b83c230eb252d31648dd805be2fc5e1ab5951c57992d7df30818b0cd8a6c6f05"
+LR=0x100424af
+
+
+def regions(raw):
+    from io import BytesIO
+    from elftools.elf.elffile import ELFFile
+    e=ELFFile(BytesIO(raw))
+    sections=[]
+    for p in e.iter_segments():
+        if p["p_type"]=="PT_LOAD" and p["p_flags"]&1:
+            sections.append((p["p_vaddr"],p.data()))
+    sym=e.get_section_by_name(".symtab")
+    names=[]
+    for key in SYMBOLS:
+        hits=sym.get_symbol_by_name(key) or []
+        names.append(hits[0]["st_value"] if len(hits)==1 else None)
+    return names,sections
+
+
+def op_at(sections,pc):
+    if pc is not None:
+        for start,b in sections:
+            i=pc-start
+            if 0<=i<=len(b)-2:
+                return int.from_bytes(b[i:i+(4 if b[i]&3==3 else 2)],"little")
+    return None
+
+
+def lr_dut(log,trace,segments):
+    out=[]
+    for key in (b"Expected value:",b"Actual value:",b"Current MEPC:"):
+        values=re.findall(rb"RVCP: "+key+rb"[ \t]*(?:0x)?([0-9a-fA-F]{1,8})\b",log)
+        out.append(int(values[0],16) if len(values)==1 else None)
+    out.extend([log.count(b"RVCP: Mismatching field:"),log.count(b"Mismatching field: XCAUSE")])
+    v={}
+    mode=pc=last=me=None
+    n=0
+    trap=[None]*9
+    for line in trace.splitlines():
+        t=re.fullmatch(rb"([A-Z_]+) exception @ 0x([0-9a-f]{1,16}) \(0x([0-9a-f]{1,8})\)",line)
+        if t and t[1].decode() in TRAPS and trap[0] is None:
+            epc,ins=int(t[2],16),int(t[3],16)
+            trap=[TRAPS.index(t[1].decode()),epc,ins,op_at(segments,epc),mode,pc,n,v.get(8),v.get(9)]
+        z=re.fullmatch(rb"([013]) 0x([a-f0-9]+) \(0x([a-f0-9]+)\)(.*)",line)
+        if z:
+            mode,pc,last=int(z[1]),int(z[2],16),int(z[3],16)
+            n+=int(last==LR)
+            reg=re.search(rb"\bx\s*(\d{1,2})\s+0x([0-9a-f]{1,16})",z[4])
+            if reg:
+                val=int(reg[2],16)&0xffffffff
+                v[int(reg[1])]=val
+                if me is None and trap[0] is not None and last&0xfffff07f==0x34202073:
+                    me=val
+    return out+trap+[me]
+
+
+def keep(a,x,n=4):
+    a.append(x)
+    if len(a)>2*n:
+        del a[n]
+
+
+def project_trace(log,names,segments):
+    from collections import Counter,deque
+    # Match the simulator's architectural records, not disassembler words from diagnostic text.
+    instant=re.compile(r"(?i)\b(?:0x)?(?:00000000)?([89ab][0-9a-f]{7})\b\s*[: ]?\s*[\[(]?(?:0x)?(?:00000000)?([0-9a-f]{4,8})\b")
+    mode=re.compile(r"(?i)(?:[\[(]|\s)([MSU])(?:[\]) :]|$)")
+    update=re.compile(r"(?i)\bx\s*\[?\s*(\d{1,2})\]?\s*(?:<-|:=|=|:|write|->|<=|<--|<-)\s*(?:0x)?([0-9a-f]{1,16})\b")
+    csrw=re.compile(r"(?i)\b([ms])(cause|tval|epc)\b[^0-9\n]{1,16}0x([a-f0-9]{1,16})")
+    stats=[0]*13
+    regs={0:0}
+    recent=deque(maxlen=128)
+    control=[]
+    lr=[]
+    status=[]
+    fmt=Counter()
+    rcs=Counter()
+    pos=Counter()
+    stores=[]
+    ptrs=[]
+    sequence=[]
+    traps=[]
+    sig,end=names[3:5]
+    previous=None
+    cur=None
+    pending=None
+    import io
+    for line in io.StringIO(log):
+        stats[0]+=1
+        if len(line)>1024:
+            stats[1]+=1
+            continue
+        low=line.lower()
+        m=instant.search(line)
+        g=update.search(line)
+        j=csrw.search(line)
+        if '0x8' in low or 'cause' in low or 'x8' in low:
+            code=sum(1<<n for n,t in enumerate(('0x8','(0x','[m]','[s]','[u]','<-','->','write',
+                'csr','cause','tval','epc','x8','x[','pc','mem','trap','=','inst',':','0x000000008')) if t in low)
+            fmt[code]+=1
+        if j:
+            stats[2]+=1
+            keep(status,[stats[3],3 if j[1].lower()=='m' else 1,('cause','epc','tval').index(j[2].lower()),int(j[3],16)&0xffffffff],9)
+        if m:
+            pc,w=int(m[1],16),int(m[2],16)
+            mx=mode.search(line[:m.start()])
+            priv={"M":3,"S":1,"U":0}.get(mx[1].upper()) if mx else None
+            linked=op_at(segments,pc)
+            stats[3]+=1
+            stats[4]+=int(linked==w)
+            stats[5]+=int(priv is not None)
+            if previous in (0x30200073,0x10200073):
+                stats[6]+=1
+                keep(control,[stats[3],previous,pc,priv],5)
+                if cur is not None and cur[8] is None:
+                    cur[8:10]=[pc,priv]
+            previous=w
+            recent.append((pc,w,priv,regs.get(8),regs.get(9)))
+            if w==LR:
+                keep(lr,[stats[3],pc,w,linked,priv,regs.get(8),regs.get(9)])
+            if pc==names[6]:
+                stats[7]+=1
+            pending=None
+            if w&0x000ff07f==0x2073:
+                csr=w>>20
+                rd=w>>7&31
+                if csr in (0x342,0x142) and rd==14:
+                    cur=[stats[3],pc,priv,None,None,None,None,None,None,None,None,None,None,None,None]
+                    traps.append(cur)
+                    pending=(rd,3)
+                elif cur is not None and csr in (0x341,0x141,0x343,0x143,0x300,0x100) and rd==8:
+                    pending=(rd,{0x41:4,0x43:5,0:10}[csr&255])
+            if cur is not None and (w&0x1fff07f) in (0x946063,0x947063,0x84e063,0x84f063):
+                a,limit=regs.get(9),regs.get(8)
+                if limit==end and end is not None:
+                    cur[11:14]=[pc,regs.get(6),a]
+                    stats[8]+=1
+                    keep(ptrs,[stats[3],pc,w,regs.get(6),regs.get(7),limit,a])
+            if w&0x707f==0x2023 and sig is not None and end is not None:
+                addr=regs.get(w>>15&31)
+                off=(w>>25<<5)|(w>>7&31)
+                val=regs.get(w>>20&31)
+                if addr is not None:
+                    addr=(addr+off-(4096 if off>=2048 else 0))&0xffffffff
+                    if sig<=addr<end:
+                        stats[9]+=1
+                        keep(stores,[stats[3],pc,addr,val],6)
+                        pos[addr]+=1
+        if g:
+            stats[10]+=1
+            idx=int(g[1])
+            val=int(g[2],16)&0xffffffff
+            if 0<idx<32:
+                regs[idx]=val
+                if pending and idx==pending[0] and cur is not None:
+                    field=pending[1]
+                    pending=None
+                    if cur[field] is None:
+                        cur[field]=val
+                        if field==4:
+                            prior=next((x for x in reversed(recent) if x[0]==val),None)
+                            if prior:
+                                cur[6:8]=prior[1:3]
+                            cur[14]=op_at(segments,val)
+        stats[11]+=int("trap signature overflow" in low)
+        stats[12]+=int("x14" in low)
+    for t in traps:
+        if t[11] is not None:
+            keep(sequence,t,5)
+            rcs[tuple(t[3:8]+t[8:10])]+=1
+    return dict(count=stats,lr=lr,csr=status,returns=control,bounds=ptrs,sw=stores,
+                addresses=[len(pos),min(pos,default=None),max(pos,default=None)],
+                traps=[len(traps),sum(rcs.values()),len(rcs)],edge=sequence,
+                hot=[[*k,v] for k,v in rcs.most_common(5)],shape=[[a,b] for a,b in fmt.most_common(16)])
+
+OBS_ARGS=["--trace-instr","--trace-gpr","--trace-csr","--trace-exception","--trace-mem"]
+HELP_HASH="77e5449ed2e3d66472f073afd1ab436c2dd80fcdb699953594d8b5165b9e5e38"
+
+
+def ap_watch(ctx,phase):
+    # Independent shadow, not a second primary attempt; no DUT, no build, no replacement.
+    from checks import signature
+    if phase["caps"]["help_hash"]!=HELP_HASH or ctx.tools["sail"]["file"]!=SAIL_EXECUTABLE:
+        return
+    cases={p["id"]:p for p in plan(ctx.lock)[1]}
+    for r in phase["extra"]:
+        k=r["id"]
+        if k not in ctx.lock["ap_observe"] or r["sail_rc"] not in (0,1):
+            continue
+        p=cases[k]
+        m=p["slot"]
+        primary=ctx.temp/("x%03d"%m)
+        name=Path(k).stem
+        mid=primary/"act"/(name+".sig.elf")
+        profile=primary/"profile"/"sail.json"
+        original=primary/"act"/(name+".sig")
+        sub=copy.copy(ctx)
+        sub.temp=ctx.temp/("shadow-%03d"%m)
+        sub.temp.mkdir()
+        sub.calls=[]
+        sub.env=dict(ctx.env,TMPDIR=str(sub.temp))
+        new=sub.temp/(name+".sig")
+        def invariant():
+            check(digest(read(mid))==r["intermediate"] and digest(read(profile))==ctx.lock["profile"]["sail.json"]
+                  and ctx.sail.resolve(strict=True)==ctx.actual["sail"][1] and
+                  digest(read(ctx.actual["sail"][1],512<<20))==SAIL_EXECUTABLE and
+                  (digest(read(original)) if original.exists() else None)==r["signature"],"input-drift")
+        invariant()
+        names,mem=regions(read(mid))
+        alt=None
+        uart=None
+        sig=None
+        if r["signature"] and r["elf"]:
+            final=read(primary/"act"/(name+".elf"))
+            check(digest(final)==r["elf"],"input-drift")
+            alt,exec_mem=regions(final)
+            before=signature(read(original),False)[1]
+            if names[3] is not None and names[2] is not None:
+                i=names[3]-names[2]
+                if 0<=i<=len(before)-16:
+                    sig=list(struct.unpack_from("<4I",before,i))
+                    off=r["sigoff"]+i
+                    check(before[i:i+16]==final[off:off+16],"input-drift")
+            if k.startswith("priv/ExceptionsZalrsc/") and r["stdout"] and r["rvfi"]:
+                root=ctx.repo/"build"/TARGET/"simulation"/MODE/r["key"]
+                log=evidence_file(root/"testharness.log",16<<20)
+                trace=evidence_file(root/"trace_rvfi_hart_00.dasm",64<<20)
+                check(digest(log)==r["stdout"] and digest(trace)==r["rvfi"],"input-drift")
+                uart=lr_dut(log,trace,exec_mem)
+        detail=sub.temp/"sail.trace"
+        args=[ctx.sail,"--config",profile,"--test-signature="+str(new),"--signature-granularity","4",*OBS_ARGS,"--trace-output="+str(detail),mid]
+        rc,log=sub.call("sail",args,100,cwd=sub.temp,expected=None)
+        invariant()
+        rec=sub.calls[0]
+        raw=read(detail,128<<20,empty=True) if detail.exists() else b""
+        view=raw.decode("utf-8","replace")+"\n"+log
+        phase["shadow"].append(dict(slot=m,input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
+            config=ctx.lock["profile"]["sail.json"],binary=SAIL_EXECUTABLE,ms=rec["ms"],rc=rc,
+            sig=digest(read(new,empty=True)) if new.exists() else None,
+            linked=names,execution=alt,trap_words=sig,rvfi=uart,events=project_trace(view,names,mem)))
+
+
+def check_shadow(s,lock):
+    from publish import number
+    def vec(x,n):
+        check(type(x) is list and len(x)==n and all(v is None or number(v,0,0xffffffff) for v in x),"an-binding")
+    sizes={"count":13,"addresses":3,"traps":3}
+    shapes={"lr":(8,7),"csr":(18,4),"returns":(10,4),"bounds":(8,7),"sw":(12,4),
+            "edge":(10,15),"hot":(5,8),"shape":(16,2)}
+    arr=s["shadow"]
+    check(type(arr) is list and len(arr)<=7,"an-binding")
+    index={p["slot"]:p["id"] for p in lock["extended"] if p["id"] in lock["ap_observe"]}
+    seen=set()
+    for rec in arr:
+        check(type(rec) is dict and set(rec)==set("slot input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
+        n=rec["slot"]
+        check(type(n) is int and n in index and n not in seen and s["caps"]["help_hash"]==HELP_HASH,"an-binding")
+        seen.add(n)
+        row,=[r for r in s["extra"] if r["id"]==index[n]]
+        check(rec["input"]==row["intermediate"] and suite.fp(rec["input"]) and rec["binary"]==SAIL_EXECUTABLE and
+              rec["config"]==lock["profile"]["sail.json"] and suite.fp(rec["file"]) and number(rec["size"],0,128<<20) and number(rec["ms"],0,18000000)
+              and number(rec["rc"],-127,255) and suite.fp(rec["log"]) and suite.fp(rec["argv"]) and
+              (rec["sig"] is None or suite.fp(rec["sig"])),"an-binding")
+        vec(rec["linked"],8)
+        for key,width in (("execution",8),("trap_words",4),("rvfi",15)):
+            if rec[key] is not None:
+                vec(rec[key],width)
+                check(row["elf"] is not None and (key!="rvfi" or index[n].startswith("priv/ExceptionsZalrsc/")),"an-binding")
+        u=rec["events"]
+        check(type(u) is dict and set(u)==set(sizes)|set(shapes),"an-binding")
+        for key,width in sizes.items():
+            vec(u[key],width)
+        for key,(limit,width) in shapes.items():
+            check(type(u[key]) is list and len(u[key])<=limit,"an-binding")
+            for val in u[key]:
+                vec(val,width)
