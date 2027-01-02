@@ -1197,6 +1197,11 @@ def compatible(caps):
     return caps["rc"]==0 and digest(json.dumps(caps["flags"],separators=(",",":")).encode())==FLAG_HASH
 
 
+def observed_run(ctx,key):
+    check(re.fullmatch(r"an04-139-[a-f0-9]{12}",key) and key.endswith(ctx.sha[:12]),"an-binding")
+    return ctx.temp/"sealed-cold"/"1"/key
+
+
 def ap_watch(ctx,phase,raw_help):
     # Independent shadow, not a second primary attempt; no DUT, no build, no replacement.
     from checks import signature
@@ -1244,7 +1249,7 @@ def ap_watch(ctx,phase,raw_help):
                     off=r["sigoff"]+i
                     check(before[i:i+16]==final[off:off+16],"input-drift")
             if k.startswith("priv/ExceptionsZalrsc/") and r["stdout"] and r["rvfi"]:
-                root=ctx.repo/"build"/TARGET/"simulation"/MODE/r["key"]
+                root=observed_run(ctx,r["key"])
                 log=evidence_file(root/"testharness.log",16<<20)
                 trace=evidence_file(root/"trace_rvfi_hart_00.dasm",64<<20)
                 check(digest(log)==r["stdout"] and digest(trace)==r["rvfi"],"input-drift")
