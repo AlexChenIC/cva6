@@ -990,7 +990,7 @@
   },
   "ubuntu_release": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
   "ubuntu_index": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-  "workflow_sha256": "7fe8491483271666f78b86cdf5d5c27f600dcd0a2e90611b8cbf1b5f9d9f5088",
+  "workflow_sha256": "30bc4260c6b5a93a5b6f0501227e9f239760b20b3278ee43e2f199f938f17c6a",
   "cmake": {
     "packages": {
       "cmake": {
@@ -2426,7 +2426,7 @@
     }
   ],
   "al_plan": "d511f35defe6307aaedfbd22a2aeba67bec1ddfb49d9b692c31a08ce114a556e",
-  "matrix_source": "022dd0f1ccee9939a089291fce05ad50ce329533770c32298ae1998be29f97bd",
+  "matrix_source": "ff260b489b90e9b6edf13b2fb09eb660bedd64ea9da13d8236ca6664908385e3",
   "extended": [
     {
       "id": "rv32i/M/M-div-00.S",
@@ -4848,7 +4848,7 @@
     "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-01.S",
     "priv/pmp/pmp32/PMPU/pmpu_tor_legal_lxwr-02.S"
   ],
-  "aq_plan": "051293b5914e4ba0b6d5b08cb55f13fc06e657d60910c139de5c697233f05383",
+  "aq_plan": "d07297fb2fa90f8ee11021494411ad2da81777796bc56ffde47d3e8c4d985836",
   "aq_ids": [
     "rv32i/I/I-add-00.S",
     "diagnostic/rv32i/I/I-add-00.S",
@@ -5003,5 +5003,121 @@
     "priv/pmp/pmp32/PMPU/pmpu_napot_legal_lxwr-02.S",
     "priv/pmp/pmp32/PMPZca/pmpzca_legal_lwrx.S",
     "priv/pmp/pmp32/PMPZca/pmpzca_misaligned_napot.S"
+  ],
+  "ar_rules": [
+    {
+      "index": 0,
+      "field": "",
+      "value": null,
+      "was": null,
+      "slots": [
+        184,
+        159,
+        158
+      ],
+      "config": "baebd2265f2a914aaf896b3d25641b231a400d9e46820d70c4550db6995f22a7"
+    },
+    {
+      "index": 1,
+      "field": "memory.physaddr_bits",
+      "value": 33,
+      "was": 34,
+      "slots": [
+        184,
+        189
+      ],
+      "config": "44858488759dc9295ce6baa1bdfd56f16c6464a2d1eaf74206575f831157d87f"
+    },
+    {
+      "index": 2,
+      "field": "extensions.Zicntr.supported",
+      "value": false,
+      "was": true,
+      "slots": [
+        159,
+        157
+      ],
+      "config": "1196d82bcb826c29b3117d24c5889476c2e83ee170ca74afe49fe840282e1801"
+    },
+    {
+      "index": 3,
+      "field": "base.mtvec.direct.base_alignment",
+      "value": 3,
+      "was": 2,
+      "slots": [
+        158,
+        160
+      ],
+      "config": "8c48d7d589ad2eba479dc6bedf6b2236c424a139fe7d8d397fbdd03228b45c82"
+    },
+    {
+      "index": 4,
+      "field": "platform.wfi_available_to_user_mode",
+      "value": false,
+      "was": true,
+      "slots": [
+        146,
+        145
+      ],
+      "config": "7937d3678d531a0f6af16f667b6eb3b549f413ca0bd4481430b008a18f5051c6"
+    },
+    {
+      "index": 5,
+      "field": "memory.misaligned.exceptions.lrsc",
+      "value": "AlignmentException",
+      "was": "AccessFault",
+      "slots": [
+        139,
+        134,
+        135,
+        136,
+        127
+      ],
+      "config": "c60991de2d6da83a37cb81a6e09244ea98409de9202b2903f52cc6fa8ed9905a"
+    },
+    {
+      "index": 6,
+      "field": "memory.misaligned.exceptions.amo",
+      "value": {
+        "Some": "AlignmentException"
+      },
+      "was": {
+        "None": null
+      },
+      "slots": [
+        131,
+        132,
+        133,
+        128
+      ],
+      "config": "13862fd13f92468980c3888e42f5a86e47b50e6d1143a41232f56ecaf5b77c48"
+    },
+    {
+      "index": 7,
+      "field": "extensions.U.supported",
+      "value": false,
+      "was": true,
+      "slots": [],
+      "config": "c722b63a80756eb9346e403682286150d247ec8203d4f9e8fb62b6b50bed2559"
+    },
+    {
+      "index": 8,
+      "field": "extensions.Sv32.supported",
+      "value": false,
+      "was": true,
+      "slots": [],
+      "config": "7321e0900238e9fd1697928601adc73d45fc75b2334aa631b58672164cd89898"
+    },
+    {
+      "index": 9,
+      "field": "platform.instructions_per_tick",
+      "value": 3,
+      "was": 2,
+      "slots": [
+        145,
+        146
+      ],
+      "config": "81c9aac762cf57c4bc751c9b1ca341172f8e11e3cd0c72f84e058a73b80fd0b9"
+    }
   ]
 }

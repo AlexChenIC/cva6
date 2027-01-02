@@ -529,7 +529,7 @@ def run(job,data,template):
         times=dict.fromkeys(TIMES,0)
         if kind=="cold":
             times.update(job.pre)
-        phase=dict(kind=kind,fresh=job.fresh,shadow=[],caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
+        phase=dict(kind=kind,fresh=job.fresh,shadow=[],ar=None,caps=None,cache=None,hit=False,observed={},generated=0,generator_rc=None,generator_log=None,
                    times=times,observations=[],extra=[],cpu_wall_ms=[],base=None)
         job.samples.append(phase)
         before=now()
@@ -586,6 +586,7 @@ def run(job,data,template):
         times["wall"]=now()-started
         # A separate Sail observation on the same input cannot change any primary row.
         ap_watch(ctx,phase,help_record)
+        ar_run(ctx,phase)
         job.verify(final=True)
         times["wall"]=now()-started
     job.step="i-check"
@@ -603,7 +604,7 @@ def validate(d,lock,sha,tree,run,ok):
     base,extra=plan(lock)
     previous=None
     for pos,s in enumerate(samples):
-        check(type(s) is dict and set(s)=={"kind","fresh","shadow","caps","cache","hit","generated","generator_rc","generator_log",
+        check(type(s) is dict and set(s)=={"kind","fresh","shadow","ar","caps","cache","hit","generated","generator_rc","generator_log",
               "observed","times","observations","extra","cpu_wall_ms","base"} and s["kind"]==PHASES[pos] and
               s["hit"] is False and s["fresh"] is True and number(s["generated"],0,39),"an-binding")
         check((s["cache"] is None and not ok or suite.fp(s["cache"])) and
@@ -618,6 +619,7 @@ def validate(d,lock,sha,tree,run,ok):
         else:
             check(not ok,"an-binding")
         check_shadow(s,lock)
+        ar_check(s,lock)
         observed=s["observed"]
         wanted={p["id"]:p["source"] for p in subset(lock,plan(lock)[1]) if p["generated"]}
         check(type(observed) is dict and set(observed)<=set(wanted) and
@@ -1755,3 +1757,205 @@ def check_window(z):
         check(type(z[key]) is list and len(z[key])<=n,"an-binding")
         for a in z[key]:
             check(type(a) is list and len(a)==width and all(v is None or number(v,0,0xffffffff) for v in a),"an-binding")
+
+# Separate reference diagnostics, read-only with respect to the primary.
+def ar_config(raw,rule):
+    cfg=json.loads(raw)
+    if rule["field"]:
+        obj=cfg
+        names=rule["field"].split(".")
+        for part in names[:-1]:
+            obj=obj[part]
+        check(obj[names[-1]]==rule["was"],"input-drift")
+        obj[names[-1]]=rule["value"]
+    out=(json.dumps(cfg,sort_keys=True,separators=(",",":"))+"\n").encode()
+    check(digest(out)==rule["config"],"input-drift")
+    return out
+
+
+def ar_cli(ctx,args):
+    started=len(ctx.calls)
+    code,msg=ctx.call("sail",[ctx.sail,*args],100,cwd=ctx.temp,expected=None)
+    rec=ctx.calls[started]
+    low=msg.lower()
+    flags=sum(1<<j for j,k in enumerate(("unsupported","unknown","invalid","disabled",
+          "requires","error","fatal","rv32","zicntr","sv32","user mode","supervisor","schema",
+          "overflow","exception","access fault","ext_u","ext_s","trap signature")) if k in low)
+    return [rec["argv"],rec["log"],code,rec["ms"],flags],msg
+
+
+def ar_inspect(msg):
+    # Fixed scalar fields only; no simulator text leaves the private directory.
+    try:
+        obj=json.loads(msg)
+    except ValueError:
+        obj=None
+    vals=[]
+    for field in ("base.xlen","memory.physaddr_bits","base.mtvec.direct.base_alignment",
+                  "platform.instructions_per_tick","platform.wfi_available_to_user_mode",
+                  "extensions.Zicntr.supported","extensions.U.supported","extensions.Sv32.supported",
+                  "memory.pmp.grain","memory.pmp.usable_count","memory.misaligned.exceptions.lrsc",
+                  "memory.misaligned.exceptions.amo.Some"):
+        v=obj
+        for key in field.split("."):
+            v=v.get(key) if type(v) is dict else None
+        vals.append(int(v) if type(v) in (bool,int) and 0<=v<=0xffffffff else
+                    1 if v=="AccessFault" else 2 if v=="AlignmentException" else None)
+    return [int(type(obj) is dict),*vals]
+
+
+def ar_run(ctx,phase):
+    from build_add import write_once
+    from checks import signature
+    lock=ctx.lock
+    plan=lock["ar_rules"]
+    cfg_hash=lock["profile"]["sail.json"]
+    def tool():
+        check(ctx.sail.resolve(strict=True)==ctx.actual["sail"][1] and
+              digest(read(ctx.actual["sail"][1],512<<20))==SAIL_EXECUTABLE,"tool-drift")
+    tool()
+    check(compatible(phase["caps"]),"an-binding")
+    folders=ctx.temp/"ar-independent"
+    folders.mkdir()
+    def work(path):
+        sub=copy.copy(ctx)
+        sub.temp=folders/path
+        sub.temp.mkdir()
+        sub.calls=[]
+        sub.env=dict(ctx.env,TMPDIR=str(sub.temp))
+        return sub
+    rows={r["id"]:r for r in phase["extra"]}
+    shadows={z["slot"]:z for z in phase["shadow"]}
+    probe=work("capabilities")
+    orig=read(ctx.temp/"x184"/"profile"/"sail.json")
+    check(digest(orig)==cfg_hash,"input-drift")
+    original=probe.temp/"primary.json"
+    write_once(original,orig)
+    commands=[]
+    scalars=[ar_inspect(orig.decode())]
+    for args in (["--rv32","--print-default-config"],["--print-config-schema"],["--config",original,"--print-isa-string"]):
+        cli,msg=ar_cli(probe,args)
+        commands.append(cli)
+        if len(commands)==1:
+            scalars.append(ar_inspect(msg))
+        if len(commands)==2:
+            fields=("asid","asid_width","time_csr","time_csr_implemented","mpp","mpp_warl","physaddr_bits",
+                    "wfi_available_to_user_mode","zicntr","lrsc","amo","sv32","instructions_per_tick","base_alignment")
+            present=sum(1<<i for i,k in enumerate(fields) if '"'+k+'"' in msg.lower())
+    result=dict(scope="DIAGNOSTIC_ONLY",binary=SAIL_EXECUTABLE,primary=cfg_hash,calls=commands,
+                config=scalars,schema_mask=present,variants=[])
+    for rule in plan:
+        idx=rule["index"]
+        tmp=work("variant-%02d"%idx)
+        f=tmp.temp/"variant.json"
+        variant=ar_config(orig,rule)
+        write_once(f,variant)
+        validate,_=ar_cli(tmp,["--config",f,"--print-isa-string"])
+        rec=dict(index=idx,config=digest(variant),check=validate,rows=[])
+        result["variants"].append(rec)
+        check(read(f)==variant,"input-drift")
+        if validate[2]!=0:
+            continue
+        for slot in rule["slots"]:
+            if slot not in shadows:
+                continue
+            spec=lock["extended"][slot]
+            r=rows[spec["id"]]
+            sh=shadows[slot]
+            check(r["signature"]==sh["sig"] and sh["rc"]==r["sail_rc"]==0 and
+                  sh["input"]==r["intermediate"] and sh["config"]==cfg_hash and
+                  r["source"]==spec["source"],"an-binding")
+            child=work("b-%02d-%03d"%(idx,slot))
+            cfg=child.temp/"sail.json"
+            write_once(cfg,variant)
+            root=ctx.temp/("x%03d"%slot)
+            name=Path(spec["id"]).stem
+            mid=root/"act"/(name+".sig.elf")
+            baseline=root/"act"/(name+".sig")
+            def invariant():
+                check(digest(read(mid))==r["intermediate"] and digest(read(baseline))==r["signature"]
+                      and read(root/"profile"/"sail.json")==orig and read(cfg)==variant,"input-drift")
+            tool()
+            invariant()
+            dst=child.temp/(name+".sig")
+            trace=child.temp/"trace"
+            args=["--config",cfg,"--test-signature="+str(dst),"--signature-granularity","4",*OBS_ARGS,"--trace-output="+str(trace),mid]
+            cmd,msg=ar_cli(child,args)
+            invariant()
+            tool()
+            raw=read(trace,128<<20,empty=True) if trace.exists() else b""
+            names,mem=regions(read(mid))
+            obs=Trail(names,mem)
+            obs.slot=slot
+            found=sh["paired"]["compare"]
+            if found:
+                obs.focus_addr=found[0][5]
+                obs.focus_pc=0x80002b64 if slot==159 else found[0][4]
+            t=project_trace(raw.decode("utf-8","replace")+"\n"+msg,names,mem,obs)
+            offsets=[]
+            sig=read(dst,empty=True) if dst.exists() else None
+            if sig and cmd[2]==0:
+                old=signature(read(baseline),False)[1]
+                new=signature(sig,False)[1]
+                offsets=[len(old),len(new),sum(a!=b for a,b in zip(old,new))]
+                for j in range(0,min(len(new),len(old)),4):
+                    if old[j:j+4]!=new[j:j+4]:
+                        offsets.extend([j,int.from_bytes(old[j:j+4],"little"),int.from_bytes(new[j:j+4],"little")])
+                        break
+                if found:
+                    off=obs.focus_addr-names[2]
+                    if 0<=off<=min(len(new),len(old))-4:
+                        offsets.extend([off,int.from_bytes(old[off:off+4],"little"),int.from_bytes(new[off:off+4],"little")])
+            rec["rows"].append(dict(slot=slot,input=r["intermediate"],original=r["signature"],
+                   sig=digest(sig) if sig is not None else None,cmd=cmd,size=len(raw),trace=digest(raw),
+                   summary=t["count"],diff=offsets,eps=obs.eps[:8],csr=obs.sys[:4],
+                   point=sampled_window(obs),atoms=obs.ops,returns=obs.ret))
+    check(read(original)==orig,"input-drift")
+    tool()
+    phase["ar"]=result
+
+
+def ar_check(phase,lock):
+    from publish import number
+    def need(z):
+        check(z,"an-binding")
+    def vec(a,w):
+        need(type(a) is list and len(a)==w and all(v is None or number(v,0,0xffffffff) for v in a))
+    def cmd(a):
+        need(type(a) is list and len(a)==5 and suite.fp(a[0]) and suite.fp(a[1]) and
+             number(a[2],-127,255) and number(a[3],0,18000000) and number(a[4],0,2**19-1))
+    v=phase["ar"]
+    if v is None:
+        return
+    need(type(v) is dict and set(v)==set("scope binary primary calls config schema_mask variants".split())
+         and v["scope"]=="DIAGNOSTIC_ONLY" and v["binary"]==SAIL_EXECUTABLE
+         and v["primary"]==lock["profile"]["sail.json"] and number(v["schema_mask"],0,16383)
+         and type(v["config"]) is list and len(v["config"])==2 and type(v["calls"]) is list and len(v["calls"])==3)
+    for a in v["config"]:
+        vec(a,13)
+    for a in v["calls"]:
+        cmd(a)
+    rules=lock["ar_rules"]
+    need(type(v["variants"]) is list and len(v["variants"])==len(rules))
+    seen={z["slot"]:z for z in phase["shadow"]}
+    for p,r in zip(rules,v["variants"]):
+        need(type(r) is dict and set(r)=={"index","config","check","rows"} and type(r["index"]) is int
+             and p["index"]==r["index"] and p["config"]==r["config"] and type(r["rows"]) is list)
+        cmd(r["check"])
+        expected=[s for s in p["slots"] if s in seen] if r["check"][2]==0 else []
+        need(len(r["rows"])==len(expected))
+        for slot,z in zip(expected,r["rows"]):
+            s=seen[slot]
+            need(type(z) is dict and set(z)==set("slot input original sig cmd size trace summary diff eps csr point atoms returns".split()))
+            need(type(z["slot"]) is int and slot==z["slot"] and z["input"]==s["input"] and z["original"]==s["sig"]
+                 and s["rc"]==0 and suite.fp(z["original"]) and suite.fp(z["trace"])
+                 and (z["sig"] is None or suite.fp(z["sig"])) and number(z["size"],0,128<<20))
+            cmd(z["cmd"])
+            check_window(z["point"])
+            vec(z["summary"],13)
+            need(type(z["diff"]) is list and len(z["diff"]) in (0,3,6,9))
+            vec(z["diff"],len(z["diff"]))
+            for key,limit,width in (("eps",8,15),("csr",4,6),("atoms",16,8),("returns",8,4)):
+                need(type(z[key]) is list and len(z[key])<=limit)
+                for a in z[key]:
+                    vec(a,width)
