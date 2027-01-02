@@ -1348,9 +1348,21 @@ def ap_watch(ctx,phase,raw_help):
         rec=sub.calls[0]
         raw=read(detail,128<<20,empty=True) if detail.exists() else b""
         view=raw.decode("utf-8","replace")+"\n"+log
+        # Select the window from this same execution only. A second parse of the
+        # sealed bytes must preserve the first match and raw terminal projection.
+        other=Trail(alt,exec_mem)
+        for obj in (reference,other):
+            obj.slot=m
+            if execution.compare:
+                obj.focus_addr=execution.compare[5]
+                obj.focus_pc=execution.compare[4]
+            if m==159:
+                obj.focus_pc=0x80002b64
+        check(inspect_dut(trace,r,other)==tail and other.compare==execution.compare,"an-binding")
         events=project_trace(view,names,mem,reference)
         pair=paired(reference,execution,tail,uart_log)
-        phase["shadow"].append(dict(slot=m,scope="DIAGNOSTIC_ONLY",paired=pair,help=raw_help["log"],input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
+        phase["shadow"].append(dict(slot=m,scope="DIAGNOSTIC_ONLY",paired=pair,
+            window_ref=sampled_window(reference),window_dut=sampled_window(other),help=raw_help["log"],input=r["intermediate"],file=digest(raw),size=len(raw),log=rec["log"],argv=rec["argv"],
             config=ctx.lock["profile"]["sail.json"],binary=SAIL_EXECUTABLE,ms=rec["ms"],rc=rc,
             sig=digest(read(new,empty=True)) if new.exists() else None,
             linked=names,execution=alt,trap_words=sig,rvfi=uart,events=events))
@@ -1369,9 +1381,11 @@ def check_shadow(s,lock):
     index={p["slot"]:p["id"] for p in lock["extended"] if p["id"] in lock["aq_observe"]}
     seen=set()
     for rec in arr:
-        check(type(rec) is dict and set(rec)==set("slot scope paired help input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
+        check(type(rec) is dict and set(rec)==set("slot scope paired window_ref window_dut help input file size log argv config binary ms rc sig linked execution trap_words rvfi events".split()),"an-binding")
         check(rec["scope"]=="DIAGNOSTIC_ONLY","an-binding")
         check_pair(rec["paired"])
+        check_window(rec["window_ref"])
+        check_window(rec["window_dut"])
         n=rec["slot"]
         check(type(n) is int and n in index and n not in seen and compatible(s["caps"]) and rec["help"]==s["caps"]["help_hash"],"an-binding")
         seen.add(n)
@@ -1516,6 +1530,40 @@ class Trail:
         self.ret=[]
         self.snap=[]
         self.excess=0
+        self.slot=self.focus_addr=self.focus_pc=self.window_row=None
+        self.windowed=[]
+        self.matches=[]
+        self.irqs=[]
+        self.fetch=[]
+        self.focus_csr=[]
+
+    def window(self,pc,w,mode,address,width,fault):
+        # Sparse event indices around the observed guest comparison, never a new oracle.
+        scope=self.slot
+        rs1=w>>15&31
+        rs2=w>>20&31
+        v=self.reg.get(rs1)
+        child=None
+        if w&0x707f==0x67 and v is not None:
+            child=(v+(w>>20)-(4096 if w>>31 else 0))&0xfffffffe
+        def region(a):
+            return a is not None and (0x80009000<=a<0x80009440 or 0x80005000<=a<0x80005040 or a==0)
+        if scope is not None and scope>=220 and len(self.fetch)<24 and (region(pc) or region(child) or region(address)):
+            self.fetch.append([self.pos,pc,w if child is not None or width else op_class(w),mode,fault,child,address,width,op_class(op_at(self.sections,pc,include_data=True))])
+        if scope in (145,146) and len(self.irqs)<32 and w&0xfffff07f in (0x34202073,0x14202073) and w>>7&31==14:
+            self.irqs.append([self.pos,pc,mode,None])
+        self.window_row=None
+        if self.focus_pc is not None and self.focus_pc-40<=pc<=self.focus_pc and w&127 in (0x73,0x33,3,35) and len(self.windowed)<24:
+            a=v if w&127 in (0x73,0x33) else None
+            b=self.reg.get(rs2) if w&127==0x33 else None
+            self.window_row=[self.pos,pc,w,mode,fault,a,b,None]
+            self.windowed.append(self.window_row)
+        if self.focus_addr is not None and address==self.focus_addr and len(self.matches)<3 and w&127 in (3,35):
+            self.matches.append([self.pos,pc,w,mode,address,self.reg.get(rs2) if w&127==35 else None,len(self.eps)])
+        if scope in (145,146,158,159,184) and len(self.focus_csr)<16 and self.focus_pc is not None:
+            if self.focus_pc-128<=pc<=self.focus_pc and w&127==0x73 and w&0x7000:
+                self.focus_csr.append([self.pos,pc,w,mode,fault,rs1 if w>>14&1 else v,None])
+
 
     def ins(self,pc,w,mode,fault=None):
         self.pos+=1
@@ -1533,6 +1581,7 @@ class Trail:
             width=1<<(w>>12&3)
         seen=[self.pos,pc,w,mode,address,width,op_at(self.sections,pc),fault]
         self.recent.append(seen)
+        self.window(pc,w,mode,address,width,fault)
         if None not in self.names[:2] and self.names[0]<=pc<self.names[1]:
             if width and len(self.body)<4096:
                 self.body.append(seen)
@@ -1587,6 +1636,13 @@ class Trail:
         if not self.current or rd not in range(1,32):
             return
         pc,w,mode=self.current
+        if self.window_row is not None and rd==w>>7&31:
+            self.window_row[7]=v
+        for seq in (self.irqs,self.focus_csr):
+            if seq and seq[-1][0]==self.pos and rd==w>>7&31:
+                seq[-1][-1]=v
+        if self.matches and self.matches[-1][0]==self.pos and w&127==3 and rd==w>>7&31:
+            self.matches[-1][5]=v
         self.reg[rd]=v
         self.origin[rd]=[pc,w]
         if address is not None and None not in self.names[2:3]+self.names[5:6] and self.names[2]<=address<self.names[5]:
@@ -1679,4 +1735,23 @@ def check_pair(x):
     for k,(limit,width) in sizes.items():
         check(type(x[k]) is list and len(x[k])<=limit and (k not in ("summary","tail") or len(x[k])==1),"an-binding")
         for a in x[k]:
+            check(type(a) is list and len(a)==width and all(v is None or number(v,0,0xffffffff) for v in a),"an-binding")
+
+def sampled_window(obj):
+    # Return the exact comparison-address store/load and nearby dynamic trap reads.
+    j=obj.matches[0][-1]-1 if obj.matches else -1
+    k=[n for n in range(j-2,j+2) if 0<=n<len(obj.eps)]
+    ins=obj.windowed
+    if obj.matches and not ins:
+        ins=[]
+    return dict(fetch=obj.fetch,point=obj.matches,steps=ins,csr=obj.focus_csr,
+                near=[[n,*obj.eps[n][:7]] for n in k],interrupt=obj.irqs)
+
+def check_window(z):
+    from publish import number
+    sizes={"fetch":(24,9),"point":(3,7),"steps":(24,8),"csr":(16,7),"near":(4,8),"interrupt":(32,4)}
+    check(type(z) is dict and set(z)==set(sizes),"an-binding")
+    for key,(n,width) in sizes.items():
+        check(type(z[key]) is list and len(z[key])<=n,"an-binding")
+        for a in z[key]:
             check(type(a) is list and len(a)==width and all(v is None or number(v,0,0xffffffff) for v in a),"an-binding")
