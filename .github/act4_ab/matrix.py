@@ -1011,7 +1011,7 @@ def syscalls(raw,obs):
 
 # AP observation only. Executed after the primary batch. No value flows back to an ELF or a grade.
 SYMBOLS=("rvtest_code_begin","rvtest_code_end","begin_signature","trap_sigptr","sig_end_canary",
-         "end_signature","trap_sig_overflow","scratch")
+         "end_signature","trap_sig_overflow","scratch","TEST_FOR_EXECUTION_0","TEST_FOR_EXECUTION","RETURN_INSTRUCTION")
 SAIL_EXECUTABLE="b83c230eb252d31648dd805be2fc5e1ab5951c57992d7df30818b0cd8a6c6f05"
 LR=0x100424af
 
@@ -1022,8 +1022,8 @@ def regions(raw):
     e=ELFFile(BytesIO(raw))
     sections=[]
     for p in e.iter_segments():
-        if p["p_type"]=="PT_LOAD" and p["p_flags"]&1:
-            sections.append((p["p_vaddr"],p.data()))
+        if p["p_type"]=="PT_LOAD":
+            sections.append((p["p_vaddr"],p.data(),bool(p["p_flags"]&1)))
     sym=e.get_section_by_name(".symtab")
     names=[]
     for key in SYMBOLS:
@@ -1032,9 +1032,11 @@ def regions(raw):
     return names,sections
 
 
-def op_at(sections,pc):
+def op_at(sections,pc,*,include_data=False):
     if pc is not None:
-        for start,b in sections:
+        for start,b,*perm in sections:
+            if perm and not perm[0] and not include_data:
+                continue
             i=pc-start
             if 0<=i<=len(b)-2:
                 return int.from_bytes(b[i:i+(4 if b[i]&3==3 else 2)],"little")
@@ -1075,6 +1077,11 @@ def keep(a,x,n=4):
         del a[n]
 
 
+def op_class(w):
+    # Only instruction classes, not data bytes from the linked region.
+    return (None,0,0x13,1,0x8067,0x8082).index(w) if w in (None,0,0x13,1,0x8067,0x8082) else 6
+
+
 def project_trace(log,names,segments):
     from collections import Counter,deque
     # Match the simulator's architectural records, not disassembler words from diagnostic text.
@@ -1082,6 +1089,14 @@ def project_trace(log,names,segments):
     mode=re.compile(r"(?i)(?:[\[(]|\s)([MSU])(?:[\]) :]|$)")
     update=re.compile(r"(?i)\bx\s*\[?\s*(\d{1,2})\]?\s*(?:<-|:=|=|:|write|->|<=|<--|<-)\s*(?:0x)?([0-9a-f]{1,16})\b")
     csrw=re.compile(r"(?i)\b([ms])(cause|tval|epc)\b[^0-9\n]{1,16}0x([a-f0-9]{1,16})")
+    region=names[8] if len(names)>8 else None
+    if region is None and len(names)>9 and names[9] is not None:
+        region=names[9]-16
+    transfers=[]
+    region_ops=[]
+    attempts=[]
+    walks=[]
+    prefix=[]
     stats=[0]*13
     regs={0:0}
     recent=deque(maxlen=128)
@@ -1129,6 +1144,14 @@ def project_trace(log,names,segments):
                 keep(control,[stats[3],previous,pc,priv],5)
                 if cur is not None and cur[8] is None:
                     cur[8:10]=[pc,priv]
+            if region is not None:
+                if w&0x707f==0x67:
+                    base=regs.get(w>>15&31)
+                    imm=(w>>20)-(4096 if w>>31 else 0)
+                    if base is not None and region<=base+imm<region+128:
+                        keep(transfers,[stats[3],pc,w,priv,(base+imm)&0xfffffffe,regs.get(1)],16)
+                if region<=pc<region+128 and len(region_ops)<32:
+                    region_ops.append([stats[3],pc,priv,op_class(w),op_class(op_at(segments,pc,include_data=True)),regs.get(1)])
             previous=w
             recent.append((pc,w,priv,regs.get(8),regs.get(9)))
             if w==LR:
@@ -1151,6 +1174,13 @@ def project_trace(log,names,segments):
                     cur[11:14]=[pc,regs.get(6),a]
                     stats[8]+=1
                     keep(ptrs,[stats[3],pc,w,regs.get(6),regs.get(7),limit,a])
+            if region is not None and w&127==35 and len(attempts)<32:
+                v=regs.get(w>>15&31)
+                off=(w>>25<<5)|(w>>7&31)
+                if v is not None:
+                    v+=off-(4096 if off>=2048 else 0)
+                    if region<=v<region+128:
+                        attempts.append([stats[3],pc,priv,v,1<<((w>>12)&3),op_class(regs.get(w>>20&31))])
             if w&0x707f==0x2023 and sig is not None and end is not None:
                 addr=regs.get(w>>15&31)
                 off=(w>>25<<5)|(w>>7&31)
@@ -1179,11 +1209,38 @@ def project_trace(log,names,segments):
                             cur[14]=op_at(segments,val)
         stats[11]+=int("trap signature overflow" in low)
         stats[12]+=int("x14" in low)
+    hist=Counter()
+    last=None
+    pcs=set()
+    mode_changes=Counter()
+    position=0
+    progress=0
     for t in traps:
         if t[11] is not None:
+            position+=1
+            if len(prefix)<32:
+                prefix.append([position,t[0],t[2],t[3],t[4],t[5],t[7],t[8],t[9]])
+            hist[t[3],t[7],t[9]]+=1
+            pcs.add(t[4])
+            progress+=int(t[12]==sig+16*(position-1) and t[13]==sig+16*position)
+            if t[3]==2 and t[6]==0 and t[4] is not None:
+                if last is None or t[4]!=last[4]+2 or last[8]!=t[4] or t[7]!=last[9]:
+                    walks.append([position,position,t[4],t[4],t[7],0])
+                walks[-1][1]=position
+                walks[-1][3]=t[4]
+                walks[-1][5]+=int(t[8]==t[4]+2 and t[9]==t[7])
+                last=t
+            else:
+                last=None
             keep(sequence,t,5)
             rcs[tuple(t[3:8]+t[8:10])]+=1
+    for t in traps:
+        mode_changes[t[2],t[9],t[11] is not None]+=1
     return dict(count=stats,lr=lr,csr=status,returns=control,bounds=ptrs,sw=stores,
+                prefix=prefix,transfers=transfers,region_ops=region_ops,attempts=attempts,
+                walk_count=[len(walks),len(pcs),progress,len(hist),len(mode_changes)],
+                walks=walks[:8],hist=[[*k,v] for k,v in hist.most_common(24)],
+                switches=[[a,b,int(c),n] for (a,b,c),n in mode_changes.most_common(16)],
                 addresses=[len(pos),min(pos,default=None),max(pos,default=None)],
                 traps=[len(traps),sum(rcs.values()),len(rcs)],edge=sequence,
                 hot=[[*k,v] for k,v in rcs.most_common(5)],shape=[[a,b] for a,b in fmt.most_common(16)])
@@ -1271,8 +1328,9 @@ def check_shadow(s,lock):
     from publish import number
     def vec(x,n):
         check(type(x) is list and len(x)==n and all(v is None or number(v,0,0xffffffff) for v in x),"an-binding")
-    sizes={"count":13,"addresses":3,"traps":3}
-    shapes={"lr":(8,7),"csr":(18,4),"returns":(10,4),"bounds":(8,7),"sw":(12,4),
+    sizes={"walk_count":5,"count":13,"addresses":3,"traps":3}
+    shapes={"prefix":(32,9),"transfers":(32,6),"region_ops":(32,6),"attempts":(32,6),
+            "walks":(8,6),"hist":(24,4),"switches":(16,4),"lr":(8,7),"csr":(18,4),"returns":(10,4),"bounds":(8,7),"sw":(12,4),
             "edge":(10,15),"hot":(5,8),"shape":(16,2)}
     arr=s["shadow"]
     check(type(arr) is list and len(arr)<=7,"an-binding")
@@ -1288,8 +1346,8 @@ def check_shadow(s,lock):
               rec["config"]==lock["profile"]["sail.json"] and suite.fp(rec["file"]) and number(rec["size"],0,128<<20) and number(rec["ms"],0,18000000)
               and number(rec["rc"],-127,255) and suite.fp(rec["log"]) and suite.fp(rec["argv"]) and
               (rec["sig"] is None or suite.fp(rec["sig"])),"an-binding")
-        vec(rec["linked"],8)
-        for key,width in (("execution",8),("trap_words",4),("rvfi",15)):
+        vec(rec["linked"],11)
+        for key,width in (("execution",11),("trap_words",4),("rvfi",15)):
             if rec[key] is not None:
                 vec(rec[key],width)
                 check(row["elf"] is not None and (key!="rvfi" or index[n].startswith("priv/ExceptionsZalrsc/")),"an-binding")
